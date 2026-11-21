@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>Secret Company | Experiências exclusivas — V2.2</title>
+<title>Secret Company | Experiências exclusivas — V2.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -27,7 +27,7 @@ section{padding:25px 0}.section-head{margin-bottom:12px}.section-head h2{font-si
 @media(max-width:680px){.nav{min-height:62px}.brand{font-size:16px;letter-spacing:0}.crown{font-size:28px}.container{padding:0 14px}.hero{margin:0 -14px;padding:36px 22px;min-height:325px;background-position:62% center}.hero h1{font-size:clamp(30px,8vw,42px);max-width:350px}.hero p{font-size:14px;max-width:300px}.hero .btn{font-size:12px;padding:10px}.features{grid-template-columns:repeat(2,1fr)}.feature{font-size:11px;justify-content:flex-start}.filters{grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.portrait{height:235px}.profile h3{font-size:17px}.detail-photo{height:350px}.detail>div:nth-child(2){margin-top:-150px;padding:0 8px}.tabs button{font-size:11px;padding:13px 1px}.gallery-demo div{height:110px}.detail .actions .btn{font-size:12px;padding:10px}}
 @media(max-width:380px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.portrait{height:205px}}
 
-/* V2.2 — compactação mobile e hierarquia do layout aprovado */
+/* V2.3 — compactação mobile e hierarquia do layout aprovado */
 .hero{background-image:linear-gradient(90deg,#070708 0%,rgba(7,7,8,.95) 23%,rgba(7,7,8,.66) 52%,rgba(7,7,8,.06) 100%),url('https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=1500&q=85');background-position:center,75% 40%}
 .hero h1{max-width:530px}.hero .actions{margin-top:18px}.hero p{max-width:450px}
 .profile-body .statusline{display:block;font-size:12px}.profile .portrait .rank{font-weight:700}
@@ -52,14 +52,58 @@ section{padding:25px 0}.section-head{margin-bottom:12px}.section-head h2{font-si
 #explorar .section-head[style]{margin-top:23px!important}
 .gallery-demo{gap:6px}.gallery-demo div{height:95px}
 }
+
+/* V2.3: visual cinematografico, catalogo compacto e perfil enriquecido */
+.profile{isolation:isolate;box-shadow:0 7px 24px #0008,0 0 0 1px #c99d3b25;transition:transform .2s,box-shadow .2s}
+.profile:hover,.profile:focus-visible{transform:translateY(-3px);box-shadow:0 12px 30px #000b,0 0 0 1px #f0c36d}
+.profile .portrait{filter:saturate(.72) contrast(1.12);background-color:#242024}
+.profile .portrait:before{content:'';position:absolute;inset:0;background:linear-gradient(140deg,#2a160e3d,transparent 45%,#05040670);z-index:1;pointer-events:none}
+.profile .portrait:after{z-index:1}
+.profile .rank{box-shadow:0 2px 12px #0009}
+.profile-body{z-index:3;text-shadow:0 2px 5px #000}
+.profile-body p{color:#e4d9c9}
+.profile .statusline{font-size:11px;color:#6ee69d}
+.profile .statusline.live{color:#ff8989}
+.filters{gap:9px;margin:10px 0 18px}
+#explorar .section-head p{margin:3px 0}
+.detail-photo{filter:saturate(.8) contrast(1.12)}
+.detail>div:nth-child(2){filter:none}
+.detail .eyebrow{font-weight:700}
+.detail .actions{gap:8px}
+.detail .profile-summary{font-size:14px;max-width:660px}
+.detail .verified-demo{font-size:11px;color:#ddc19b;border:1px solid #8b7049;border-radius:9px;padding:8px 10px;display:inline-block}
+.profile-about h3,.profile-gallery h3{font:500 25px 'Playfair Display',serif;color:#f4d38f;margin:16px 0 8px}
+.profile-about .specs{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0 18px}
+.profile-about .specs span{border:1px solid #655037;padding:7px 10px;border-radius:10px;font-size:12px;color:#e8d3ae}
+.gallery-demo{margin-top:10px}
+.gallery-demo div{position:relative;overflow:hidden}
+.gallery-demo .locked{font-size:13px;padding:8px}
+.profile-gallery .lock{border-style:solid}
+@media(max-width:680px){
+.hero{min-height:292px}
+#explorar .section-head h2{font-size:23px}
+#explorar .section-head p{font-size:10px}
+.filters{margin:8px 0 13px}
+.filters input,.filters select{padding:9px 10px;font-size:12px}
+.portrait{height:204px}
+.profile{min-height:204px}
+.profile h3{font-size:16px}
+.profile-body{padding:9px}
+.profile .statusline{font-size:10px}
+.detail-photo{height:325px}
+.detail>div:nth-child(2){margin-top:-132px}
+.detail h1{font-size:36px}
+.gallery-demo div{height:92px}
+.profile-about h3,.profile-gallery h3{font-size:22px}
+}
 </style>
 </head>
 <body>
 <header><div class="nav"><a class="brand" href="#inicio" onclick="showHome()"><span class="crown">♛</span> SECRET COMPANY</a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar" onclick="showHome()">Explorar</a><a href="#ao-vivo" onclick="showHome()">Ao Vivo</a><a href="#planos" onclick="showHome()">Planos</a><a href="#planos" onclick="showHome()">Anunciar</a><button class="btn outline" onclick="demo('Acesso de usuário')">Entrar</button></nav></div></header>
 <main class="container">
 <div id="home">
-<div class="hero" id="inicio"><div><div class="eyebrow">Elegância • Discrição • Exclusividade</div><h1>Encontros, companhia e <em>experiências exclusivas.</em></h1><p>Conecte-se com homens verificados na sua região.</p><div class="actions"><a class="btn" href="#explorar">Explorar perfis</a><a class="btn outline" href="#ao-vivo">Conhecer salas ao vivo</a></div></div><div class="hero-art" role="img" aria-label="Arte abstrata editorial sem fotografia real"><span class="silhouette">♟</span></div></div>
-<div class="features"><div class="feature"><span>◇</span> Verificação de perfis</div><div class="feature"><span>♢</span> Privacidade e segurança</div><div class="feature"><span>♛</span> Acesso Premium</div><div class="feature"><span>◉</span> Salas ao vivo</div></div>
+<div class="hero" id="inicio"><div><div class="eyebrow">Elegância • Discrição • Exclusividade</div><h1>Encontros, companhia e <em>experiências exclusivas.</em></h1><p>Explore perfis e experiências em sua região.</p><div class="actions"><a class="btn" href="#explorar">Explorar perfis</a><a class="btn outline" href="#ao-vivo">Conhecer salas ao vivo</a></div></div><div class="hero-art" role="img" aria-label="Arte abstrata editorial sem fotografia real"><span class="silhouette">♟</span></div></div>
+<div class="features"><div class="feature"><span>◇</span> Verificação planejada</div><div class="feature"><span>♢</span> Privacidade e segurança</div><div class="feature"><span>♛</span> Acesso Premium</div><div class="feature"><span>◉</span> Salas ao vivo</div></div>
 <section id="explorar"><div class="section-head"><div><div class="eyebrow">Seleção exclusiva</div><h2>Destaques Premium (15–20)</h2><p>Posições publicitárias identificadas. Os níveis 15–20 têm recursos reservados a assinantes.</p></div></div><div class="filters"><input id="search" type="search" placeholder="Buscar por nome ou cidade" aria-label="Buscar perfis"><select id="city" aria-label="Filtrar cidade"><option value="">Todas as cidades</option><option>São Paulo</option><option>Curitiba</option><option>Rio de Janeiro</option></select><select id="tier" aria-label="Filtrar categoria"><option value="">Todos os destaques</option><option value="alto">Destaques 15–20</option><option value="regular">Destaques 1–14</option></select></div><div class="grid" id="featured"></div><div class="section-head" style="margin-top:45px"><div><h2>Outros Perfis (1–14)</h2><p>Conheça mais anunciantes no catálogo demonstrativo.</p></div></div><div class="grid" id="others"></div><p id="empty" class="muted hidden">Nenhum perfil encontrado para os filtros escolhidos.</p></section>
 <section id="ao-vivo"><div class="section-head"><div><div class="eyebrow">Experiências digitais</div><h2>Salas ao Vivo</h2><p>Prévia das modalidades planejadas. Nenhuma transmissão está ativa.</p></div></div><div class="live-grid"><article class="live-card"><span class="status">Em desenvolvimento</span><h3>Sala Pública</h3><p>Transmissão aberta com regras de acesso, denúncia e moderação.</p><button class="btn outline" onclick="demo('Sala pública')">Ver prévia</button></article><article class="live-card"><span class="status">Em desenvolvimento</span><h3>Sala em Grupo</h3><p>Acesso coletivo com reserva e condições informadas antecipadamente.</p><button class="btn outline" onclick="demo('Sala em grupo')">Ver prévia</button></article><article class="live-card"><span class="status">Em desenvolvimento</span><h3>Sala Privada</h3><p>Sessão individual sujeita à aceitação do anunciante e a cobrança separada.</p><button class="btn outline" onclick="demo('Sala privada')">Ver prévia</button></article></div></section>
 <section id="planos"><div class="premium-band"><div><div class="eyebrow">Secret Company Premium</div><h2>Uma experiência ainda mais exclusiva.</h2><p>A assinatura poderá liberar galerias e recursos reservados dos Destaques 15–20. Valores e condições ainda serão definidos. Sessões privadas não estão incluídas automaticamente.</p></div><button class="btn" onclick="demo('Assinatura Premium')">Conhecer Premium</button></div></section>
@@ -70,17 +114,19 @@ section{padding:25px 0}.section-head{margin-bottom:12px}.section-head h2{font-si
 <footer><div class="container">© Secret Company — versão de demonstração. Acesso destinado exclusivamente a maiores de 18 anos. Nenhum perfil real ou serviço ativo. Os destaques são posições publicitárias, não certificações de qualidade.</div></footer>
 <script>
 const names=['Lucas','Rafael','Diego','Bruno','Henrique','André','Carlos','Vinícius','Thiago','Pedro','Gabriel','Daniel','Mateus','Nicolas','Otávio','Felipe','Caio','Samuel','Igor','Victor'];
-const cities=['São Paulo','São Paulo','Curitiba','Rio de Janeiro'];
+const cities=['São Paulo','São Paulo','São Paulo','São Paulo'];
 const profiles=names.map((name,i)=>({id:i+1,name,city:cities[i%4],age:[28,27,29,26,25,27,27,26,28,29][i%10],rank:20-i,featured:i<6,online:i%3===0}));
-const other=['André','Davi','Leandro','Marcos','Renato','Vinícius'].map((name,i)=>({id:21+i,name,city:cities[(i+1)%4],age:27+i,rank:0,featured:false,online:false}));
+const other=['Eduardo','Davi','Leandro','Marcos','Renato','Vinícius'].map((name,i)=>({id:21+i,name,city:cities[(i+1)%4],age:27+i,rank:0,featured:false,online:false}));
 const photos=["photo-1500648767791-00dcc994a43e","photo-1535713875002-d1d0cf377fde","photo-1506794778202-cad84cf45f1d","photo-1507003211169-0a1dd7228f2d","photo-1504257432389-52343af06ae3","photo-1527980965255-d3b416303d12"];function photo(p,offset=0){return 'https://images.unsplash.com/'+photos[(p.id-1+offset+photos.length)%photos.length]+'?w=720&q=80&fit=crop'}
 let selected=null,activeTab='sobre';
 function card(p){return '<article class="profile" role="button" tabindex="0" onclick="openProfile('+p.id+')" onkeydown="if(event.key===String.fromCharCode(69,110,116,101,114))openProfile('+p.id+')" aria-label="Abrir perfil de '+p.name+'"><div class="portrait" style="background-image:url('+photo(p)+')">'+(p.featured?'<span class="rank">♛ '+p.rank+'</span>':'')+'</div><div class="profile-body"><h3>'+p.name+', '+p.age+'</h3><p>'+p.city+'</p><span class="statusline">● '+(p.id%4===0?'Ao vivo (demo)':'Online (demo)')+'</span></div></article>'}
 function render(){const q=document.querySelector('#search').value.trim().toLocaleLowerCase('pt-BR'),city=document.querySelector('#city').value,tier=document.querySelector('#tier').value;const filter=p=>(!q||(p.name+' '+p.city).toLocaleLowerCase('pt-BR').includes(q))&&(!city||p.city===city)&&(!tier||(tier==='alto'?p.rank>=15:p.rank>0&&p.rank<15));const f=profiles.filter(p=>p.rank>=15).filter(filter),o=[...profiles.filter(p=>p.rank<15),...other].filter(filter);document.querySelector('#featured').innerHTML=f.map(card).join('');document.querySelector('#others').innerHTML=o.map(card).join('');document.querySelector('#empty').classList.toggle('hidden',f.length+o.length>0)}
-function showHome(){document.querySelector('#home').classList.remove('hidden');document.querySelector('#profilePage').classList.add('hidden');document.title='Secret Company | Experiências exclusivas — V2.2'}
-function openProfile(id){selected=[...profiles,...other].find(p=>p.id===id);if(!selected)return;document.querySelector('#home').classList.add('hidden');document.querySelector('#profilePage').classList.remove('hidden');document.querySelector('#detailName').textContent=selected.name+', '+selected.age;document.querySelector('.detail-photo').style.backgroundImage='url('+photo(selected)+')';document.querySelector('#detailTier').textContent=selected.rank?'Destaque '+selected.rank:'Perfil';document.querySelector('#detailMeta').textContent=selected.city+' • SP • Disponibilidade demonstrativa';document.querySelectorAll('.tabs button').forEach((b,i)=>b.classList.toggle('active',i===0));activeTab='sobre';updateTab();window.scrollTo(0,0);document.title=selected.name+' | Secret Company'}
+function showHome(){document.querySelector('#home').classList.remove('hidden');document.querySelector('#profilePage').classList.add('hidden');document.title='Secret Company | Experiências exclusivas — V2.3'}
+function openProfile(id){selected=[...profiles,...other].find(p=>p.id===id);if(!selected)return;document.querySelector('#home').classList.add('hidden');document.querySelector('#profilePage').classList.remove('hidden');document.querySelector('#detailName').textContent=selected.name+', '+selected.age;document.querySelector('.detail-photo').style.backgroundImage='url('+photo(selected)+')';document.querySelector('#detailTier').textContent=selected.rank?'Destaque '+selected.rank:'Perfil';document.querySelector('#detailMeta').textContent=selected.city+' • SP • Perfil demonstrativo';document.querySelectorAll('.tabs button').forEach((b,i)=>b.classList.toggle('active',i===0));activeTab='sobre';updateTab();window.scrollTo(0,0);document.title=selected.name+' | Secret Company'}
 function tab(t,el){activeTab=t;document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('active'));el.classList.add('active');updateTab()}
-function updateTab(){const premium=selected&&selected.rank>=15;const contents={sobre:'<p>Perfil demonstrativo de '+selected.name+'. Informações e descrições reais serão fornecidas pelos anunciantes após validação.</p>',galeria:premium?'<div class="gallery-demo"><div style="background-image:url('+photo(selected)+')"></div><div style="background-image:url('+photo(selected,1)+')"></div><div style="background-image:url('+photo(selected,2)+')"></div><div class="locked">+6 conteúdos exclusivos</div></div><div class="lock"><strong>Galeria reservada</strong><p>Prévia de conteúdo restrito a assinantes Premium. Nenhuma mídia real está armazenada.</p><button class="btn" onclick="demo(\'Acesso Premium\')">Conhecer Premium</button></div>':'<p>Galeria ilustrativa em preparação. Nenhuma fotografia real neste protótipo.</p>',aovivo:'<div class="lock"><strong>Salas ao vivo em desenvolvimento</strong><p>Transmissões não estão habilitadas. Sessões privadas exigirão aceite do anunciante.</p></div>',planos:'<p>Condições de assinatura e sessões serão publicadas antes da ativação. Nenhum preço foi definido.</p>',avaliacoes:'<p>Avaliações indisponíveis no protótipo. Não existem avaliações reais.</p>'};document.querySelector('#tabContent').innerHTML=contents[activeTab]}
+function gallery(){return '<div class="gallery-demo"><div role="img" aria-label="Retrato ilustrativo" style="background-image:url('+photo(selected)+')"></div><div role="img" aria-label="Retrato ilustrativo" style="background-image:url('+photo(selected,1)+')"></div><div role="img" aria-label="Retrato ilustrativo" style="background-image:url('+photo(selected,2)+')"></div><div class="locked" aria-label="Conteúdo Premium bloqueado">♛<span>+6 conteúdos exclusivos</span></div></div>'}
+function updateTab(){const premium=selected&&selected.rank>=15;const about='<div class="profile-about"><h3>Sobre mim</h3><p class="profile-summary">Discrição, boa companhia e novas experiências. Este texto é ilustrativo; o perfil ainda não pertence a um anunciante real.</p><div class="specs"><span>♛ '+(premium?'Destaque Premium':'Perfil')+'</span><span>⌖ '+selected.city+'</span><span>18+ demonstrativo</span></div><span class="verified-demo">Verificação de identidade ainda não realizada</span><h3>Galeria</h3>'+gallery()+'</div>';const contents={sobre:about,galeria:'<div class="profile-gallery"><h3>Galeria</h3>'+gallery()+(premium?'<div class="lock"><strong>Conteúdo Premium bloqueado</strong><p>Prévia ilustrativa. A assinatura e a biblioteca de mídia ainda não estão disponíveis.</p><button class="btn" onclick="demo(\'Assinatura Premium\')">Conhecer Premium</button></div>':'<p>Galeria demonstrativa sem conteúdo real.</p>')+'</div>',aovivo:'<div class="lock"><strong>Salas ao vivo em desenvolvimento</strong><p>Transmissões não estão habilitadas. Sessões privadas exigirão aceite do anunciante e pagamento separado.</p></div>',planos:'<div class="lock"><strong>Planos e experiências</strong><p>Valores e condições ainda não foram definidos. Nenhuma assinatura pode ser contratada nesta prévia.</p></div>',avaliacoes:'<div class="lock"><strong>Avaliações</strong><p>Não existem avaliações reais para este perfil fictício.</p></div>'};document.querySelector('#tabContent').innerHTML=contents[activeTab]}
+
 function demo(name){alert(name+' — funcionalidade demonstrativa. Nenhuma operação real será executada.')}
 document.querySelectorAll('#search,#city,#tier').forEach(el=>el.addEventListener(el.tagName==='INPUT'?'input':'change',render));render();
 </script>
