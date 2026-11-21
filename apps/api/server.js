@@ -44,9 +44,13 @@ http.createServer(async (req,res) => {
   if (req.url === '/v1/live/private-requests' && req.method === 'POST') {
    if (!(await verified(user.id))) return fail(res,403,'Adult identity verification required');
    const input = await body(req);
-   if (!uuid(input.advertiserId) || !Number.isInteger(input.minutes) || input.minutes < 5 || input.minutes > 240 || input.advertiserId === user.id) return fail(res,400,'Invalid request');
-   if (!(await advertiserEligible(input.advertiserId))) return fail(res,403,'Advertiser not eligible');
-   const {data,error} = await db.from('sc_live_private_requests').insert({advertiser_id:input.advertiserId,viewer_id:user.id,requested_minutes:input.minutes}).select('id,status,created_at').single();
+   if (!uuid(input.listingId) || !Number.isInteger(input.minutes) || ![15,30,60].includes(input.minutes)) return fail(res,400,'Invalid listing or duration');
+   // Only a currently published listing may receive a request from the public catalog.
+   const {data:listing,error:listingError}=await db.from('sc_public_listings').select('advertiser_id').eq('id',input.listingId).eq('published',true).maybeSingle();
+   if(listingError) throw listingError;
+   if(!listing || listing.advertiser_id===user.id) return fail(res,404,'Listing unavailable');
+   if (!(await advertiserEligible(listing.advertiser_id))) return fail(res,403,'Advertiser not eligible');
+   const {data,error} = await db.from('sc_live_private_requests').insert({advertiser_id:listing.advertiser_id,viewer_id:user.id,requested_minutes:input.minutes}).select('id,status,created_at').single();
    if(error) throw error;
    return send(res,201,data);
   }
