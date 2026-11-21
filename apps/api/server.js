@@ -53,10 +53,60 @@ http.createServer(async (req,res) => {
   if (req.url === '/v1/live/rooms/public' && req.method === 'POST') {
    if (!(await advertiserEligible(user.id))) return fail(res,403,'Advertiser not eligible');
    const {data,error} = await db.from('sc_live_rooms').insert({advertiser_id:user.id,mode:'public',status:'draft'}).select('id,mode,status').single();
-   if(error?.code === '23505') return fail(res,409,'Existing active room');
+   if(error?.code === '23505') return fail(res,409,'Existing open room');
    if(error) throw error;
    await db.from('sc_live_audit_events').insert({room_id:data.id,actor_id:user.id,event_type:'room_draft_created'});
    return send(res,201,{...data,mediaEnabled:false});
+  }
+  if (req.url === '/v1/live/private-requests/inbox' && req.method === 'GET') {
+   const {data,error}=await db.from('sc_live_private_requests').select('id,viewer_id,status,requested_minutes,created_at,room_id').eq('advertiser_id',user.id).order('created_at',{ascending:false}).limit(30);
+   if(error) throw error;
+   return send(res,200,{requests:data});
+  }
+  if (req.url === '/v1/live/private-requests/mine' && req.method === 'GET') {
+   const {data,error}=await db.from('sc_live_private_requests').select('id,advertiser_id,status,requested_minutes,created_at,room_id').eq('viewer_id',user.id).order('created_at',{ascending:false}).limit(30);
+   if(error) throw error;
+   return send(res,200,{requests:data});
+  }
+  if (req.url === '/v1/live/private-requests/respond' && req.method === 'POST') {
+   const input=await body(req);
+   if(!uuid(input.requestId)||!['accept','decline','cancel'].includes(input.action)) return fail(res,400,'Invalid action');
+   if(input.action==='accept' && !(await advertiserEligible(user.id))) return fail(res,403,'Advertiser not eligible');
+   const {data,error}=await db.rpc('sc_live_transition_request',{p_request_id:input.requestId,p_actor:user.id,p_action:input.action});
+   if(error) {
+    if(error.code==='23505') return fail(res,409,'Existing active room or accepted request');
+    if(error.message.includes('not available')||error.message.includes('not authorized')||error.message.includes('eligibility failed')) return fail(res,409,'Request unavailable or ineligible');
+    throw error;
+   }
+   const result=data?.[0];
+   if(result?.room_id) await db.from('sc_live_audit_events').insert({room_id:result.room_id,actor_id:user.id,event_type:'private_request_accepted'});
+   return send(res,200,{requestId:result.request_id,status:result.request_status,roomId:result.room_id,mediaEnabled:false});
+  }
+  if (req.url === '/v1/live/rooms/mine' && req.method === 'GET') {
+   const {data,error}=await db.from('sc_live_rooms').select('id,mode,status,created_at,started_at,ended_at').eq('advertiser_id',user.id).order('created_at',{ascending:false}).limit(30);
+   if(error) throw error;
+   return send(res,200,{rooms:data});
+  }
+  if (req.url === '/v1/live/rooms/end' && req.method === 'POST') {
+   const input=await body(req);
+   if(!uuid(input.roomId)) return fail(res,400,'Invalid room');
+   const {data:room,error:readError}=await db.from('sc_live_rooms').select('id,advertiser_id,mode,status').eq('id',input.roomId).maybeSingle();
+   if(readError) throw readError;
+   if(!room) return fail(res,404,'Room not found');
+   let allowed=room.advertiser_id===user.id;
+   if(!allowed && room.mode==='private'){
+    const {data:participation,error:participantError}=await db.from('sc_live_private_requests').select('id').eq('room_id',room.id).eq('viewer_id',user.id).eq('status','accepted').limit(1);
+    if(participantError) throw participantError;
+    allowed=participation.length>0;
+   }
+   if(!allowed) return fail(res,403,'Not authorized');
+   if(!['draft','scheduled'].includes(room.status)) return fail(res,409,'Room cannot be ended through this endpoint');
+   const {data,error}=await db.from('sc_live_rooms').update({status:'ended',ended_at:new Date().toISOString(),started_at:new Date().toISOString()}).eq('id',room.id).in('status',['draft','scheduled']).select('id,status').maybeSingle();
+   if(error) throw error;
+   if(!data) return fail(res,409,'Room already changed');
+   if(room.mode==='private') await db.from('sc_live_private_requests').update({status:'completed'}).eq('room_id',room.id).eq('status','accepted');
+   await db.from('sc_live_audit_events').insert({room_id:room.id,actor_id:user.id,event_type:'room_closed_without_media'});
+   return send(res,200,{...data,mediaEnabled:false});
   }
   return fail(res,404,'Not found');
  } catch(e) {
