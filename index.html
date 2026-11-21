@@ -294,7 +294,7 @@ async function scLoadIdentityDocuments(){
   const title=document.createElement('h4');title.textContent='Verificação documental · '+id.slice(0,8);card.append(title);
   for(const side of ['front','back']){
    const doc=docs.find(x=>x.document_side===side);const button=document.createElement('button');button.type='button';button.className='auth-role';button.textContent=side==='front'?'Consultar frente':'Consultar verso';button.disabled=!doc;
-   button.addEventListener('click',async()=>{button.disabled=true;try{const {data:link,error:linkError}=await scClient.storage.from('secret-identity-documents').createSignedUrl(doc.storage_path,60);if(linkError||!link?.signedUrl)throw linkError||Error('Link indisponível');window.open(link.signedUrl,'_blank','noopener,noreferrer')}catch(e){alert(e.message)}finally{button.disabled=false}});
+   button.addEventListener('click',async()=>{const tab=window.open('about:blank','_blank');if(tab)tab.opener=null;button.disabled=true;try{const {data:link,error:linkError}=await scClient.storage.from('secret-identity-documents').createSignedUrl(doc.storage_path,60);if(linkError||!link?.signedUrl)throw linkError||Error('Link indisponível');if(tab)tab.location.replace(link.signedUrl);else{const anchor=document.createElement('a');anchor.href=link.signedUrl;anchor.target='_blank';anchor.rel='noopener noreferrer';anchor.click()}}catch(e){if(tab)tab.close();alert(e.message)}finally{button.disabled=false}});
    card.append(button);
   }
   host.append(card);
@@ -383,10 +383,13 @@ async function scUploadIdentityDocuments(){
  try{
   const {data:{user},error:authError}=await scClient.auth.getUser();if(authError||!user)throw Error('Entre novamente.');
   const files=[['front',document.getElementById('scDocumentFront').files[0]],['back',document.getElementById('scDocumentBack').files[0]]];
-  if(files.some(x=>!x[1]))throw Error('Selecione frente e verso.');
-  for(const [,file] of files)if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5242880||file.size===0)throw Error('Use JPEG, PNG ou WebP de até 5 MB.');
   const {data:existing,error:existingError}=await scClient.from('sc_identity_documents').select('document_side,storage_path').eq('user_id',user.id);
   if(existingError)throw existingError;
+  for(const [side,file] of files){
+   if(existing?.some(x=>x.document_side===side))continue;
+   if(!file)throw Error('Selecione '+(side==='front'?'a frente':'o verso')+' do documento.');
+   if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5242880||file.size===0)throw Error('Use JPEG, PNG ou WebP de até 5 MB.');
+  }
   for(const [side,file] of files){
    if(existing?.some(x=>x.document_side===side))continue;
    const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type],path=user.id+'/'+crypto.randomUUID()+'-'+side+'.'+ext;
