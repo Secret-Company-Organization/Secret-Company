@@ -27,6 +27,6 @@ async function navigate(){
  }finally{handling=false;if(pending){pending=false;queueMicrotask(navigate)}}
 }
 window.addEventListener('hashchange',navigate);
-window.addEventListener('DOMContentLoaded',()=>{navigate();window.scClient?.auth.onAuthStateChange(()=>{if(routes.has(location.hash.replace(/^#\\/?/,'').split('/')[0]))setTimeout(navigate,0)})});
+window.addEventListener('DOMContentLoaded',()=>{navigate();window.scClient?.auth.onAuthStateChange(()=>{const p=location.hash.slice(1).replace(/^\//,'').split('/')[0];if(routes.has(p))setTimeout(navigate,0)})});
  document.getElementById('authDialog')?.addEventListener('close',()=>{if(document.body.classList.contains('sc-workspace-route'))location.hash='#inicio'});
 })();
