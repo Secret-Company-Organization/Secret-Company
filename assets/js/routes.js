@@ -6,7 +6,8 @@ let handling=false;
 async function navigate(){
  if(handling)return;
  const path=location.hash.replace(/^#\/?/,'').split('/')[0];
- if(!routes.has(path))return;
+ if(!routes.has(path)){document.body.classList.remove('sc-workspace-route');return;}
+ document.body.classList.add('sc-workspace-route');
  handling=true;
  try{
   const client=window.scClient||null;
@@ -26,4 +27,5 @@ async function navigate(){
 }
 window.addEventListener('hashchange',navigate);
 window.addEventListener('DOMContentLoaded',navigate);
+ document.getElementById('authDialog')?.addEventListener('close',()=>{if(document.body.classList.contains('sc-workspace-route'))location.hash='#inicio'});
 })();
