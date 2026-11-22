@@ -3,8 +3,9 @@
 'use strict';
 const routes=new Set(['assinante','anunciante','admin']);
 let handling=false;
+let pending=false;
 async function navigate(){
- if(handling)return;
+ if(handling){pending=true;return;}
  const path=location.hash.replace(/^#\/?/,'').split('/')[0];
  if(!routes.has(path)){document.body.classList.remove('sc-workspace-route');return;}
  document.body.classList.add('sc-workspace-route');
@@ -23,9 +24,9 @@ async function navigate(){
   if(path==='admin'&&(!button||button.hidden)){document.getElementById('accountStatus').textContent='Área administrativa restrita à equipe autorizada.';window.scSelectArea?.('conta');return}
   if(path==='anunciante'&&(!button||button.hidden)){window.scSelectArea?.('conta');document.getElementById('accountStatus').textContent='Solicite acesso como anunciante na seção Minha conta.';return}
   window.scSelectArea?.(area);
- }finally{handling=false}
+ }finally{handling=false;if(pending){pending=false;queueMicrotask(navigate)}}
 }
 window.addEventListener('hashchange',navigate);
-window.addEventListener('DOMContentLoaded',navigate);
+window.addEventListener('DOMContentLoaded',()=>{navigate();window.scClient?.auth.onAuthStateChange(()=>{if(routes.has(location.hash.replace(/^#\\/?/,'').split('/')[0]))setTimeout(navigate,0)})});
  document.getElementById('authDialog')?.addEventListener('close',()=>{if(document.body.classList.contains('sc-workspace-route'))location.hash='#inicio'});
 })();
