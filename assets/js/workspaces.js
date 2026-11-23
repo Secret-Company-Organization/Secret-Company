@@ -46,8 +46,51 @@ function move(id,role,section){
  const el=document.getElementById(id),slot=document.querySelector('#scPanel-'+role+' [data-slot="'+section+'"]');
  if(el&&slot)slot.append(el);
 }
+function addMfaPanel(){
+ const root=document.getElementById('scPanel-admin');if(!root)return;
+ const box=document.createElement('section');box.id='scMfaSetup';box.className='sc-v4-mfa auth-hidden';box.setAttribute('aria-label','Verificação administrativa');
+ const h=document.createElement('h2');h.textContent='Verificação em duas etapas';const desc=document.createElement('p');desc.textContent='Para acessar a administração, valide um aplicativo autenticador (TOTP). O código é exigido em cada nova sessão administrativa.';
+ const start=document.createElement('button');start.type='button';start.textContent='Configurar autenticador';
+ const qr=document.createElement('div');qr.id='scMfaQr';const label=document.createElement('label');label.textContent='Código de seis dígitos';
+ const input=document.createElement('input');input.id='scMfaCode';input.type='text';input.inputMode='numeric';input.pattern='[0-9]{6}';input.maxLength=6;input.autocomplete='one-time-code';
+ const verify=document.createElement('button');verify.type='button';verify.textContent='Verificar código';const result=document.createElement('p');result.id='scMfaStatus';result.setAttribute('role','status');
+ let factorId=null;
+ start.onclick=async()=>{
+  start.disabled=true;result.textContent='Preparando autenticador…';
+  try{
+   const {data,error}=await window.scClient.auth.mfa.enroll({factorType:'totp',friendlyName:'Secret Company Admin'});
+   if(error)throw error;factorId=data.id;qr.replaceChildren();
+   if(data.totp?.qr_code){const img=document.createElement('img');img.src=data.totp.qr_code;img.alt='QR Code para configurar aplicativo autenticador';img.style.maxWidth='210px';qr.append(img)}
+   if(data.totp?.secret){const p=document.createElement('p');p.textContent='Chave manual: '+data.totp.secret;qr.append(p)}
+   result.textContent='Configure seu aplicativo autenticador e digite o código gerado.';
+  }catch(e){result.textContent=e.message||'Não foi possível configurar MFA.'}
+  finally{start.disabled=false}
+ };
+ verify.onclick=async()=>{
+  if(!/^[0-9]{6}$/.test(input.value)){result.textContent='Informe seis dígitos.';return}
+  verify.disabled=true;result.textContent='Validando…';
+  try{
+   const client=window.scClient;
+   let id=factorId;
+   if(!id){const {data,error}=await client.auth.mfa.listFactors();if(error)throw error;id=data.totp?.find(f=>f.status==='verified')?.id}
+   if(!id)throw new Error('Configure primeiro o autenticador.');
+   const {data:challenge,error:challengeError}=await client.auth.mfa.challenge({factorId:id});
+   if(challengeError)throw challengeError;
+   const {error}=await client.auth.mfa.verify({factorId:id,challengeId:challenge.id,code:input.value});
+   if(error)throw error;
+   result.textContent='Segundo fator validado. Abrindo painel…';
+   window.dispatchEvent(new Event('sc:mfa-verified'));
+  }catch(e){result.textContent=e.message||'Código inválido.'}
+  finally{verify.disabled=false}
+ };
+ box.append(h,desc,start,qr,label,input,verify,result);
+ root.prepend(box);
+}
+window.scV4ShowMfa=function(){const root=document.getElementById('scPanel-admin');if(!root)return;show('admin');root.querySelector('.sc-v4-layout')?.classList.add('auth-hidden');root.querySelector('#scMfaSetup')?.classList.remove('auth-hidden')};
+window.scV4HideMfa=function(){const root=document.getElementById('scPanel-admin');root?.querySelector('.sc-v4-layout')?.classList.remove('auth-hidden');root?.querySelector('#scMfaSetup')?.classList.add('auth-hidden')};
 function init(){
  for(const role of Object.keys(specs))make(role);
+ addMfaPanel();
  move('accountPanel','assinante','conta');
  move('advertiserWorkspace','anunciante','perfil');
  move('scAdminWorkspace','admin','inicio');
