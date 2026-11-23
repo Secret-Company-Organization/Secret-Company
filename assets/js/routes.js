@@ -3,7 +3,7 @@
 'use strict';
 const valid=new Set(['assinante','anunciante','acompanhante','admin']);
 let seq=0;
-const path=()=>location.hash.replace(/^#\/?/,'').split('/')[0];
+const path=()=>{const route=location.hash.replace(/^#\/?/,'').split('/')[0];return route==='acompanhante'?'anunciante':route};
 function status(message){const el=document.getElementById('scWorkspaceStatus');if(el)el.textContent=message}
 function shell(){
  let el=document.getElementById('scWorkspaceStatus');
