@@ -4,20 +4,32 @@ window.scClient=scClient;
 let authRole='visitante',authMode='login';function openAuth(role='visitante',mode='login'){if(scRecoveringPassword){scShowPasswordRecovery();return}authRole=role;authMode=mode;renderAuth();document.getElementById('authDialog').showModal();refreshAccountPanel()}function setAuthRole(role){authRole=role;renderAuth()}function toggleAuthMode(){authMode=authMode==='login'?'cadastro':'login';renderAuth()}function renderAuth(){const reg=authMode==='cadastro';document.getElementById('authTitle').textContent=reg?'Criar conta':'Acessar conta';document.getElementById('authSubtitle').textContent=authRole==='anunciante'?'Área do anunciante':'Área do visitante';document.querySelectorAll('.auth-role[data-role]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.role===authRole)));document.getElementById('authNameLabel').classList.toggle('auth-hidden',!reg);document.getElementById('authName').disabled=!reg;document.getElementById('authAgeLabel').classList.toggle('auth-hidden',!reg);document.getElementById('authAge').disabled=!reg;document.getElementById('authAge').required=reg;document.getElementById('authSubmit').textContent=reg?'Criar conta':'Entrar';document.getElementById('authSwitch').textContent=reg?'Já tenho conta':'Criar conta';document.getElementById('authStatus').classList.add('auth-hidden');document.getElementById('authForm').reset()}function authMessage(message){const el=document.getElementById('authStatus');el.textContent=message;el.classList.remove('auth-hidden')}
 async function submitAuthPreview(e){e.preventDefault();if(!scClient)return authMessage('Não foi possível carregar a autenticação. Atualize a página.');const button=document.getElementById('authSubmit');const email=document.getElementById('authEmail').value.trim(),password=document.getElementById('authPassword').value;button.disabled=true;try{if(authMode==='cadastro'){if(!document.getElementById('authAge').checked)return authMessage('É necessário declarar maioridade para solicitar cadastro.');const name=document.getElementById('authName').value.trim();const {error}=await scClient.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,data:{display_name:name}}});if(error)throw error;authMessage('Solicitação recebida. Verifique seu e-mail para confirmar o cadastro. O acesso a recursos adultos depende de verificação adicional.')}else{const {error}=await scClient.auth.signInWithPassword({email,password});if(error)throw error;authMessage('Login realizado. Sua conta está autenticada; recursos de anunciante exigem aprovação.');document.getElementById('authLogout').classList.remove('auth-hidden');await refreshAccountPanel()}}catch(err){authMessage(err.message||'Falha na autenticação. Tente novamente.')}finally{document.getElementById('authPassword').value='';button.disabled=false}}
 let scRecoveringPassword=false;
+function openForgotPassword(){
+ const dialog=document.getElementById('scForgotDialog');
+ const input=document.getElementById('scForgotEmail');
+ const previous=document.getElementById('authEmail')?.value.trim();
+ if(previous&&!input.value)input.value=previous;
+ document.getElementById('scForgotStatus').textContent='';
+ if(!dialog.open)dialog.showModal();
+ input.disabled=false;
+ input.focus();
+}
 async function requestPasswordReset(){
- if(!scClient)return authMessage('Autenticação temporariamente indisponível.');
- const input=document.getElementById('authEmail');
+ if(!scClient)return document.getElementById('scForgotStatus').textContent='Autenticação indisponível.';
+ const input=document.getElementById('scForgotEmail');
+ const status=document.getElementById('scForgotStatus');
  const email=input.value.trim().toLowerCase();
- if(!email||!input.checkValidity())return authMessage('Informe um e-mail válido para receber o link.');
+ if(!email||!input.checkValidity()){status.textContent='Digite um e-mail válido.';input.focus();return}
  const button=document.getElementById('authResetRequest');
- if(button)button.disabled=true;
+ button.disabled=true;
+ status.textContent='Enviando solicitação…';
  try{
   const redirectTo=location.origin+location.pathname+'#/recuperar-senha';
   const {error}=await scClient.auth.resetPasswordForEmail(email,{redirectTo});
   if(error)throw error;
-  authMessage('Se este e-mail estiver cadastrado, enviaremos um link para redefinir sua senha. Verifique também o spam.');
- }catch(e){authMessage(e.message||'Não foi possível solicitar o link. Tente novamente.')}
- finally{if(button)button.disabled=false}
+  status.textContent='Se este e-mail estiver cadastrado, você receberá um link para redefinir a senha. Confira também o spam.';
+ }catch(e){status.textContent=e.message||'Não foi possível enviar o link.'}
+ finally{button.disabled=false}
 }
 function scShowPasswordRecovery(){
  scRecoveringPassword=true;
