@@ -2,8 +2,8 @@
 (function(){
 'use strict';
 const specs={
- assinante:{title:'Painel do assinante',subtitle:'Sua experiência e privacidade',sections:[['inicio','Visão geral'],['conta','Dados pessoais'],['favoritos','Favoritos'],['busca','Explorar anunciantes'],['mensagens','Mensagens'],['live','Secret Live'],['avisos','Notificações'],['privacidade','Privacidade e segurança'],['suporte','Central de ajuda']]},
- anunciante:{title:'Painel do anunciante',subtitle:'Seu perfil e suas publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotografias e vídeos'],['verificacao','Verificação e documentos'],['live','Secret Live Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
+ assinante:{title:'Painel do assinante',subtitle:'Sua experiência e privacidade',sections:[['inicio','Visão geral'],['conta','Dados pessoais'],['favoritos','Favoritos'],['busca','Explorar acompanhantes'],['mensagens','Mensagens'],['live','Secret Live'],['avisos','Notificações'],['privacidade','Privacidade e segurança'],['suporte','Central de ajuda']]},
+ acompanhante:{title:'Painel do acompanhante',subtitle:'Seu perfil e suas publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotografias e vídeos'],['verificacao','Verificação e documentos'],['live','Secret Live Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
  admin:{title:'Central administrativa',subtitle:'Gestão e moderação da plataforma',sections:[['inicio','Visão geral'],['usuarios','Usuários'],['identidade','Verificação de identidade'],['anuncios','Aprovação de anúncios'],['midias','Moderação de mídias'],['live','Supervisão Secret Live'],['denuncias','Denúncias e recursos'],['atendimento','Atendimento'],['relatorios','Relatórios'],['config','Configurações'],['seguranca','Segurança e auditoria'],['sistema','Saúde do sistema']]}
 };
 const notes={
@@ -170,10 +170,10 @@ async function subscriberFeatures(){
    const thread=document.createElement('div');thread.className='sc-v4-thread';
    const history=await client.from('sc_conversation_messages').select('sender_id,body,created_at').eq('conversation_id',conv.id).order('created_at',{ascending:true}).limit(100);
    if(history.error)line(thread,'Não foi possível carregar as mensagens.');
-   else for(const msg of history.data||[]){const p=line(thread,(msg.sender_id===user.id?'Você: ':'Anunciante: ')+msg.body);p.className='sc-v4-message'}
+   else for(const msg of history.data||[]){const p=line(thread,(msg.sender_id===user.id?'Você: ':'Acompanhante: ')+msg.body);p.className='sc-v4-message'}
    const input=document.createElement('textarea');input.className='sc-v4-field';input.rows=2;input.maxLength=2000;input.placeholder='Digite sua mensagem';thread.append(input);
    action(thread,'Enviar mensagem',async()=>{const body=input.value.trim();if(!body)return;const {error}=await client.from('sc_conversation_messages').insert({conversation_id:conv.id,sender_id:user.id,body});if(error)alert('Não foi possível enviar.');else subscriberFeatures()});
-   action(thread,'Bloquear anunciante',async()=>{if(!confirm('Bloquear este anunciante?'))return;const {error}=await client.from('sc_conversation_blocks').upsert({blocker_id:user.id,blocked_id:conv.advertiser_id},{onConflict:'blocker_id,blocked_id'});if(error)alert('Não foi possível bloquear.');else alert('Bloqueio registrado.')});
+   action(thread,'Bloquear acompanhante',async()=>{if(!confirm('Bloquear este acompanhante?'))return;const {error}=await client.from('sc_conversation_blocks').upsert({blocker_id:user.id,blocked_id:conv.advertiser_id},{onConflict:'blocker_id,blocked_id'});if(error)alert('Não foi possível bloquear.');else alert('Bloqueio registrado.')});
    action(thread,'Denunciar conversa',async()=>{const reason=prompt('Descreva o motivo da denúncia (mínimo de 10 caracteres):');if(!reason||reason.trim().length<10)return;const {error}=await client.from('sc_conversation_reports').insert({conversation_id:conv.id,reporter_id:user.id,reason:reason.trim().slice(0,1000)});alert(error?'Não foi possível registrar denúncia.':'Denúncia registrada.')});
    card.append(thread);messages.append(card);
   }
@@ -189,21 +189,21 @@ function init(){
  move('advertiserWorkspace','anunciante','perfil');
  move('scAdminWorkspace','admin','inicio');
  // Existing verification, media and moderation functions remain attached to their original DOM elements.
- const advertiser=document.getElementById('scPanel-anunciante');
+ const advertiser=document.getElementById('scPanel-acompanhante');
  const media=advertiser?.querySelector('#galleryFile')?.closest('.account-interest');
  if(media)advertiser.querySelector('[data-slot="galeria"]')?.append(media);
  const account=document.getElementById('accountPanel');if(account){account.classList.add('sc-v4-account');const tabs=account.querySelector('.sc-account-tabs');if(tabs)tabs.hidden=true}
  for(const role of Object.keys(specs))select(role,'inicio');
  const subscriber=document.querySelector('#scPanel-assinante [data-slot="inicio"]');
- if(subscriber){const a=document.createElement('p');a.textContent='Bem-vindo à sua área pessoal. Consulte seus dados, descubra anunciantes e gerencie sua privacidade.';subscriber.replaceChildren(a)}
- const ad=document.querySelector('#scPanel-anunciante [data-slot="inicio"]');if(ad){const a=document.createElement('p');a.textContent='Gerencie seu anúncio, suas mídias, sua verificação e sua presença no Secret Live.';ad.replaceChildren(a)}
+ if(subscriber){const a=document.createElement('p');a.textContent='Bem-vindo à sua área pessoal. Consulte seus dados, descubra acompanhantes e gerencie sua privacidade.';subscriber.replaceChildren(a)}
+ const ad=document.querySelector('#scPanel-acompanhante [data-slot="inicio"]');if(ad){const a=document.createElement('p');a.textContent='Gerencie seu anúncio, suas mídias, sua verificação e sua presença no Secret Live.';ad.replaceChildren(a)}
 }
 function show(role){
  for(const key of Object.keys(specs))document.getElementById('scPanel-'+key)?.classList.toggle('auth-hidden',key!==role);
  document.body.classList.toggle('sc-v4-active',!!role);
  if(role==='assinante')subscriberFeatures();
 }
-window.scV4Show=show;window.scV4Select=select;
+window.scV4Show=role=>show(role==='acompanhante'?'anunciante':role);window.scV4Select=select;
 window.addEventListener('sc:account-refreshed',()=>{if(location.hash.startsWith('#/assinante'))subscriberFeatures()});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
