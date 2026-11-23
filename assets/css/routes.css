@@ -60,3 +60,5 @@ body.sc-v4-active #home,body.sc-v4-active #profilePage,body.sc-v4-active #scReal
 @media(max-width:520px){.sc-v4-stats{grid-template-columns:1fr}}
 
 .sc-v4-field{display:block;width:100%;margin:10px 0;padding:12px;border:1px solid #8c704e;border-radius:8px;background:#20191b;color:#fff;font:inherit}.sc-v4-field:focus{outline:2px solid #e9c88b}
+
+.sc-v4-thread{width:100%;padding:12px 0}.sc-v4-message{background:#302622;border-radius:9px;padding:9px 12px;overflow-wrap:anywhere}.sc-v4-thread textarea{resize:vertical}
