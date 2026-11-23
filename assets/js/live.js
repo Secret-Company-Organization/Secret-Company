@@ -38,7 +38,7 @@ window.scRequestFromListing=async function(listingId,button){
  const minutes=Number(minutesText);
  if(![15,30,60].includes(minutes)){alert('Escolha 15, 30 ou 60 minutos.');return}
  button.disabled=true;const previous=button.textContent;button.textContent='Enviando solicitação…';
- try{await call('/v1/live/private-requests','POST',{listingId,minutes});alert('Solicitação enviada para análise do anunciante. Não há vídeo nem cobrança.')}
+ try{await call('/v1/live/private-requests','POST',{listingId,minutes});alert('Solicitação enviada para análise do acompanhante. Não há vídeo nem cobrança.')}
  catch(e){alert(e.message)}
  finally{button.disabled=false;button.textContent=previous}
 };
@@ -58,9 +58,9 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPreview
 const status=el('p','sc-live-status','Entre na sua conta para consultar permissões.');status.setAttribute('role','status');const actions=el('div','sc-live-actions');
 const refresh=el('button','','Atualizar situação');const create=el('button','','Preparar sala pública (sem vídeo)');const inbox=el('div');const rooms=el('div');actions.append(refresh,create);box.append(actions,status,el('h4','','Solicitações privadas'),inbox,el('h4','','Minhas salas'),rooms,el('small','','Apenas operações de teste: não há publicação de vídeo, reservas pagas ou transmissão em andamento.'));view.append(box);
 async function load(){refresh.disabled=true;status.textContent='Consultando permissões…';try{
- const eligibility=await call('/v1/live/eligibility');create.disabled=!eligibility.canHost;status.textContent=eligibility.canHost?'Anunciante elegível. Salas de teste disponíveis; vídeo desabilitado.':eligibility.identityVerified?'Identidade verificada; a autorização para transmitir ainda não está liberada.':'Verificação de identidade e maioridade pendente.';
+ const eligibility=await call('/v1/live/eligibility');create.disabled=!eligibility.canHost;status.textContent=eligibility.canHost?'Acompanhante elegível. Salas de teste disponíveis; vídeo desabilitado.':eligibility.identityVerified?'Identidade verificada; a autorização para transmitir ainda não está liberada.':'Verificação de identidade e maioridade pendente.';
  inbox.replaceChildren();rooms.replaceChildren();
- if(!eligibility.canHost){inbox.append(el('p','','As solicitações recebidas aparecem após aprovação do anunciante.'));return}
+ if(!eligibility.canHost){inbox.append(el('p','','As solicitações recebidas aparecem após aprovação do acompanhante.'));return}
  const [requests,ownRooms]=await Promise.all([call('/v1/live/private-requests/inbox'),call('/v1/live/rooms/mine')]);
  const items=requests.requests||[];if(!items.length)inbox.append(el('p','','Nenhuma solicitação recebida.'));
  for(const item of items){const line=el('div','');line.append(el('span','', 'Solicitação '+item.id.slice(0,8)+' · '+item.requested_minutes+' min · '+item.status+' '));if(item.status==='requested'){for(const [label,action] of [['Aceitar','accept'],['Recusar','decline']]){const b=el('button','',label);b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await call('/v1/live/private-requests/respond','POST',{requestId:item.id,action});await load()}catch(e){status.textContent=e.message;b.disabled=false}});line.append(b)}}inbox.append(line)}
