@@ -41,3 +41,12 @@ body.sc-workspace-route #scAdminWorkspace:not(.auth-hidden){display:block}
 .sc-v4-panel #scAdminWorkspace{max-width:none;margin:0;padding:0;border:0;background:transparent}
 body.sc-v4-active #home,body.sc-v4-active #profilePage,body.sc-v4-active #scRealProfilePage{display:none!important}
 @media(max-width:760px){.sc-v4-layout{grid-template-columns:1fr}.sc-v4-sidebar{display:flex;overflow-x:auto;white-space:nowrap}.sc-v4-sidebar button{flex:0 0 auto}.sc-v4-header{padding:17px;flex-wrap:wrap}.sc-v4-content{padding:16px}.sc-v4-headerlinks{width:100%;flex-wrap:wrap}}
+
+.sc-v4-mfa{max-width:520px;margin:20px auto;padding:25px;border:1px solid #8c704e;border-radius:14px;background:#201a1b}
+.sc-v4-mfa h2{font:500 27px 'Playfair Display',serif;color:#e9c88b}
+.sc-v4-mfa p{line-height:1.55}.sc-v4-mfa label{display:block;margin:15px 0 7px}
+.sc-v4-mfa input{width:100%;max-width:280px;background:#110e10;color:#fff;border:1px solid #8c704e;border-radius:8px;padding:12px;display:block}
+.sc-v4-mfa button{background:#e9c88b;color:#19110e;border:0;border-radius:8px;padding:12px 15px;cursor:pointer;margin:12px 10px 0 0}
+.sc-v4-mfa button:disabled{opacity:.55}
+.sc-v4-mfa #scMfaQr img{display:block;background:white;padding:8px;margin:14px 0;border-radius:8px}
+.sc-v4-mfa #scMfaQr p{overflow-wrap:anywhere}
