@@ -189,14 +189,14 @@ function init(){
  move('advertiserWorkspace','anunciante','perfil');
  move('scAdminWorkspace','admin','inicio');
  // Existing verification, media and moderation functions remain attached to their original DOM elements.
- const advertiser=document.getElementById('scPanel-acompanhante');
+ const advertiser=document.getElementById('scPanel-anunciante');
  const media=advertiser?.querySelector('#galleryFile')?.closest('.account-interest');
  if(media)advertiser.querySelector('[data-slot="galeria"]')?.append(media);
  const account=document.getElementById('accountPanel');if(account){account.classList.add('sc-v4-account');const tabs=account.querySelector('.sc-account-tabs');if(tabs)tabs.hidden=true}
  for(const role of Object.keys(specs))select(role,'inicio');
  const subscriber=document.querySelector('#scPanel-assinante [data-slot="inicio"]');
  if(subscriber){const a=document.createElement('p');a.textContent='Bem-vindo à sua área pessoal. Consulte seus dados, descubra acompanhantes e gerencie sua privacidade.';subscriber.replaceChildren(a)}
- const ad=document.querySelector('#scPanel-acompanhante [data-slot="inicio"]');if(ad){const a=document.createElement('p');a.textContent='Gerencie seu anúncio, suas mídias, sua verificação e sua presença no Secret Live.';ad.replaceChildren(a)}
+ const ad=document.querySelector('#scPanel-anunciante [data-slot="inicio"]');if(ad){const a=document.createElement('p');a.textContent='Gerencie seu anúncio, suas mídias, sua verificação e sua presença no Secret Live.';ad.replaceChildren(a)}
 }
 function show(role){
  for(const key of Object.keys(specs))document.getElementById('scPanel-'+key)?.classList.toggle('auth-hidden',key!==role);
