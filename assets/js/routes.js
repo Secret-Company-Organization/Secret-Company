@@ -53,7 +53,5 @@ window.addEventListener('DOMContentLoaded',()=>{
   if(event==='SIGNED_IN'||event==='SIGNED_OUT'||event==='USER_UPDATED')setTimeout(navigate,0);
  });
 });
-document.getElementById('authDialog')?.addEventListener('close',()=>{
- if(path()==='assinante'||path()==='anunciante')location.hash='#inicio';
-});
+
 })();
