@@ -136,6 +136,26 @@ async function subscriberFeatures(){
  else if(!tickets.data?.length)line(ticketSlot,'Nenhuma solicitação anterior.');
  else for(const item of tickets.data)line(ticketSlot,item.subject+' — '+({open:'Aberto',in_progress:'Em análise',resolved:'Resolvido',closed:'Encerrado'}[item.status]||item.status));
  const privacy=slot('privacidade');privacy.replaceChildren();line(privacy,'Sua sessão é protegida pelo sistema de autenticação.');action(privacy,'Alterar senha por e-mail',()=>{location.href='/recuperar-senha.html'});action(privacy,'Encerrar sessão',()=>window.logoutSecretCompany?.());
+ action(privacy,'Exportar meus dados (JSON)',async()=>{
+  const tables=[['perfil','member_profiles','user_id'],['preferencias','sc_subscriber_preferences','user_id'],['favoritos','sc_subscriber_favorites','user_id'],['buscas','sc_subscriber_saved_searches','user_id'],['chamados','sc_subscriber_tickets','user_id'],['notificacoes','sc_subscriber_notifications','user_id'],['conversas','sc_conversations','subscriber_id'],['mensagens','sc_conversation_messages',null],['solicitacoes_live','sc_live_private_requests','viewer_id']];
+  const archive={exported_at:new Date().toISOString(),account:{id:user.id,email:user.email},data:{}};
+  const errors=[];
+  for(const [key,table,field] of tables){
+   let query=client.from(table).select('*');
+   if(field)query=query.eq(field,user.id);
+   else{const {data:conversations,error}=await client.from('sc_conversations').select('id').eq('subscriber_id',user.id);if(error){errors.push(key);continue}const ids=(conversations||[]).map(c=>c.id);if(!ids.length){archive.data[key]=[];continue}query=query.in('conversation_id',ids)}
+   const {data,error}=await query.limit(1000);
+   if(error)errors.push(key);else archive.data[key]=data||[];
+  }
+  if(errors.length){alert('Exportação incompleta. Não foi possível carregar: '+errors.join(', '));return}
+  const blob=new Blob([JSON.stringify(archive,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='secret-company-meus-dados.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ });
+ action(privacy,'Solicitar exclusão da conta',async()=>{
+  if(!confirm('Deseja registrar um pedido de exclusão? A exclusão não é imediata; a equipe avaliará retenções legais e segurança.'))return;
+  const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:'Solicitação de exclusão de conta e dados',message:'Solicito a exclusão da minha conta e dos meus dados pessoais, observadas as obrigações legais de retenção.'});
+  alert(error?'Não foi possível registrar o pedido.':'Pedido registrado na Central de Ajuda.');
+ });
  const live=slot('live');live.replaceChildren();line(live,'Consulte as transmissões públicas e privadas disponíveis.');action(live,'Abrir Secret Live',()=>{location.hash='#ao-vivo'});
  const messages=slot('mensagens');messages.replaceChildren();
  const convs=await client.from('sc_conversations').select('id,listing_id,advertiser_id,created_at').eq('subscriber_id',user.id).order('created_at',{ascending:false}).limit(40);
