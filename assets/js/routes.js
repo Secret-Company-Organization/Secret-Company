@@ -1,7 +1,7 @@
 /* Secret Company: role-aware workspaces; authorization is enforced by Supabase RLS/server. */
 (function(){
 'use strict';
-const valid=new Set(['assinante','anunciante','admin']);
+const valid=new Set(['assinante','anunciante','acompanhante','admin']);
 let seq=0;
 const path=()=>location.hash.replace(/^#\/?/,'').split('/')[0];
 function status(message){const el=document.getElementById('scWorkspaceStatus');if(el)el.textContent=message}
@@ -32,7 +32,7 @@ async function navigate(){
  const isAdvertiser=!!applicationResult.data;
  // A staff member can open their own subscriber workspace, but never sees staff controls there.
  if(route==='admin'&&!isAdmin){window.scV4Show?.(null);status('Acesso administrativo restrito à equipe autorizada.');return}
- if(route==='anunciante'&&!isAdvertiser){window.scV4Show?.(null);status('Para acessar o painel do anunciante, solicite seu cadastro como anunciante.');return}
+ if(route==='anunciante'&&!isAdvertiser){window.scV4Show?.(null);status('Para acessar o painel do acompanhante, solicite seu cadastro como acompanhante.');return}
  if(route==='admin'){
   const assurance=await client.auth.mfa.getAuthenticatorAssuranceLevel();
   if(n!==seq)return;
