@@ -33,6 +33,15 @@ async function navigate(){
  // A staff member can open their own subscriber workspace, but never sees staff controls there.
  if(route==='admin'&&!isAdmin){window.scV4Show?.(null);status('Acesso administrativo restrito à equipe autorizada.');return}
  if(route==='anunciante'&&!isAdvertiser){window.scV4Show?.(null);status('Para acessar o painel do anunciante, solicite seu cadastro como anunciante.');return}
+ if(route==='admin'){
+  const assurance=await client.auth.mfa.getAuthenticatorAssuranceLevel();
+  if(n!==seq)return;
+  if(assurance.error||assurance.data?.currentLevel!=='aal2'){
+   window.scV4Show?.(null);
+   status('Acesso administrativo exige autenticação multifator (MFA) ativa. Configure ou valide o segundo fator no Supabase Auth antes de acessar este painel.');
+   return;
+  }
+ }
  await window.refreshAccountPanel?.();
  if(n!==seq)return;
  const dialog=document.getElementById('authDialog');
