@@ -13,3 +13,9 @@ body.sc-workspace-route #authDialog .sc-account-tabs{z-index:3}
 #scPublicListings .sc-real-card{min-width:0}
 #profilePage{display:none!important}
 body.sc-workspace-route #home,body.sc-workspace-route #profilePage,body.sc-workspace-route #scRealProfilePage{display:none!important}
+
+/* Role-specific workspace boundaries */
+#scAdminWorkspace{max-width:1200px;margin:28px auto 70px;padding:24px;border:1px solid #755a3c;border-radius:18px;background:#1a1719}
+#scAdminWorkspace.auth-hidden{display:none!important}
+#scWorkspaceStatus:not(:empty){margin:20px 0;padding:16px;border:1px solid #775b40;border-radius:10px;color:#e6cfac}
+body.sc-workspace-route #scAdminWorkspace:not(.auth-hidden){display:block}
