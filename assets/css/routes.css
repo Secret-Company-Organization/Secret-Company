@@ -58,3 +58,5 @@ body.sc-v4-active #home,body.sc-v4-active #profilePage,body.sc-v4-active #scReal
 .sc-v4-listing a{color:#e9c88b}.sc-v4-action{cursor:pointer;border:1px solid #8c704e;background:#332922;color:#f3dfbd;border-radius:8px;padding:9px 13px;margin:8px 8px 8px 0}
 .sc-v4-slot input[type=search]{width:100%;padding:12px;background:#20191b;border:1px solid #8c704e;border-radius:8px;color:white}
 @media(max-width:520px){.sc-v4-stats{grid-template-columns:1fr}}
+
+.sc-v4-field{display:block;width:100%;margin:10px 0;padding:12px;border:1px solid #8c704e;border-radius:8px;background:#20191b;color:#fff;font:inherit}.sc-v4-field:focus{outline:2px solid #e9c88b}
