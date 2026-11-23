@@ -3,7 +3,7 @@
 'use strict';
 const specs={
  assinante:{title:'Painel do assinante',subtitle:'Sua experiência e privacidade',sections:[['inicio','Visão geral'],['conta','Dados pessoais'],['favoritos','Favoritos'],['busca','Explorar acompanhantes'],['mensagens','Mensagens'],['live','Secret Live'],['avisos','Notificações'],['privacidade','Privacidade e segurança'],['suporte','Central de ajuda']]},
- acompanhante:{title:'Painel do acompanhante',subtitle:'Seu perfil e suas publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotografias e vídeos'],['verificacao','Verificação e documentos'],['live','Secret Live Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
+ anunciante:{title:'Painel do acompanhante',subtitle:'Seu perfil e suas publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotografias e vídeos'],['verificacao','Verificação e documentos'],['live','Secret Live Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
  admin:{title:'Central administrativa',subtitle:'Gestão e moderação da plataforma',sections:[['inicio','Visão geral'],['usuarios','Usuários'],['identidade','Verificação de identidade'],['anuncios','Aprovação de anúncios'],['midias','Moderação de mídias'],['live','Supervisão Secret Live'],['denuncias','Denúncias e recursos'],['atendimento','Atendimento'],['relatorios','Relatórios'],['config','Configurações'],['seguranca','Segurança e auditoria'],['sistema','Saúde do sistema']]}
 };
 const notes={
