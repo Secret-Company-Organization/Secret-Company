@@ -19,3 +19,25 @@ body.sc-workspace-route #home,body.sc-workspace-route #profilePage,body.sc-works
 #scAdminWorkspace.auth-hidden{display:none!important}
 #scWorkspaceStatus:not(:empty){margin:20px 0;padding:16px;border:1px solid #775b40;border-radius:10px;color:#e6cfac}
 body.sc-workspace-route #scAdminWorkspace:not(.auth-hidden){display:block}
+
+/* Secret Company V4 — three independent responsive dashboards */
+.sc-v4-panel{max-width:1320px;margin:30px auto 80px;padding:0 16px;min-height:65vh}
+.sc-v4-panel.auth-hidden{display:none!important}
+.sc-v4-header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:25px;padding:22px 26px;border:1px solid #5c4836;border-radius:16px;background:#211b1d}
+.sc-v4-header h1{font:500 clamp(25px,4vw,39px) 'Playfair Display',serif;color:#e8c98c;margin:0 0 5px}
+.sc-v4-header p{color:#c4b5a5;margin:0}
+.sc-v4-headerlinks{display:flex;gap:12px;align-items:center}
+.sc-v4-headerlinks a,.sc-v4-headerlinks button{border:1px solid #876a45;background:#302622;color:#e8d4b2;border-radius:8px;padding:10px 13px;font:inherit;cursor:pointer}
+.sc-v4-layout{display:grid;grid-template-columns:minmax(190px,255px) minmax(0,1fr);gap:22px;align-items:start}
+.sc-v4-sidebar{display:grid;gap:5px;background:#1d191b;border:1px solid #4b3a30;border-radius:14px;padding:12px}
+.sc-v4-sidebar button{text-align:left;background:transparent;color:#d9c9ba;border:0;border-radius:9px;padding:12px 14px;font:inherit;cursor:pointer}
+.sc-v4-sidebar button.active,.sc-v4-sidebar button:hover{background:#4b3928;color:#fff0d3}
+.sc-v4-content{min-width:0;border:1px solid #4b3a30;border-radius:14px;background:#1c191b;padding:24px}
+.sc-v4-section[hidden]{display:none!important}
+.sc-v4-section h2{font:500 26px 'Playfair Display',serif;color:#e8c98c;margin:0 0 20px}
+.sc-v4-slot{min-width:0}.sc-v4-slot>p{line-height:1.7;color:#d5c6b6}
+.sc-v4-account{display:block!important}
+.sc-v4-account .sc-account-tabs{display:none!important}
+.sc-v4-panel #scAdminWorkspace{max-width:none;margin:0;padding:0;border:0;background:transparent}
+body.sc-v4-active #home,body.sc-v4-active #profilePage,body.sc-v4-active #scRealProfilePage{display:none!important}
+@media(max-width:760px){.sc-v4-layout{grid-template-columns:1fr}.sc-v4-sidebar{display:flex;overflow-x:auto;white-space:nowrap}.sc-v4-sidebar button{flex:0 0 auto}.sc-v4-header{padding:17px;flex-wrap:wrap}.sc-v4-content{padding:16px}.sc-v4-headerlinks{width:100%;flex-wrap:wrap}}
