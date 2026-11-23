@@ -88,6 +88,41 @@ function addMfaPanel(){
 }
 window.scV4ShowMfa=function(){const root=document.getElementById('scPanel-admin');if(!root)return;show('admin');root.querySelector('.sc-v4-layout')?.classList.add('auth-hidden');root.querySelector('#scMfaSetup')?.classList.remove('auth-hidden')};
 window.scV4HideMfa=function(){const root=document.getElementById('scPanel-admin');root?.querySelector('.sc-v4-layout')?.classList.remove('auth-hidden');root?.querySelector('#scMfaSetup')?.classList.add('auth-hidden')};
+async function subscriberFeatures(){
+ const root=document.getElementById('scPanel-assinante'),client=window.scClient;if(!root||!client)return;
+ const {data:{user}}=await client.auth.getUser();if(!user)return;
+ const slot=id=>root.querySelector('[data-slot="'+id+'"]');
+ const line=(parent,value)=>{const p=document.createElement('p');p.textContent=value;parent.append(p);return p};
+ const action=(parent,label,fn)=>{const b=document.createElement('button');b.type='button';b.className='sc-v4-action';b.textContent=label;b.onclick=fn;parent.append(b);return b};
+ const [favorites,preferences,requests]=await Promise.all([
+  client.from('sc_subscriber_favorites').select('listing_id,created_at').eq('user_id',user.id),
+  client.from('sc_subscriber_preferences').select('city,notifications_enabled').eq('user_id',user.id).maybeSingle(),
+  client.from('sc_live_private_requests').select('id,status').eq('viewer_id',user.id)
+ ]);
+ const home=slot('inicio');home.replaceChildren();line(home,'Bem-vindo à sua área pessoal.');
+ const cards=document.createElement('div');cards.className='sc-v4-stats';for(const [label,value] of [['Favoritos',favorites.data?.length??'—'],['Conversas','Não disponível'],['Solicitações',requests.data?.length??'—']]){const c=document.createElement('div');const strong=document.createElement('strong');strong.textContent=String(value);c.append(strong);line(c,label);cards.append(c)}home.append(cards);
+ const fav=slot('favoritos');fav.replaceChildren();
+ if(favorites.error)line(fav,'Não foi possível carregar favoritos.');
+ else if(!favorites.data?.length)line(fav,'Você ainda não salvou perfis favoritos.');
+ else{
+  const ids=favorites.data.map(x=>x.listing_id);
+  const {data:listings,error}=await client.from('sc_public_listings').select('id,stage_name,city').eq('published',true).in('id',ids);
+  if(error)line(fav,'Não foi possível carregar os anúncios favoritos.');
+  else for(const item of listings||[]){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Remover',async()=>{const {error}=await client.from('sc_subscriber_favorites').delete().eq('user_id',user.id).eq('listing_id',item.id);if(!error)subscriberFeatures()});fav.append(card)}
+ }
+ const search=slot('busca');search.replaceChildren();
+ const input=document.createElement('input');input.type='search';input.placeholder='Buscar nome ou cidade';input.setAttribute('aria-label','Buscar anúncios');search.append(input);
+ const results=document.createElement('div');search.append(results);
+ const {data:published,error:publishedError}=await client.from('sc_public_listings').select('id,stage_name,city,bio').eq('published',true).order('published_at',{ascending:false}).limit(100);
+ const render=()=>{results.replaceChildren();if(publishedError){line(results,'Não foi possível consultar o catálogo.');return}const q=input.value.trim().toLocaleLowerCase('pt-BR');const rows=(published||[]).filter(x=>(x.stage_name+' '+x.city).toLocaleLowerCase('pt-BR').includes(q));if(!rows.length)line(results,'Nenhum anúncio encontrado.');for(const item of rows){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Favoritar',async()=>{const {error}=await client.from('sc_subscriber_favorites').upsert({user_id:user.id,listing_id:item.id},{onConflict:'user_id,listing_id'});if(error)alert('Não foi possível favoritar.');else subscriberFeatures()});results.append(card)}};input.addEventListener('input',render);render();
+ const pref=slot('avisos');pref.replaceChildren();const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=!!preferences.data?.notifications_enabled;const label=document.createElement('label');label.append(checkbox,document.createTextNode(' Receber notificações quando disponíveis'));pref.append(label);const feedback=line(pref,'Preferência armazenada na sua conta; o envio de notificações ainda não está ativo.');
+ action(pref,'Salvar preferência',async()=>{const {error}=await client.from('sc_subscriber_preferences').upsert({user_id:user.id,notifications_enabled:checkbox.checked,updated_at:new Date().toISOString()},{onConflict:'user_id'});feedback.textContent=error?'Não foi possível salvar.':'Preferência salva com sucesso.'});
+ const privacy=slot('privacidade');privacy.replaceChildren();line(privacy,'Sua sessão é protegida pelo sistema de autenticação.');action(privacy,'Alterar senha por e-mail',()=>{location.href='/recuperar-senha.html'});action(privacy,'Encerrar sessão',()=>window.logoutSecretCompany?.());
+ const live=slot('live');live.replaceChildren();line(live,'Consulte as transmissões públicas e privadas disponíveis.');action(live,'Abrir Secret Live',()=>{location.hash='#ao-vivo'});
+ const messages=slot('mensagens');messages.replaceChildren();line(messages,'Mensagens diretas ainda não estão disponíveis. Nenhuma conversa fictícia será exibida.');
+ const help=slot('suporte');help.replaceChildren();line(help,'Para solicitar ajuda, use os canais oficiais de atendimento da plataforma.');line(help,'O acompanhamento de chamados será disponibilizado após a integração do suporte.');
+}
+window.scSubscriberRefresh=subscriberFeatures;
 function init(){
  for(const role of Object.keys(specs))make(role);
  addMfaPanel();
@@ -107,7 +142,9 @@ function init(){
 function show(role){
  for(const key of Object.keys(specs))document.getElementById('scPanel-'+key)?.classList.toggle('auth-hidden',key!==role);
  document.body.classList.toggle('sc-v4-active',!!role);
+ if(role==='assinante')subscriberFeatures();
 }
 window.scV4Show=show;window.scV4Select=select;
+window.addEventListener('sc:account-refreshed',()=>{if(location.hash.startsWith('#/assinante'))subscriberFeatures()});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
