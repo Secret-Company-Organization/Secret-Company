@@ -113,8 +113,8 @@ async function subscriberFeatures(){
  const search=slot('busca');search.replaceChildren();
  const input=document.createElement('input');input.type='search';input.placeholder='Buscar nome ou cidade';input.setAttribute('aria-label','Buscar anúncios');search.append(input);
  const results=document.createElement('div');search.append(results);
- const {data:published,error:publishedError}=await client.from('sc_public_listings').select('id,stage_name,city,bio').eq('published',true).order('published_at',{ascending:false}).limit(100);
- const render=()=>{results.replaceChildren();if(publishedError){line(results,'Não foi possível consultar o catálogo.');return}const q=input.value.trim().toLocaleLowerCase('pt-BR');const rows=(published||[]).filter(x=>(x.stage_name+' '+x.city).toLocaleLowerCase('pt-BR').includes(q));if(!rows.length)line(results,'Nenhum anúncio encontrado.');for(const item of rows){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Favoritar',async()=>{const {error}=await client.from('sc_subscriber_favorites').upsert({user_id:user.id,listing_id:item.id},{onConflict:'user_id,listing_id'});if(error)alert('Não foi possível favoritar.');else subscriberFeatures()});results.append(card)}};input.addEventListener('input',render);render();
+ const {data:published,error:publishedError}=await client.from('sc_public_listings').select('id,stage_name,city,bio,advertiser_id').eq('published',true).order('published_at',{ascending:false}).limit(100);
+ const render=()=>{results.replaceChildren();if(publishedError){line(results,'Não foi possível consultar o catálogo.');return}const q=input.value.trim().toLocaleLowerCase('pt-BR');const rows=(published||[]).filter(x=>(x.stage_name+' '+x.city).toLocaleLowerCase('pt-BR').includes(q));if(!rows.length)line(results,'Nenhum anúncio encontrado.');for(const item of rows){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Mensagem',async()=>{const {data:existing,error:lookupError}=await client.from('sc_conversations').select('id').eq('subscriber_id',user.id).eq('listing_id',item.id).maybeSingle();if(lookupError){alert('Não foi possível abrir conversa.');return}if(!existing){const {error}=await client.from('sc_conversations').insert({subscriber_id:user.id,advertiser_id:item.advertiser_id,listing_id:item.id});if(error){alert('Não foi possível iniciar conversa.');return}}await subscriberFeatures();window.scV4Select?.('assinante','mensagens')});action(card,'Favoritar',async()=>{const {error}=await client.from('sc_subscriber_favorites').upsert({user_id:user.id,listing_id:item.id},{onConflict:'user_id,listing_id'});if(error)alert('Não foi possível favoritar.');else subscriberFeatures()});results.append(card)}};input.addEventListener('input',render);render();
  const pref=slot('avisos');pref.replaceChildren();const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=!!preferences.data?.notifications_enabled;const label=document.createElement('label');label.append(checkbox,document.createTextNode(' Receber notificações quando disponíveis'));pref.append(label);const feedback=line(pref,'Preferência armazenada na sua conta; o envio de notificações ainda não está ativo.');
  action(pref,'Salvar preferência',async()=>{const {error}=await client.from('sc_subscriber_preferences').upsert({user_id:user.id,notifications_enabled:checkbox.checked,updated_at:new Date().toISOString()},{onConflict:'user_id'});feedback.textContent=error?'Não foi possível salvar.':'Preferência salva com sucesso.'});
  const saved=await client.from('sc_subscriber_saved_searches').select('id,query').eq('user_id',user.id).order('created_at',{ascending:false}).limit(30);
@@ -137,7 +137,28 @@ async function subscriberFeatures(){
  else for(const item of tickets.data)line(ticketSlot,item.subject+' — '+({open:'Aberto',in_progress:'Em análise',resolved:'Resolvido',closed:'Encerrado'}[item.status]||item.status));
  const privacy=slot('privacidade');privacy.replaceChildren();line(privacy,'Sua sessão é protegida pelo sistema de autenticação.');action(privacy,'Alterar senha por e-mail',()=>{location.href='/recuperar-senha.html'});action(privacy,'Encerrar sessão',()=>window.logoutSecretCompany?.());
  const live=slot('live');live.replaceChildren();line(live,'Consulte as transmissões públicas e privadas disponíveis.');action(live,'Abrir Secret Live',()=>{location.hash='#ao-vivo'});
- const messages=slot('mensagens');messages.replaceChildren();line(messages,'Mensagens diretas ainda não estão disponíveis. Nenhuma conversa fictícia será exibida.');
+ const messages=slot('mensagens');messages.replaceChildren();
+ const convs=await client.from('sc_conversations').select('id,listing_id,advertiser_id,created_at').eq('subscriber_id',user.id).order('created_at',{ascending:false}).limit(40);
+ if(convs.error)line(messages,'Não foi possível carregar suas conversas.');
+ else if(!convs.data?.length)line(messages,'Nenhuma conversa iniciada. Abra um anúncio publicado para começar.');
+ else{
+  const listings=await client.from('sc_public_listings').select('id,stage_name').in('id',convs.data.map(c=>c.listing_id));
+  const names=new Map((listings.data||[]).map(x=>[x.id,x.stage_name]));
+  for(const conv of convs.data){
+   const card=document.createElement('div');card.className='sc-v4-listing';
+   const title=document.createElement('strong');title.textContent=names.get(conv.listing_id)||'Conversa';card.append(title);
+   const thread=document.createElement('div');thread.className='sc-v4-thread';
+   const history=await client.from('sc_conversation_messages').select('sender_id,body,created_at').eq('conversation_id',conv.id).order('created_at',{ascending:true}).limit(100);
+   if(history.error)line(thread,'Não foi possível carregar as mensagens.');
+   else for(const msg of history.data||[]){const p=line(thread,(msg.sender_id===user.id?'Você: ':'Anunciante: ')+msg.body);p.className='sc-v4-message'}
+   const input=document.createElement('textarea');input.className='sc-v4-field';input.rows=2;input.maxLength=2000;input.placeholder='Digite sua mensagem';thread.append(input);
+   action(thread,'Enviar mensagem',async()=>{const body=input.value.trim();if(!body)return;const {error}=await client.from('sc_conversation_messages').insert({conversation_id:conv.id,sender_id:user.id,body});if(error)alert('Não foi possível enviar.');else subscriberFeatures()});
+   action(thread,'Bloquear anunciante',async()=>{if(!confirm('Bloquear este anunciante?'))return;const {error}=await client.from('sc_conversation_blocks').upsert({blocker_id:user.id,blocked_id:conv.advertiser_id},{onConflict:'blocker_id,blocked_id'});if(error)alert('Não foi possível bloquear.');else alert('Bloqueio registrado.')});
+   action(thread,'Denunciar conversa',async()=>{const reason=prompt('Descreva o motivo da denúncia (mínimo de 10 caracteres):');if(!reason||reason.trim().length<10)return;const {error}=await client.from('sc_conversation_reports').insert({conversation_id:conv.id,reporter_id:user.id,reason:reason.trim().slice(0,1000)});alert(error?'Não foi possível registrar denúncia.':'Denúncia registrada.')});
+   card.append(thread);messages.append(card);
+  }
+ }
+
 
 }
 window.scSubscriberRefresh=subscriberFeatures;
