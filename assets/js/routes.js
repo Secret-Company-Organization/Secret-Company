@@ -37,8 +37,8 @@ async function navigate(){
   const assurance=await client.auth.mfa.getAuthenticatorAssuranceLevel();
   if(n!==seq)return;
   if(assurance.error||assurance.data?.currentLevel!=='aal2'){
-   window.scV4Show?.(null);
-   status('Acesso administrativo exige autenticação multifator (MFA) ativa. Configure ou valide o segundo fator no Supabase Auth antes de acessar este painel.');
+   window.scV4ShowMfa?.();
+   status('Confirme o segundo fator para acessar a administração.');
    return;
   }
  }
@@ -47,11 +47,13 @@ async function navigate(){
  const dialog=document.getElementById('authDialog');
  if(dialog?.open)dialog.close();
  window.scV4Show?.(route);
+ if(route==='admin')window.scV4HideMfa?.();
  if(route==='admin')document.getElementById('scAdminWorkspace')?.classList.remove('auth-hidden');
  window.scV4Select?.(route,'inicio');
  status('');
 }
 window.addEventListener('hashchange',navigate);
+window.addEventListener('sc:mfa-verified',navigate);
 window.addEventListener('DOMContentLoaded',()=>{
  navigate();
  window.scClient?.auth.onAuthStateChange(event=>{
