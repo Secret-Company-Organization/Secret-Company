@@ -190,6 +190,17 @@ async function loadSubscriberFeatures(){
 }
 window.scSubscriberRefresh=subscriberFeatures;
 function init(){
+ const previewButton=document.getElementById('draftPreviewButton');
+ if(previewButton)previewButton.addEventListener('click',()=>{
+  const preview=document.getElementById('draftPreview');
+  for(const [source,target] of [['draftStageName','draftPreviewName'],['draftCity','draftPreviewCity'],['draftBio','draftPreviewBio']]){
+   document.getElementById(target).textContent=document.getElementById(source).value.trim()||'Não informado';
+  }
+  preview.hidden=!preview.hidden;
+  previewButton.textContent=preview.hidden?'Pré-visualizar rascunho':'Fechar pré-visualização';
+  previewButton.setAttribute('aria-expanded',String(!preview.hidden));
+ });
+
  for(const role of Object.keys(specs))make(role);
  addMfaPanel();
  move('accountPanel','assinante','conta');
