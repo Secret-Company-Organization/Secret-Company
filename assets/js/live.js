@@ -15,7 +15,7 @@ async function call(path,method='GET',payload){
 window.scReportListing=async function(listingId,button){
  if(!scClient){alert('Autenticação indisponível.');return}
  const {data:{user}}=await scClient.auth.getUser();
- if(!user){openAuth('visitante','login');return}
+ if(!user){openAuth('assinante','login');return}
  const reason=prompt('Descreva o motivo da denúncia. A equipe administrativa fará a análise.','');
  if(reason===null)return;
  if(reason.trim().length<10||reason.trim().length>1000){alert('Descreva o motivo entre 10 e 1000 caracteres.');return}
@@ -32,7 +32,7 @@ window.scReportListing=async function(listingId,button){
 window.scRequestFromListing=async function(listingId,button){
  if(!scClient){alert('Autenticação indisponível.');return}
  const {data:{session}}=await scClient.auth.getSession();
- if(!session?.access_token){openAuth('visitante','login');return}
+ if(!session?.access_token){openAuth('assinante','login');return}
  const minutesText=prompt('Solicitação privada de teste, sem pagamento e sem vídeo. Duração em minutos: 15, 30 ou 60','15');
  if(minutesText===null)return;
  const minutes=Number(minutesText);
