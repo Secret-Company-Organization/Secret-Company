@@ -21,7 +21,7 @@ async function navigate(){
  if(!client){status('Autenticação indisponível.');return}
  const {data:{user},error}=await client.auth.getUser();
  if(n!==seq)return;
- if(error||!user){window.scV4Show?.(null);status('Entre na sua conta para continuar.');const dialog=document.getElementById('authDialog');if(dialog&&!dialog.open)window.openAuth(route==='anunciante'?'anunciante':'visitante','login');return}
+ if(error||!user){window.scV4Show?.(null);status('Entre na sua conta para continuar.');const dialog=document.getElementById('authDialog');if(dialog&&!dialog.open)window.openAuth(route==='anunciante'?'anunciante':'assinante','login');return}
  const [staffResult,applicationResult]=await Promise.all([
  client.from('sc_staff').select('role').eq('user_id',user.id).maybeSingle(),
  client.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle()
