@@ -3,7 +3,7 @@
 'use strict';
 const specs={
  assinante:{title:'Painel do assinante',subtitle:'Sua experiência e privacidade',sections:[['inicio','Visão geral'],['conta','Dados pessoais'],['favoritos','Favoritos'],['busca','Explorar acompanhantes'],['mensagens','Mensagens'],['live','Secret Live'],['avisos','Notificações'],['privacidade','Privacidade e segurança'],['suporte','Central de ajuda']]},
- anunciante:{title:'Painel do acompanhante',subtitle:'Meu Estúdio · Perfil e publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotografias e vídeos'],['verificacao','Verificação e documentos'],['live','Secret Live Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
+ anunciante:{title:'Painel do acompanhante',subtitle:'Meu Estúdio · Perfil e publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotografias e vídeos'],['verificacao','Verificação e documentos'],['live','Secret Live Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade e bloqueios'],['avisos','Notificações'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
  admin:{title:'Central administrativa',subtitle:'Gestão e moderação da plataforma',sections:[['inicio','Visão geral'],['usuarios','Usuários'],['identidade','Verificação de identidade'],['anuncios','Aprovação de anúncios'],['midias','Moderação de mídias'],['live','Supervisão Secret Live'],['denuncias','Denúncias e recursos'],['atendimento','Atendimento'],['relatorios','Relatórios'],['config','Configurações'],['seguranca','Segurança e auditoria'],['sistema','Saúde do sistema']]}
 };
 const notes={
@@ -199,6 +199,12 @@ function init(){
  const advertiser=document.getElementById('scPanel-anunciante');
  const media=document.getElementById('galleryFile')?.closest('.account-interest');
  if(media)advertiser?.querySelector('[data-slot="galeria"]')?.append(media);
+ const verification=document.getElementById('verificationRequestButton')?.closest('.account-interest');
+ if(verification)advertiser?.querySelector('[data-slot="verificacao"]')?.append(verification);
+ // Preserve the original account controls and their event handlers.
+ const personal=document.getElementById('sc-view-conta');
+ if(personal)personal.hidden=false;
+
  const account=document.getElementById('accountPanel');if(account){account.classList.add('sc-v4-account');const tabs=account.querySelector('.sc-account-tabs');if(tabs)tabs.hidden=true}
  for(const role of Object.keys(specs))select(role,'inicio');
  const subscriber=document.querySelector('#scPanel-assinante [data-slot="inicio"]');
@@ -209,6 +215,7 @@ function show(role){
  for(const key of Object.keys(specs))document.getElementById('scPanel-'+key)?.classList.toggle('auth-hidden',key!==role);
  document.body.classList.toggle('sc-v4-active',!!role);
  if(role==='assinante')subscriberFeatures();
+ if(role==='anunciante'){const workspace=document.getElementById('advertiserWorkspace');const allowed=!!workspace&&!workspace.classList.contains('auth-hidden');for(const id of ['galeria','verificacao']){const slot=document.querySelector('#scPanel-anunciante [data-slot="'+id+'"]');if(slot)slot.classList.toggle('auth-hidden',!allowed)}}
 }
 window.scV4Show=role=>show(role==='acompanhante'?'anunciante':role);window.scV4Select=select;
 window.addEventListener('sc:account-refreshed',()=>{if(location.hash.startsWith('#/assinante'))subscriberFeatures()});
