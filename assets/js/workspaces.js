@@ -189,6 +189,26 @@ async function loadSubscriberFeatures(){
 
 }
 window.scSubscriberRefresh=subscriberFeatures;
+async function refreshCompanionOverview(){
+ const root=document.getElementById('scPanel-anunciante'),client=window.scClient;
+ if(!root||!client)return;
+ const home=root.querySelector('[data-slot="inicio"]');
+ if(!home)return;
+ const {data,error}=await client.auth.getUser();
+ if(error||!data?.user)return;
+ const userId=data.user.id;
+ const result=await client.from('advertiser_drafts').select('stage_name,city,review_status').eq('user_id',userId).maybeSingle();
+ const current=await client.auth.getUser();
+ if(current.data?.user?.id!==userId)return;
+ home.replaceChildren();
+ const p=document.createElement('p');
+ p.textContent=result.error?'Não foi possível consultar o perfil.':result.data?'Perfil: '+result.data.stage_name+' · '+result.data.city+' · '+({draft:'Rascunho',submitted:'Enviado para análise',under_review:'Em análise',approved:'Aprovado',rejected:'Rejeitado'}[result.data.review_status]||'Status indisponível'):'Nenhum rascunho cadastrado.';
+ home.append(p);
+ for(const [label,id] of [['Meu perfil','perfil'],['Verificação de identidade','verificacao']]){
+  const b=document.createElement('button');b.type='button';b.className='sc-v4-action';b.textContent=label;b.onclick=()=>select('anunciante',id);home.append(b);
+ }
+ const retry=document.createElement('button');retry.type='button';retry.className='sc-v4-action';retry.textContent='Atualizar situação';retry.onclick=()=>refreshCompanionOverview();home.append(retry);
+}
 function init(){
  const previewButton=document.getElementById('draftPreviewButton');
  if(previewButton)previewButton.addEventListener('click',()=>{
@@ -226,6 +246,7 @@ function show(role){
  for(const key of Object.keys(specs))document.getElementById('scPanel-'+key)?.classList.toggle('auth-hidden',key!==role);
  document.body.classList.toggle('sc-v4-active',!!role);
  if(role==='assinante')subscriberFeatures();
+ if(role==='anunciante')refreshCompanionOverview();
  if(role==='anunciante'){const workspace=document.getElementById('advertiserWorkspace');const allowed=!!workspace&&!workspace.classList.contains('auth-hidden');for(const id of ['galeria','verificacao']){const slot=document.querySelector('#scPanel-anunciante [data-slot="'+id+'"]');if(slot)slot.classList.toggle('auth-hidden',!allowed)}}
 }
 window.scV4Show=role=>show(role==='acompanhante'?'anunciante':role);window.scV4Select=select;
