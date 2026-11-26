@@ -32,7 +32,25 @@ async function navigate(){
  const isAdvertiser=!!applicationResult.data;
  // A staff member can open their own subscriber workspace, but never sees staff controls there.
  if(route==='admin'&&!isAdmin){window.scV4Show?.(null);status('Acesso administrativo restrito à equipe autorizada.');return}
- if(route==='anunciante'&&!isAdvertiser){window.scV4Show?.(null);status('Para acessar o painel do acompanhante, solicite seu cadastro como acompanhante.');return}
+ if(route==='anunciante'&&!isAdvertiser){
+  window.scV4Show?.(null);
+  status('Solicite o cadastro de acompanhante para acessar esta área.');
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='sc-v4-action';
+  button.textContent='Solicitar cadastro de acompanhante';
+  button.onclick=async()=>{
+   button.disabled=true;
+   const {error:requestError}=await client.from('advertiser_applications').insert({user_id:user.id});
+   if(n!==seq)return;
+   if(!requestError||requestError.code==='23505'){await navigate();return}
+   status('Não foi possível registrar a solicitação. Tente novamente.');
+   button.disabled=false;
+   shell().append(button);
+  };
+  shell().append(button);
+  return;
+ }
  if(route==='admin'){
   const assurance=await client.auth.mfa.getAuthenticatorAssuranceLevel();
   if(n!==seq)return;
