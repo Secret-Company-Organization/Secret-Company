@@ -220,6 +220,19 @@ function companionPrivacy(){
  }
 }
 function init(){
+ window.addEventListener('sc:account-refreshed',()=>{
+  const panel=document.getElementById('scPanel-anunciante');
+  if(panel&&!panel.classList.contains('auth-hidden'))refreshCompanionOverview().catch(console.error);
+ });
+ const form=document.getElementById('advertiserDraftForm');
+ if(form)form.addEventListener('input',()=>{
+  const preview=document.getElementById('draftPreview');
+  if(!preview||preview.hidden)return;
+  for(const [source,target] of [['draftStageName','draftPreviewName'],['draftCity','draftPreviewCity'],['draftBio','draftPreviewBio']]){
+   document.getElementById(target).textContent=document.getElementById(source).value.trim()||'Não informado';
+  }
+ });
+
  companionPrivacy();
  const previewButton=document.getElementById('draftPreviewButton');
  if(previewButton)previewButton.addEventListener('click',()=>{
