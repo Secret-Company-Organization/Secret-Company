@@ -224,6 +224,7 @@ async function loadSubscriberFeatures(){
   else for(const item of listings||[]){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Remover',async()=>{const {error}=await client.from('sc_subscriber_favorites').delete().eq('user_id',user.id).eq('listing_id',item.id);if(!error)subscriberFeatures()});fav.append(card)}
  }
  const search=slot('busca');search.replaceChildren();
+ const geography=document.createElement('a');geography.href='#explorar';geography.className='sc-v4-action';geography.textContent='Filtrar por estado, cidade e bairro';search.append(geography);
  const input=document.createElement('input');input.type='search';input.placeholder='Buscar nome ou cidade';input.setAttribute('aria-label','Buscar anúncios');search.append(input);
  const results=document.createElement('div');search.append(results);
  const {data:published,error:publishedError}=await client.from('sc_public_listings').select('id,stage_name,city,bio,advertiser_id').eq('published',true).order('published_at',{ascending:false}).limit(100);
@@ -336,7 +337,9 @@ function operationHost(slot,reload){
 
 function syncDraftPreview(){
  for(const [source,target] of [['draftStageName','draftPreviewName'],['draftCity','draftPreviewCity'],['draftBio','draftPreviewBio'],['draftAvailability','draftPreviewAvailability']]){
-  document.getElementById(target).textContent=document.getElementById(source).value.trim()||'Não informado';
+  const value=document.getElementById(source).value.trim();
+  const location=source==='draftCity'?[document.getElementById('draftNeighborhood').value.trim(),[value,document.getElementById('draftState').value].filter(Boolean).join(' - ')].filter(Boolean).join(' · '):value;
+  document.getElementById(target).textContent=location||'Não informado';
  }
 }
 window.addEventListener('sc:draft-updated',syncDraftPreview);

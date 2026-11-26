@@ -72,3 +72,70 @@
  height: 100%;
  object-fit: cover;
 }
+
+
+#inicio.hero {
+ display: block;
+ padding: clamp(28px, 6vw, 84px);
+ border: 1px solid #6a5032;
+ background: radial-gradient(ellipse at 92% 40%, #63431f 0%, #2c1c13 32%, #110e0f 72%);
+}
+#inicio.hero h1 { max-width: 16ch; color: #fff0d1; }
+#scPublicListings { background: #100e10; }
+.sc-location-filters {
+ display: grid;
+ grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+ gap: 10px;
+ align-items: end;
+ padding: 12px;
+ border: 1px solid #675137;
+ border-radius: 12px;
+ background: #1c1819;
+}
+.sc-location-filters label { display: grid; gap: 5px; min-width: 0; color: #f3dfbb; }
+.sc-location-filters select {
+ width: 100%;
+ min-height: 42px;
+ padding: 7px;
+ border: 1px solid #69553f;
+ border-radius: 6px;
+ color: #fff0d1;
+ background: #191617;
+}
+.sc-state-group + .sc-state-group { margin-top: 24px; }
+.sc-state-group h3, .sc-profile-about h2 {
+ font-family: 'Playfair Display', serif;
+ color: #f3d699;
+}
+#scPublicListings .sc-real-card { padding: 0; overflow: hidden; border-color: #a78042; }
+.sc-card-link { display: block; position: relative; color: #fff7e8; text-decoration: none; }
+.sc-card-link:focus-visible { outline-offset: -3px; }
+#scPublicListings .sc-real-cover-frame { margin: 0; }
+.sc-card-caption {
+ position: absolute;
+ inset: auto 0 0;
+ display: grid;
+ gap: 2px;
+ padding: 18px 7px 7px;
+ background: linear-gradient(transparent, #0b090b 45%);
+}
+.sc-card-caption span { font-size: .72rem; }
+.sc-profile-header {
+ display: grid;
+ grid-template-columns: minmax(120px, 33%) 1fr;
+ gap: clamp(12px,4vw,38px);
+ align-items: center;
+ margin-top: 16px;
+}
+.sc-profile-portrait .sc-real-cover-frame { aspect-ratio: 4 / 5; overflow: hidden; border-radius: 10px; background: #181416; }
+.sc-profile-portrait img { width: 100%; height: 100%; object-fit: cover; }
+.sc-profile-verified { color: #f3d699; display: inline-block; margin-bottom: 10px; }
+.sc-profile-about { margin-top: 24px; padding-top: 12px; border-top: 1px solid #69553f; }
+@media(max-width: 700px){
+ .sc-location-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ .sc-location-filters .btn { width: 100%; max-width: none; white-space: normal; }
+}
+@media(max-width: 480px){
+ .sc-profile-header { grid-template-columns: 1fr; }
+ .sc-profile-portrait { max-width: 240px; }
+}
