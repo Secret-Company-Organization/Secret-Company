@@ -26,6 +26,21 @@ async function catalogRequest(path,params){
  return response.json();
 }
 
+function catalogDistanceKm(from,to){
+ const radians=degrees=>degrees*Math.PI/180;
+ const deltaLat=radians(to[0]-from[0]),deltaLon=radians(to[1]-from[1]);
+ const value=Math.sin(deltaLat/2)**2+Math.cos(radians(from[0]))*Math.cos(radians(to[0]))*Math.sin(deltaLon/2)**2;
+ return 6371*2*Math.asin(Math.sqrt(Math.min(1,value)));
+}
+function catalogDistanceLabel(km){
+ if(km<2)return 'Até 2 km';
+ if(km<5)return '2 a 5 km';
+ if(km<10)return '5 a 10 km';
+ const step=km<50?10:25;
+ const lower=Math.floor(km/step)*step;
+ return lower+' a '+(lower+step)+' km';
+}
+
 (async function(){
  const host=document.getElementById('explorar');
  if(!host)return;
@@ -43,7 +58,17 @@ async function catalogRequest(path,params){
  const status=catalogNode('p','sc-catalog-status');status.setAttribute('role','status');
  const results=catalogNode('div','sc-catalog-results');
  const more=catalogNode('button','btn outline','Carregar mais perfis');more.type='button';more.hidden=true;
- section.append(form,catalogNode('h2','','Acompanhantes verificados'),status,results,more);
+ const nearbyControls=catalogNode('div','sc-nearby-controls');
+ const nearby=catalogNode('button','btn outline','Perto de mim');nearby.type='button';
+ nearby.setAttribute('aria-pressed','false');
+ const radiusLabel=catalogNode('label','','Raio aproximado');
+ const radius=catalogNode('select');
+ for(const value of [5,10,25,50,100])radius.add(new Option('Até '+value+' km',value));
+ radius.add(new Option('Qualquer distância',''));
+ radius.value='50';radiusLabel.hidden=true;radiusLabel.append(radius);
+ const guidance=catalogNode('p','sc-nearby-guidance');guidance.setAttribute('role','status');
+ nearbyControls.append(nearby,radiusLabel,guidance);
+ section.append(form,nearbyControls,catalogNode('h2','','Acompanhantes verificados'),status,results,more);
  host.prepend(section);
  const option=(name,value)=>new Option(name,value);
  const reset=(select,label,disabled=false)=>{select.replaceChildren(option(label,''));select.disabled=disabled};
@@ -53,6 +78,43 @@ async function catalogRequest(path,params){
  reset(neighborhood,'Selecione uma cidade',true);
  const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
  const municipalityCache=new Map();
+ const centersCache=new Map();
+ let position=null,locationRequest=0,nearbyRows=[];
+ function centers(code){
+  if(!stateNames.has(code))return Promise.resolve(new Map());
+  if(!centersCache.has(code)){
+   centersCache.set(code,fetch('/assets/municipality-centers/'+code+'.json')
+    .then(response=>{if(!response.ok)throw Error('Referências indisponíveis');return response.json()})
+    .then(data=>new Map(Object.entries(data).map(([name,point])=>[normalize(name),point])))
+    .catch(error=>{centersCache.delete(code);throw error}));
+  }
+  return centersCache.get(code);
+ }
+ function clearNearby(){
+  locationRequest++;position=null;nearbyRows=[];
+  nearby.disabled=false;nearby.textContent='Perto de mim';
+  nearby.setAttribute('aria-pressed','false');radiusLabel.hidden=true;guidance.textContent='';
+  search();
+ }
+ nearby.addEventListener('click',()=>{
+  if(position){clearNearby();return}
+  if(!navigator.geolocation){guidance.textContent='Localização indisponível neste navegador.';return}
+  const request=++locationRequest;
+  nearby.disabled=true;guidance.textContent='Aguardando permissão do navegador…';
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+   if(request!==locationRequest)return;
+   position=[coords.latitude,coords.longitude];
+   nearby.disabled=false;nearby.textContent='Desativar proximidade';
+   nearby.setAttribute('aria-pressed','true');radiusLabel.hidden=false;
+   guidance.textContent='Distância em linha reta até o ponto de referência da cidade do perfil.';
+   search();
+  },error=>{
+   if(request!==locationRequest)return;
+   nearby.disabled=false;
+   guidance.textContent=error.code===1?'Permissão de localização negada. Use os filtros de cidade e bairro.':'Não foi possível obter sua localização. Tente novamente.';
+  },{enableHighAccuracy:false,timeout:12000,maximumAge:60000});
+ });
+ radius.addEventListener('change',()=>search());
  async function municipalities(code){
   if(!municipalityCache.has(code)){
    const response=await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados/'+code+'/municipios?orderBy=nome',{signal:AbortSignal.timeout(10000)});
@@ -113,11 +175,11 @@ async function catalogRequest(path,params){
  }
  setInterval(()=>{if(document.visibilityState==='visible'&&!host.closest('.hidden'))refreshPresence()},45000);
  function addProfile(item){
-  const code=item.state_code||'';
+  const code=position?'nearby':item.state_code||'';
   if(!groups.has(code)){
    const group=catalogNode('section','sc-state-group');
    const grid=catalogNode('div','sc-real-grid');
-   const title=catalogNode('h3','',stateNames.get(code)||'Estado não informado');
+   const title=catalogNode('h3','',code==='nearby'?'Mais próximos':stateNames.get(code)||'Estado não informado');
    group.append(title,grid);
    results.append(group);
    groups.set(code,grid);
@@ -131,10 +193,34 @@ async function catalogRequest(path,params){
   const badge=catalogNode('span','sc-card-presence','Consultando status…');
   presenceBadges.set(item.id,badge);
   caption.append(catalogNode('strong','',item.stage_name||'Acompanhante'),catalogNode('span','sc-card-location',district),badge);
+  if(Number.isFinite(item.distanceKm))caption.append(catalogNode('span','sc-card-distance',catalogDistanceLabel(item.distanceKm)));
   link.append(caption);
   card.append(link);groups.get(code).append(card);
  }
  let filters={},offset=0,searchSequence=0;
+ async function findNearby(filters,sequence,origin){
+  const rows=[];
+  let pageOffset=0;
+  while(sequence===searchSequence){
+   const page=await catalogRequest('sc_public_listings',{
+    select:'id,stage_name,state_code,city,neighborhood',published:'eq.true',order:'id.asc',limit:500,offset:pageOffset,...filters
+   });
+   rows.push(...page);
+   if(page.length<500)break;
+   pageOffset+=500;
+  }
+  if(sequence!==searchSequence)return [];
+  const codes=[...new Set(rows.map(row=>row.state_code).filter(Boolean))];
+  const datasets=new Map(await Promise.all(codes.map(async code=>[code,await centers(code)])));
+  const max=radius.value?Number(radius.value):Infinity;
+  return rows.flatMap(item=>{
+   const cityName=item.city?.replace(/\s*[-–]\s*[A-Z]{2}$/,'').trim();
+   const point=cityName&&datasets.get(item.state_code)?.get(normalize(cityName));
+   if(!point)return [];
+   const distanceKm=catalogDistanceKm(origin,point);
+   return distanceKm<=max?[{...item,distanceKm}]:[];
+  }).sort((a,b)=>a.distanceKm-b.distanceKm||a.id.localeCompare(b.id));
+ }
  async function search(append=false){
   const sequence=++searchSequence;
   more.disabled=true;
@@ -144,14 +230,20 @@ async function catalogRequest(path,params){
   }
   status.textContent='Buscando perfis…';
   try{
-   const rows=await catalogRequest('sc_public_listings',{
+   if(position&&!append){
+    const matches=await findNearby(filters,sequence,position);
+    if(sequence!==searchSequence)return;
+    nearbyRows=matches;
+   }
+   if(sequence!==searchSequence)return;
+   const rows=position?nearbyRows.slice(offset,offset+41):await catalogRequest('sc_public_listings',{
     select:'id,stage_name,state_code,city,neighborhood',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:41,offset,...filters
    });
    if(sequence!==searchSequence)return;
    for(const item of rows.slice(0,40))addProfile(item);
    refreshPresence();
    offset+=Math.min(40,rows.length);more.hidden=rows.length<=40;
-   status.textContent=offset?offset+' '+(offset===1?'perfil exibido':'perfis exibidos'):'Nenhum perfil publicado nesta localização.';
+   status.textContent=offset?offset+' '+(offset===1?'perfil exibido':'perfis exibidos'):(position?'Nenhum perfil com distância disponível dentro desse raio.':'Nenhum perfil publicado nesta localização.');
   }catch {if(sequence===searchSequence)status.textContent='Não foi possível carregar os perfis. Tente novamente.'}
   finally {if(sequence===searchSequence)more.disabled=false}
  }

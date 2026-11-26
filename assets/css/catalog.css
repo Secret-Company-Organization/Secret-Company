@@ -144,3 +144,9 @@
 .sc-card-caption .sc-card-presence { color: #d1c8bc; }
 .sc-card-caption .sc-card-presence::before { content: ''; display: inline-block; width: .45rem; height: .45rem; margin-right: .3rem; border-radius: 50%; background: currentColor; }
 .sc-card-caption .sc-card-presence.is-online { color: #80eca5; }
+
+.sc-nearby-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0}
+.sc-nearby-controls label:not([hidden]){display:flex;align-items:center;gap:8px}
+.sc-nearby-controls select{min-height:40px;padding:6px;color:#fff0d1;background:#191617;border:1px solid #69553f;border-radius:6px}
+.sc-nearby-controls .sc-nearby-guidance{margin:0;flex-basis:100%;font-size:.85rem}
+.sc-card-caption .sc-card-distance{color:#f3d699;font-weight:600}
