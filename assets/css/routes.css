@@ -9,8 +9,6 @@ body.sc-workspace-route #authDialog .sc-account-tabs{z-index:3}
 /* Public catalog: no fictional profiles or demo imagery in the live search. */
 #explorar.sc-production-catalog > :not(#scPublicListings){display:none!important}
 #scPublicListings{margin:12px 0 36px}
-#scPublicListings .sc-real-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
-#scPublicListings .sc-real-card{min-width:0}
 #profilePage{display:none!important}
 body.sc-workspace-route #home,body.sc-workspace-route #profilePage,body.sc-workspace-route #scRealProfilePage{display:none!important}
 
