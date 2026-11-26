@@ -1,8 +1,37 @@
 /* Secret Company: role-aware workspaces; authorization is enforced by Supabase RLS/server. */
 (function(){
 'use strict';
-const valid=new Set(['assinante','anunciante','acompanhante','admin']);
+const valid=new Set(['assinante','anunciante','acompanhante','admin','desenvolvimento']);
+const previewOrigin='https://secret-company-web-preview-1b8fc3ac.up.railway.app';
+const panels=[['assinante','Painel do Assinante'],['acompanhante','Painel do Acompanhante'],['admin','Painel Administrativo']];
 let seq=0;
+
+function renderDeveloperNavigation(enabled,route){
+ const nav=document.getElementById('scDeveloperNavigation');
+ if(!enabled){nav?.remove();return}
+ const target=nav||document.createElement('nav');
+ target.id='scDeveloperNavigation';
+ target.className='sc-developer-navigation';
+ target.setAttribute('aria-label','Master Developer');
+ target.replaceChildren();
+ const label=document.createElement('strong');label.textContent='Master Developer';target.append(label);
+ for(const [key,title] of panels){
+  const link=document.createElement('a');link.href='#/'+key;link.textContent=title;
+  if(key===(route==='anunciante'?'acompanhante':route))link.setAttribute('aria-current','page');
+  target.append(link);
+ }
+ if(route==='desenvolvimento'){
+  const signout=document.createElement('button');signout.type='button';signout.textContent='Sair';
+  signout.onclick=()=>window.logoutSecretCompany?.();target.append(signout);
+ }
+ if(!nav)document.querySelector('main')?.prepend(target);
+}
+
+window.scGetDeveloperAccess=async function(){
+ if(location.origin!==previewOrigin)return false;
+ const {data,error}=await window.scClient.rpc('sc_is_master_developer');
+ return !error&&data===true;
+};
 const path=()=>{const route=location.hash.replace(/^#\/?/,'').split('/')[0];return route==='acompanhante'?'anunciante':route};
 function status(message){const el=document.getElementById('scWorkspaceStatus');if(el)el.textContent=message}
 function shell(){
@@ -13,22 +42,38 @@ function shell(){
 async function navigate(){
  const n=++seq,route=path(),admin=document.getElementById('scAdminWorkspace');
  shell();
- if(!valid.has(route)){window.scV4Show?.(null);document.body.classList.remove('sc-workspace-route');if(admin)admin.classList.add('auth-hidden');status('');return}
+ if(!valid.has(route)){renderDeveloperNavigation(false);window.scV4Show?.(null);document.body.classList.remove('sc-workspace-route');if(admin)admin.classList.add('auth-hidden');status('');return}
  document.body.classList.add('sc-workspace-route');
  if(admin)admin.classList.add('auth-hidden');
+ if(route==='desenvolvimento'&&location.origin!==previewOrigin){
+  renderDeveloperNavigation(false);
+  window.scV4Show?.(null);
+  status('Acesso de desenvolvimento indisponível.');
+  return;
+ }
  status('Verificando acesso…');
  const client=window.scClient;
  if(!client){status('Autenticação indisponível.');return}
  const {data:{user},error}=await client.auth.getUser();
  if(n!==seq)return;
- if(error||!user){window.scV4Show?.(null);status('Entre na sua conta para continuar.');const dialog=document.getElementById('authDialog');if(dialog&&!dialog.open)window.openAuth(route==='anunciante'?'anunciante':'assinante','login');return}
- const [staffResult,applicationResult]=await Promise.all([
+ if(error||!user){renderDeveloperNavigation(false);window.scV4Show?.(null);status('Entre na sua conta para continuar.');const dialog=document.getElementById('authDialog');if(dialog&&!dialog.open)window.openAuth(route==='anunciante'?'anunciante':'assinante','login');return}
+ const [staffResult,applicationResult,isDeveloper]=await Promise.all([
  client.from('sc_staff').select('role').eq('user_id',user.id).maybeSingle(),
- client.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle()
+ client.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle(),
+ window.scGetDeveloperAccess()
  ]);
  if(n!==seq)return;
  if(staffResult.error||applicationResult.error){window.scV4Show?.(null);status('Não foi possível verificar as permissões. Tente novamente.');return}
- const isAdmin=!!staffResult.data;
+ renderDeveloperNavigation(isDeveloper,route);
+ if(route==='desenvolvimento'){
+  window.scV4Show?.(null);
+  if(!isDeveloper){status('Acesso de desenvolvimento indisponível.');return}
+  const dialog=document.getElementById('authDialog');
+  if(dialog?.open)dialog.close();
+  status('Selecione um painel para começar.');
+  return;
+ }
+ const isAdmin=!!staffResult.data||isDeveloper;
  const isAdvertiser=!!applicationResult.data;
  // A staff member can open their own subscriber workspace, but never sees staff controls there.
  if(route==='admin'&&!isAdmin){window.scV4Show?.(null);status('Acesso administrativo restrito à equipe autorizada.');return}
@@ -75,7 +120,8 @@ window.addEventListener('sc:mfa-verified',navigate);
 window.addEventListener('DOMContentLoaded',()=>{
  navigate();
  window.scClient?.auth.onAuthStateChange(event=>{
-  if(event==='SIGNED_IN'||event==='SIGNED_OUT'||event==='USER_UPDATED')setTimeout(navigate,0);
+  if(event==='SIGNED_OUT')renderDeveloperNavigation(false);
+  if(event==='SIGNED_IN'||event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='MFA_CHALLENGE_VERIFIED')setTimeout(navigate,0);
  });
 });
 

@@ -62,3 +62,28 @@ body.sc-v4-active #home,body.sc-v4-active #profilePage,body.sc-v4-active #scReal
 .sc-v4-field{display:block;width:100%;margin:10px 0;padding:12px;border:1px solid #8c704e;border-radius:8px;background:#20191b;color:#fff;font:inherit}.sc-v4-field:focus{outline:2px solid #e9c88b}
 
 .sc-v4-thread{width:100%;padding:12px 0}.sc-v4-message{background:#302622;border-radius:9px;padding:9px 12px;overflow-wrap:anywhere}.sc-v4-thread textarea{resize:vertical}
+
+.sc-developer-navigation {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: 6px 14px;
+ margin: 12px auto;
+ padding: 8px 14px;
+ width: min(94%, 1120px);
+ border: 1px solid #69543a;
+ border-radius: 8px;
+ color: #ead9b8;
+ font-size: .875rem;
+}
+.sc-developer-navigation a,
+.sc-developer-navigation button {
+ display: inline-flex;
+ align-items: center;
+ min-height: 32px;
+ color: inherit;
+}
+.sc-developer-navigation a[aria-current="page"] {
+ text-decoration: underline;
+ text-underline-offset: .2em;
+}
