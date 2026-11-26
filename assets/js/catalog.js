@@ -70,7 +70,7 @@ function catalogDistanceLabel(km){
  radius.value='50';radiusLabel.hidden=true;radiusLabel.append(radius);
  const guidance=catalogNode('p','sc-nearby-guidance');guidance.setAttribute('role','status');
  nearbyControls.append(nearby,radiusLabel,guidance);
- section.append(form,nearbyControls,catalogNode('h2','','Acompanhantes verificados'),status,results,more);
+ section.append(form,nearbyControls,catalogNode('h2','','Explorar perfis'),status,results,more);
  host.prepend(section);
  const option=(name,value)=>new Option(name,value);
  const reset=(select,label,disabled=false)=>{select.replaceChildren(option(label,''));select.disabled=disabled};
@@ -264,21 +264,141 @@ function catalogDistanceLabel(km){
  await search();
 })();
 
-/* Real published listing detail: never mix preview profiles with verified records. */
+/* Published profile */
 (function(){
-const endpoint='https://mqtzyuusvninahljvvwf.supabase.co/rest/v1/sc_public_listings';
-const key='sb_publishable_aX8C6tmf-uACmKm1uz--iw_e9ijyhNh';
-const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const page=document.createElement('section');page.id='scRealProfilePage';page.className='sc-real-section hidden';page.setAttribute('aria-label','Perfil do acompanhante');
-const back=document.createElement('button');back.type='button';back.className='btn outline';back.textContent='Voltar à pesquisa';back.addEventListener('click',()=>{location.hash='#explorar';window.scCloseRealListing()});
-const portrait=catalogNode('div','sc-profile-portrait');const heading=document.createElement('h1');const city=document.createElement('p');const bio=document.createElement('p');const note=document.createElement('p');note.textContent='Perfil publicado após revisão. Recursos privados dependem de autenticação e verificação.';
-const actions=document.createElement('div');actions.className='sc-live-actions';
-const request=document.createElement('button');request.type='button';request.className='btn outline';request.textContent='Solicitar sessão privada';
-const report=document.createElement('button');report.type='button';report.className='btn outline';report.textContent='Denunciar anúncio';
-actions.append(request,report);const profileHeader=catalogNode('div','sc-profile-header');const identity=catalogNode('div','sc-profile-identity');identity.append(heading,city,catalogNode('span','sc-profile-verified','Perfil verificado'),actions);profileHeader.append(portrait,identity);const about=catalogNode('section','sc-profile-about');about.append(catalogNode('h2','','Sobre mim'),bio,note);page.append(back,profileHeader,about);
-document.querySelector('main.container')?.append(page);
-window.scCloseRealListing=()=>{page.classList.add('hidden');const home=document.getElementById('home');if(home)home.classList.remove('hidden');document.getElementById('profilePage')?.classList.add('hidden');document.title='Secret Company | Explorar'};
-window.scOpenRealListing=async(id)=>{if(!uuid.test(id))return;const home=document.getElementById('home');if(home)home.classList.add('hidden');document.getElementById('profilePage')?.classList.add('hidden');page.classList.remove('hidden');heading.textContent='Carregando perfil…';city.textContent='';bio.textContent='';portrait.replaceChildren();actions.hidden=true;location.hash='#/perfil/'+id;try{const response=await fetch(endpoint+'?select=id,stage_name,displayed_age,city,state_code,neighborhood,bio&published=eq.true&id=eq.'+encodeURIComponent(id)+'&limit=1',{headers:{apikey:key}});if(!response.ok)throw Error('Perfil indisponível');const records=await response.json();const item=records[0];if(!item){heading.textContent='Perfil não encontrado';return}heading.textContent=catalogName(item);city.textContent=locationText(item);portrait.append(catalogPhoto(item));bio.textContent=item.bio||'';actions.hidden=false;request.onclick=()=>window.scRequestFromListing?.(item.id,request);report.onclick=()=>window.scReportListing?.(item.id,report);document.title=heading.textContent+' | Secret Company'}catch(e){heading.textContent='Não foi possível carregar o perfil';bio.textContent=e.message}window.scrollTo(0,0)};
-window.addEventListener('hashchange',()=>{const match=location.hash.match(/^#\/perfil\/([0-9a-f-]+)$/i);if(match){if(page.classList.contains('hidden'))window.scOpenRealListing(match[1])}else if(!page.classList.contains('hidden'))window.scCloseRealListing()});
-const match=location.hash.match(/^#\/perfil\/([0-9a-f-]+)$/i);if(match)window.scOpenRealListing(match[1]);
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ const page=catalogNode('section','sc-real-section hidden');page.id='scRealProfilePage';
+ page.setAttribute('aria-label','Perfil do acompanhante');
+ const back=catalogNode('a','sc-profile-back','← Voltar à pesquisa');back.href='#explorar';
+ const header=catalogNode('div','sc-profile-header');
+ const portrait=catalogNode('div','sc-profile-portrait');
+ const identity=catalogNode('div','sc-profile-identity');
+ const heading=catalogNode('h1');
+ const verified=catalogNode('span','sc-profile-verified','✔ Perfil verificado');
+ const city=catalogNode('p','sc-profile-location');
+ const presence=catalogNode('p','sc-profile-presence');
+ identity.append(heading,verified,city,presence);
+ header.append(portrait,identity);
+
+ const actions=catalogNode('div','sc-profile-actions');
+ const chat=catalogNode('button','btn','Chamar no chat');
+ const request=catalogNode('button','btn outline','Solicitar sala privada');
+ const favorite=catalogNode('button','btn outline','☆ Favoritar');
+ for(const button of [chat,request,favorite])button.type='button';
+ favorite.setAttribute('aria-pressed','false');
+ actions.append(chat,request,favorite);
+ const feedback=catalogNode('p','sc-profile-feedback');feedback.setAttribute('role','status');
+ const links=catalogNode('nav','sc-profile-sections');links.setAttribute('aria-label','Seções do perfil');
+ const aboutLink=catalogNode('button','', 'Sobre');
+ const photoLink=catalogNode('button','', 'Foto principal');
+ for(const button of [aboutLink,photoLink])button.type='button';
+ links.append(aboutLink,photoLink);
+ const about=catalogNode('section','sc-profile-about');
+ const bio=catalogNode('p');
+ const report=catalogNode('button','sc-profile-report','Denunciar anúncio');report.type='button';
+ about.append(catalogNode('h2','','Sobre mim'),bio,report);
+ const photoPanel=catalogNode('section','sc-profile-about');
+ photoPanel.append(catalogNode('h2','','Foto principal'));
+ function showPhoto(show){
+  about.hidden=show;photoPanel.hidden=!show;
+  aboutLink.setAttribute('aria-pressed',String(!show));photoLink.setAttribute('aria-pressed',String(show));
+ }
+ aboutLink.onclick=()=>showPhoto(false);
+ photoLink.onclick=()=>showPhoto(true);
+ page.append(back,header,actions,feedback,links,about,photoPanel);
+ document.querySelector('main.container')?.append(page);
+
+ let activeId,version=0,presenceTimer;
+ async function refreshPresence(id,revision){
+  try{
+   const response=await fetch(catalogBase+'/rest/v1/rpc/sc_catalog_online',{
+    method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:[id]})
+   });
+   if(!response.ok)throw Error('Presença indisponível');
+   const [entry]=await response.json();
+   if(revision!==version)return;
+   presence.classList.toggle('is-online',entry?.is_online===true);
+   presence.textContent=entry?(entry.is_online?'Online agora':'Offline'):'';
+  }catch{if(revision===version)presence.textContent='Status indisponível'}
+ }
+ function showFavorite(saved){
+  favorite.setAttribute('aria-pressed',String(saved));
+  favorite.textContent=saved?'★ Favoritado':'☆ Favoritar';
+ }
+ async function withUser(button,revision,operation){
+  button.disabled=true;feedback.textContent='';
+  try{
+   const client=window.scClient;
+   if(!client)throw Error('Autenticação indisponível.');
+   const {data:{session}}=await client.auth.getSession();
+   if(revision!==version)return;
+   if(!session){feedback.textContent='Entre na sua conta para continuar.';window.openAuth?.('assinante','login');return}
+   await operation(client,session.user.id);
+  }catch(error){if(revision===version)feedback.textContent=error.message||'Não foi possível concluir.'}
+  finally{if(revision===version)button.disabled=false}
+ }
+ window.scCloseRealListing=()=>{
+  activeId=null;version++;clearInterval(presenceTimer);
+  page.classList.add('hidden');document.getElementById('home')?.classList.remove('hidden');
+  document.getElementById('profilePage')?.classList.add('hidden');document.title='Secret Company | Explorar';
+ };
+ window.scOpenRealListing=async(id)=>{
+  if(!uuid.test(id)||id===activeId)return;
+  activeId=id;const revision=++version;
+  clearInterval(presenceTimer);
+  document.getElementById('home')?.classList.add('hidden');document.getElementById('profilePage')?.classList.add('hidden');
+  page.classList.remove('hidden');heading.textContent='Carregando perfil…';
+  city.textContent='';presence.textContent='';presence.classList.remove('is-online');feedback.textContent='';
+  portrait.replaceChildren();photoPanel.querySelector('.sc-real-cover-frame')?.remove();
+  verified.hidden=true;actions.hidden=true;links.hidden=true;about.hidden=true;photoPanel.hidden=true;
+  const hash='#/perfil/'+id;if(location.hash!==hash)location.hash=hash;
+  window.scrollTo(0,0);
+  try{
+   const [item]=await catalogRequest('sc_public_listings',{
+    select:'id,advertiser_id,stage_name,displayed_age,city,state_code,neighborhood,bio',published:'eq.true',id:'eq.'+id,limit:1
+   });
+   if(revision!==version)return;
+   if(!item){heading.textContent='Perfil não encontrado';return}
+   heading.textContent=catalogName(item);city.textContent=locationText(item);
+   portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));
+   bio.textContent=item.bio||'Apresentação ainda não informada.';
+   verified.hidden=false;actions.hidden=false;links.hidden=false;showPhoto(false);
+   chat.disabled=false;favorite.disabled=false;showFavorite(false);
+   chat.onclick=()=>withUser(chat,revision,async(client,userId)=>{
+    if(userId===item.advertiser_id)throw Error('Este é seu próprio perfil.');
+    const {error}=await client.from('sc_conversations').upsert({
+     subscriber_id:userId,advertiser_id:item.advertiser_id,listing_id:id
+    },{onConflict:'subscriber_id,listing_id',ignoreDuplicates:true});
+    if(error)throw Error('Não foi possível abrir a conversa.');
+    if(revision===version)location.hash='#/assinante/mensagens';
+   });
+   favorite.onclick=()=>withUser(favorite,revision,async(client,userId)=>{
+    const table=client.from('sc_subscriber_favorites');
+    const saved=favorite.getAttribute('aria-pressed')==='true';
+    const {error}=await (saved?table.delete().eq('user_id',userId).eq('listing_id',id):
+     table.upsert({user_id:userId,listing_id:id},{onConflict:'user_id,listing_id',ignoreDuplicates:true}));
+    if(error)throw Error('Não foi possível atualizar os favoritos.');
+    if(revision===version)showFavorite(!saved);
+   });
+   request.onclick=()=>window.scRequestFromListing?.(id,request);
+   report.onclick=()=>window.scReportListing?.(id,report);
+   const client=window.scClient;
+   if(client)client.auth.getSession().then(async({data:{session}})=>{
+    if(!session||revision!==version)return;
+    const {data}=await client.from('sc_subscriber_favorites').select('listing_id')
+     .eq('user_id',session.user.id).eq('listing_id',id).maybeSingle();
+    if(revision===version&&!favorite.disabled)showFavorite(!!data);
+   }).catch(()=>{});
+   refreshPresence(id,revision);
+   presenceTimer=setInterval(()=>{if(document.visibilityState==='visible')refreshPresence(id,revision)},45000);
+   document.title=heading.textContent+' | Secret Company';
+  }catch{if(revision===version)heading.textContent='Não foi possível carregar o perfil'}
+ };
+ function syncProfile(){
+  const match=location.hash.match(/^#\/perfil\/([0-9a-f-]+)$/i);
+  if(match)window.scOpenRealListing(match[1]);
+  else if(activeId)window.scCloseRealListing();
+ }
+ window.addEventListener('hashchange',syncProfile);
+ syncProfile();
 })();

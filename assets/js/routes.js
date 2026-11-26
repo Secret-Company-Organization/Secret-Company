@@ -129,7 +129,8 @@ async function navigate(){
  updatePresence(route);
  if(route==='admin')window.scV4HideMfa?.();
  if(route==='admin')document.getElementById('scAdminWorkspace')?.classList.remove('auth-hidden');
- window.scV4Select?.(route,'inicio');
+ const subsection=location.hash.split('/')[2];
+ window.scV4Select?.(route,route==='assinante'&&['mensagens','favoritos'].includes(subsection)?subsection:'inicio');
  status('');
 }
 window.addEventListener('hashchange',navigate);
