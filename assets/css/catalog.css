@@ -139,3 +139,8 @@
  .sc-profile-header { grid-template-columns: 1fr; }
  .sc-profile-portrait { max-width: 240px; }
 }
+
+.sc-card-caption .sc-card-location { color: #fff0cf; }
+.sc-card-caption .sc-card-presence { color: #d1c8bc; }
+.sc-card-caption .sc-card-presence::before { content: ''; display: inline-block; width: .45rem; height: .45rem; margin-right: .3rem; border-radius: 50%; background: currentColor; }
+.sc-card-caption .sc-card-presence.is-online { color: #80eca5; }

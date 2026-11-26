@@ -92,6 +92,26 @@ async function catalogRequest(path,params){
  });
 
  const groups=new Map();
+ const presenceBadges=new Map();
+ let presenceRevision=0;
+ async function refreshPresence(){
+  const revision=++presenceRevision;
+  const ids=[...presenceBadges.keys()];
+  for(let start=0;start<ids.length;start+=40){
+   const batch=ids.slice(start,start+40);
+   try{
+    const response=await fetch(catalogBase+'/rest/v1/rpc/sc_catalog_online',{method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:batch})});
+    if(!response.ok)throw Error('Presença indisponível');
+    const states=await response.json();
+    if(revision!==presenceRevision)return;
+    for(const {listing_id,is_online} of states){
+     const badge=presenceBadges.get(listing_id);
+     if(badge){badge.textContent=is_online?'Online':'Offline';badge.classList.toggle('is-online',is_online)}
+    }
+   }catch {if(revision===presenceRevision)for(const id of batch){const badge=presenceBadges.get(id);if(badge){badge.textContent='Status indisponível';badge.classList.remove('is-online')}}}
+  }
+ }
+ setInterval(()=>{if(document.visibilityState==='visible'&&!host.closest('.hidden'))refreshPresence()},45000);
  function addProfile(item){
   const code=item.state_code||'';
   if(!groups.has(code)){
@@ -107,7 +127,10 @@ async function catalogRequest(path,params){
   link.href='#/perfil/'+item.id;
   link.append(catalogPhoto(item));
   const caption=catalogNode('div','sc-card-caption');
-  caption.append(catalogNode('strong','',item.stage_name||'Acompanhante'),catalogNode('span','',locationText(item)));
+  const district=[item.neighborhood||'Bairro não informado',item.state_code].filter(Boolean).join(' – ');
+  const badge=catalogNode('span','sc-card-presence','Consultando status…');
+  presenceBadges.set(item.id,badge);
+  caption.append(catalogNode('strong','',item.stage_name||'Acompanhante'),catalogNode('span','sc-card-location',district),badge);
   link.append(caption);
   card.append(link);groups.get(code).append(card);
  }
@@ -117,7 +140,7 @@ async function catalogRequest(path,params){
   more.disabled=true;
   if(!append){
    filters={...(state.value?{state_code:'eq.'+state.value}:{}),...(city.value?{city:'eq.'+city.value}:{}),...(neighborhood.value?{neighborhood:'eq.'+neighborhood.value}:{})};
-   offset=0;groups.clear();results.replaceChildren();more.hidden=true;
+   offset=0;presenceRevision++;presenceBadges.clear();groups.clear();results.replaceChildren();more.hidden=true;
   }
   status.textContent='Buscando perfis…';
   try{
@@ -126,6 +149,7 @@ async function catalogRequest(path,params){
    });
    if(sequence!==searchSequence)return;
    for(const item of rows.slice(0,40))addProfile(item);
+   refreshPresence();
    offset+=Math.min(40,rows.length);more.hidden=rows.length<=40;
    status.textContent=offset?offset+' '+(offset===1?'perfil exibido':'perfis exibidos'):'Nenhum perfil publicado nesta localização.';
   }catch {if(sequence===searchSequence)status.textContent='Não foi possível carregar os perfis. Tente novamente.'}

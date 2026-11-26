@@ -270,6 +270,7 @@ async function saveAdvertiserDraft(event){
   if(authError||!user)throw Error('Sessão expirada. Entre novamente.');
   const fields=readDraftFields();
   if(!fields.state_code)throw Error('Selecione o estado.');
+  if(fields.neighborhood.length<2)throw Error('Informe o bairro.');
   if(fields.stage_name.length<2||fields.city.length<2)throw Error('Informe nome artístico e cidade com pelo menos dois caracteres.');
   const changes={...fields,updated_at:new Date().toISOString()};
   const table=scClient.from('advertiser_drafts');
