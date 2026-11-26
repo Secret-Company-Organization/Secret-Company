@@ -209,7 +209,18 @@ async function refreshCompanionOverview(){
  }
  const retry=document.createElement('button');retry.type='button';retry.className='sc-v4-action';retry.textContent='Atualizar situação';retry.onclick=()=>refreshCompanionOverview();home.append(retry);
 }
+function companionPrivacy(){
+ const root=document.getElementById('scPanel-anunciante');
+ const slot=root?.querySelector('[data-slot="privacidade"]');
+ if(!slot)return;
+ slot.replaceChildren();
+ const p=document.createElement('p');p.textContent='Gerencie sua sessão e a segurança da sua conta. Nunca compartilhe senhas ou documentos por mensagens.';slot.append(p);
+ for(const [label,fn] of [['Recuperar ou alterar senha',()=>{location.href='/recuperar-senha.html'}],['Encerrar sessão',()=>window.logoutSecretCompany?.()]]){
+ const b=document.createElement('button');b.type='button';b.className='sc-v4-action';b.textContent=label;b.onclick=fn;slot.append(b);
+ }
+}
 function init(){
+ companionPrivacy();
  const previewButton=document.getElementById('draftPreviewButton');
  if(previewButton)previewButton.addEventListener('click',()=>{
   const preview=document.getElementById('draftPreview');
