@@ -150,3 +150,40 @@
 .sc-nearby-controls select{min-height:40px;padding:6px;color:#fff0d1;background:#191617;border:1px solid #69553f;border-radius:6px}
 .sc-nearby-controls .sc-nearby-guidance{margin:0;flex-basis:100%;font-size:.85rem}
 .sc-card-caption .sc-card-distance{color:#f3d699;font-weight:600}
+
+
+#scPublicListings .sc-real-cover-frame { position: relative; border-radius: 0; }
+#scPublicListings .sc-card-caption {
+ position: static;
+ flex: 1;
+ align-content: start;
+ gap: 4px;
+ padding: 8px;
+ background: #191416;
+ line-height: 1.35;
+}
+.sc-card-caption strong { font-size: .88rem; }
+.sc-card-verified {
+ position: absolute;
+ inset: 6px 6px auto auto;
+ display: inline-grid;
+ place-items: center;
+ width: 23px;
+ height: 23px;
+ border-radius: 50%;
+ background: #f3d699;
+ color: #201712;
+ font-weight: 700;
+}
+#scPublicListings .sc-card-link {
+ display: grid;
+ place-items: center;
+ min-height: 42px;
+ padding: 4px;
+ border-top: 1px solid #6a5032;
+ color: #ffdfa7;
+ font-weight: 700;
+}
+#scPublicListings .sc-card-link:hover,
+#scPublicListings .sc-card-link:focus-visible { background: #33241a; color: #fff1d8; }
+.sc-card-caption .sc-card-presence.is-offline { color: #f2a2a2; }

@@ -213,7 +213,7 @@ async function scLoadModerationCases(){
 const scPreviousStaffLoader=loadStaffDashboard;
 loadStaffDashboard=async function(){await scPreviousStaffLoader();await Promise.all([scLoadAdminListings(),scLoadModerationCases(),scLoadAdminAppeals(),scLoadIdentityDocuments()])};
 async function staffAction(fn,args){const status=document.getElementById('staffStatus');status.textContent='Processando decisão…';try{const {error}=await scClient.rpc(fn,args);if(error)throw error;await loadStaffDashboard();status.textContent='Decisão registrada. Filas atualizadas.'}catch(e){status.textContent='Não foi possível concluir: '+e.message}}
-const draftFields={draftStageName:'stage_name',draftCity:'city',draftState:'state_code',draftNeighborhood:'neighborhood',draftBio:'bio',draftAvailability:'availability',draftContact:'contact_preference'};
+const draftFields={draftStageName:'stage_name',draftAge:'displayed_age',draftCity:'city',draftState:'state_code',draftNeighborhood:'neighborhood',draftBio:'bio',draftAvailability:'availability',draftContact:'contact_preference'};
 let persistedDraft=null;
 function readDraftFields(){
  return Object.fromEntries(Object.entries(draftFields).map(([id,key])=>[key,document.getElementById(id).value.trim()]));
@@ -229,7 +229,7 @@ async function loadAdvertiserDraft(userId){
  const submit=document.getElementById('draftSubmit');
  persistedDraft=null;
  save.disabled=true;submit.disabled=true;
- const {data,error}=await scClient.from('advertiser_drafts').select('stage_name,city,state_code,neighborhood,bio,availability,contact_preference,review_status').eq('user_id',userId).maybeSingle();
+ const {data,error}=await scClient.from('advertiser_drafts').select('stage_name,displayed_age,city,state_code,neighborhood,bio,availability,contact_preference,review_status').eq('user_id',userId).maybeSingle();
  const editable=!error&&(!data||data.review_status==='draft');
  for(const [id,key] of Object.entries(draftFields)){
   const field=document.getElementById(id);
@@ -269,6 +269,7 @@ async function saveAdvertiserDraft(event){
   const {data:{user},error:authError}=await scClient.auth.getUser();
   if(authError||!user)throw Error('Sessão expirada. Entre novamente.');
   const fields=readDraftFields();
+  if(!Number.isInteger(Number(fields.displayed_age))||Number(fields.displayed_age)<18||Number(fields.displayed_age)>120)throw Error('Informe a idade entre 18 e 120 anos.');
   if(!fields.state_code)throw Error('Selecione o estado.');
   if(fields.neighborhood.length<2)throw Error('Informe o bairro.');
   if(fields.stage_name.length<2||fields.city.length<2)throw Error('Informe nome artístico e cidade com pelo menos dois caracteres.');
