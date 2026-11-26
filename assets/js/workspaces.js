@@ -88,6 +88,116 @@ function addMfaPanel(){
 }
 window.scV4ShowMfa=function(){const root=document.getElementById('scPanel-admin');if(!root)return;show('admin');root.querySelector('.sc-v4-layout')?.classList.add('auth-hidden');root.querySelector('#scMfaSetup')?.classList.remove('auth-hidden')};
 window.scV4HideMfa=function(){const root=document.getElementById('scPanel-admin');root?.querySelector('.sc-v4-layout')?.classList.remove('auth-hidden');root?.querySelector('#scMfaSetup')?.classList.add('auth-hidden')};
+const line=(parent,value)=>{const p=document.createElement('p');p.textContent=value;parent.append(p);return p};
+ const action=(parent,label,fn)=>{const b=document.createElement('button');b.type='button';b.className='sc-v4-action';b.textContent=label;b.onclick=fn;parent.append(b);return b};
+async function loadNotifications(client,user,pref){
+ pref.querySelector('[data-notifications-loading]')?.remove();
+ const notifications=await client.from('sc_subscriber_notifications').select('id,title,body,read_at,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40);
+ if(notifications.error)line(pref,'Não foi possível carregar notificações.');
+ else if(!notifications.data?.length)line(pref,'Nenhuma notificação recebida.');
+ else for(const item of notifications.data){const card=document.createElement('div');card.className='sc-v4-listing';const info=document.createElement('div');const strong=document.createElement('strong');strong.textContent=item.title;info.append(strong);line(info,item.body);card.append(info);if(!item.read_at)action(card,'Marcar como lida',async event=>{const button=event.currentTarget;const {error}=await client.from('sc_subscriber_notifications').update({read_at:new Date().toISOString()}).eq('id',item.id).eq('user_id',user.id);if(!error)button.remove();else line(card,'Não foi possível marcar a notificação.')});pref.append(card)}
+}
+
+async function loadSupport(client,user,ticketSlot){
+ticketSlot.replaceChildren();line(ticketSlot,'Envie uma solicitação à equipe. Não inclua documentos, senhas ou informações financeiras.');
+ const subject=document.createElement('input');subject.placeholder='Assunto (3 a 120 caracteres)';subject.maxLength=120;subject.className='sc-v4-field';
+ const message=document.createElement('textarea');message.placeholder='Descreva sua solicitação (10 a 3000 caracteres)';message.maxLength=3000;message.rows=5;message.className='sc-v4-field';ticketSlot.append(subject,message);
+ const ticketFeedback=line(ticketSlot,'');
+ ticketFeedback.setAttribute('role','status');
+ const submit=action(ticketSlot,'Enviar solicitação',async()=>{const sub=subject.value.trim(),msg=message.value.trim();if(sub.length<3||msg.length<10){ticketFeedback.textContent='Informe assunto e mensagem válidos.';return}submit.disabled=true;const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:sub,message:msg});submit.disabled=false;ticketFeedback.textContent=error?'Falha ao enviar solicitação.':'Solicitação registrada.';if(!error){await loadSupport(client,user,ticketSlot);line(ticketSlot,'Solicitação registrada.')}});
+ const tickets=await client.from('sc_subscriber_tickets').select('id,subject,status,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40);
+ if(tickets.error)line(ticketSlot,'Não foi possível carregar seu histórico.');
+ else if(!tickets.data?.length)line(ticketSlot,'Nenhuma solicitação anterior.');
+ else for(const item of tickets.data)line(ticketSlot,item.subject+' — '+({open:'Aberto',in_progress:'Em análise',resolved:'Resolvido',closed:'Encerrado'}[item.status]||item.status));
+}
+
+async function loadConversations(client,user,host,ownerColumn){
+ const companion=ownerColumn==='advertiser_id';
+ const counterpart=companion?'subscriber_id':'advertiser_id';
+ const role=companion?'Assinante':'Acompanhante';
+ const conversations=await client.from('sc_conversations')
+  .select('id,listing_id,'+counterpart,{count:'exact'})
+  .eq(ownerColumn,user.id).order('created_at',{ascending:false}).limit(40);
+ host.replaceChildren();
+ if(conversations.error)line(host,'Não foi possível carregar suas conversas.');
+ else if(!conversations.data.length)line(host,companion?'Nenhuma conversa recebida.':'Nenhuma conversa iniciada. Abra um anúncio publicado para começar.');
+ else{
+  const listings=companion?[]:(await client.from('sc_public_listings').select('id,stage_name').in('id',conversations.data.map(c=>c.listing_id))).data||[];
+  const names=new Map(listings.map(x=>[x.id,x.stage_name]));
+  for(const conversation of conversations.data){
+   const thread=document.createElement('details');
+   thread.className='sc-v4-thread';
+   const title=document.createElement('summary');
+   title.textContent=names.get(conversation.listing_id)||role+' · '+conversation.id.slice(0,8);
+   thread.append(title);
+   const body=document.createElement('div');
+   thread.append(body);
+   host.append(thread);
+   thread.addEventListener('toggle',()=>{
+    if(thread.open&&!body.hasChildNodes())loadConversation(client,user,conversation,counterpart,role,body);
+   });
+  }
+ }
+ return conversations;
+}
+
+async function loadConversation(client,user,conversation,counterpart,role,host){
+ host.replaceChildren();
+ const status=line(host,'Carregando mensagens…');
+ status.setAttribute('role','status');
+ const [history,block]=await Promise.all([
+  client.from('sc_conversation_messages').select('sender_id,body,created_at')
+   .eq('conversation_id',conversation.id).order('created_at',{ascending:false}).limit(100),
+  client.from('sc_conversation_blocks').select('blocked_id')
+   .eq('blocker_id',user.id).eq('blocked_id',conversation[counterpart]).maybeSingle()
+ ]);
+ if(history.error||block.error){
+  status.textContent='Não foi possível carregar a conversa.';
+  action(host,'Tentar novamente',()=>loadConversation(client,user,conversation,counterpart,role,host));
+  return;
+ }
+ status.textContent=block.data?'Você bloqueou esta conta.':history.data.length?'':'Nenhuma mensagem.';
+ for(const msg of history.data.reverse()){
+  const item=line(host,(msg.sender_id===user.id?'Você: ':role+': ')+msg.body);
+  item.className='sc-v4-message';
+ }
+ const feedback=line(host,'');
+ feedback.setAttribute('role','status');
+ const reload=()=>loadConversation(client,user,conversation,counterpart,role,host);
+ if(!block.data){
+  const input=document.createElement('textarea');
+  input.className='sc-v4-field';input.rows=2;input.maxLength=2000;
+  input.setAttribute('aria-label','Mensagem');
+  host.append(input);
+  const send=action(host,'Enviar mensagem',async()=>{
+   const body=input.value.trim();
+   if(!body)return;
+   send.disabled=true;
+   const {error}=await client.from('sc_conversation_messages').insert({conversation_id:conversation.id,sender_id:user.id,body});
+   if(!error)return reload();
+   feedback.textContent='Não foi possível enviar a mensagem.';
+   send.disabled=false;
+  });
+ }
+ const toggle=action(host,block.data?'Desbloquear conta':'Bloquear conta',async()=>{
+  if(!block.data&&!confirm('Bloquear esta conta?'))return;
+  toggle.disabled=true;
+  const peer=conversation[counterpart];
+  const blocks=client.from('sc_conversation_blocks');
+  const {error}=await (block.data
+   ?blocks.delete().eq('blocker_id',user.id).eq('blocked_id',peer)
+   :blocks.upsert({blocker_id:user.id,blocked_id:peer},{onConflict:'blocker_id,blocked_id',ignoreDuplicates:true}));
+  if(!error)return reload();
+  feedback.textContent='Não foi possível atualizar o bloqueio.';
+  toggle.disabled=false;
+ });
+ action(host,'Denunciar conversa',async()=>{
+  const reason=prompt('Descreva o motivo da denúncia (mínimo de 10 caracteres):')?.trim();
+  if(!reason||reason.length<10)return;
+  const {error}=await client.from('sc_conversation_reports').insert({conversation_id:conversation.id,reporter_id:user.id,reason:reason.slice(0,1000)});
+  feedback.textContent=error?'Não foi possível registrar a denúncia.':'Denúncia registrada.';
+ });
+}
 let subscriberLoading=false,subscriberReload=false;
 async function subscriberFeatures(){
  if(subscriberLoading){subscriberReload=true;return}subscriberLoading=true;
@@ -97,8 +207,6 @@ async function loadSubscriberFeatures(){
  const root=document.getElementById('scPanel-assinante'),client=window.scClient;if(!root||!client)return;
  const {data:{user}}=await client.auth.getUser();if(!user)return;
  const slot=id=>root.querySelector('[data-slot="'+id+'"]');
- const line=(parent,value)=>{const p=document.createElement('p');p.textContent=value;parent.append(p);return p};
- const action=(parent,label,fn)=>{const b=document.createElement('button');b.type='button';b.className='sc-v4-action';b.textContent=label;b.onclick=fn;parent.append(b);return b};
  const [favorites,preferences,requests]=await Promise.all([
   client.from('sc_subscriber_favorites').select('listing_id,created_at').eq('user_id',user.id),
   client.from('sc_subscriber_preferences').select('city,notifications_enabled').eq('user_id',user.id).maybeSingle(),
@@ -127,19 +235,7 @@ async function loadSubscriberFeatures(){
  if(saved.error)line(savedBox,'Não foi possível carregar buscas salvas.');
  else for(const item of saved.data||[]){const card=document.createElement('div');card.className='sc-v4-listing';action(card,item.query,()=>{input.value=item.query;render();input.focus()});action(card,'Excluir',async()=>{const {error}=await client.from('sc_subscriber_saved_searches').delete().eq('user_id',user.id).eq('id',item.id);if(!error)subscriberFeatures()});savedBox.append(card)}
  action(search,'Salvar esta busca',async()=>{const query=input.value.trim();if(!query||query.length>120){alert('Digite uma busca de até 120 caracteres.');return}const {error}=await client.from('sc_subscriber_saved_searches').insert({user_id:user.id,query});if(error)alert('Não foi possível salvar.');else subscriberFeatures()});
- const notifications=await client.from('sc_subscriber_notifications').select('id,title,body,read_at,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40);
- if(notifications.error)line(pref,'Não foi possível carregar notificações.');
- else if(!notifications.data?.length)line(pref,'Nenhuma notificação recebida.');
- else for(const item of notifications.data){const card=document.createElement('div');card.className='sc-v4-listing';const info=document.createElement('div');const strong=document.createElement('strong');strong.textContent=item.title;info.append(strong);line(info,item.body);card.append(info);if(!item.read_at)action(card,'Marcar como lida',async()=>{const {error}=await client.from('sc_subscriber_notifications').update({read_at:new Date().toISOString()}).eq('id',item.id).eq('user_id',user.id);if(!error)subscriberFeatures()});pref.append(card)}
- const ticketSlot=slot('suporte');ticketSlot.replaceChildren();line(ticketSlot,'Envie uma solicitação à equipe. Não inclua documentos, senhas ou informações financeiras.');
- const subject=document.createElement('input');subject.placeholder='Assunto (3 a 120 caracteres)';subject.maxLength=120;subject.className='sc-v4-field';
- const message=document.createElement('textarea');message.placeholder='Descreva sua solicitação (10 a 3000 caracteres)';message.maxLength=3000;message.rows=5;message.className='sc-v4-field';ticketSlot.append(subject,message);
- const ticketFeedback=line(ticketSlot,'');
- action(ticketSlot,'Enviar solicitação',async()=>{const sub=subject.value.trim(),msg=message.value.trim();if(sub.length<3||msg.length<10){ticketFeedback.textContent='Informe assunto e mensagem válidos.';return}const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:sub,message:msg});ticketFeedback.textContent=error?'Falha ao enviar solicitação.':'Solicitação registrada.';if(!error)subscriberFeatures()});
- const tickets=await client.from('sc_subscriber_tickets').select('id,subject,status,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40);
- if(tickets.error)line(ticketSlot,'Não foi possível carregar seu histórico.');
- else if(!tickets.data?.length)line(ticketSlot,'Nenhuma solicitação anterior.');
- else for(const item of tickets.data)line(ticketSlot,item.subject+' — '+({open:'Aberto',in_progress:'Em análise',resolved:'Resolvido',closed:'Encerrado'}[item.status]||item.status));
+ await Promise.all([loadNotifications(client,user,pref),loadSupport(client,user,slot('suporte'))]);
  const privacy=slot('privacidade');privacy.replaceChildren();line(privacy,'Sua sessão é protegida pelo sistema de autenticação.');action(privacy,'Alterar senha por e-mail',()=>{location.href='/recuperar-senha.html'});action(privacy,'Encerrar sessão',()=>window.logoutSecretCompany?.());
  action(privacy,'Exportar meus dados (JSON)',async()=>{
   const tables=[['perfil','member_profiles','user_id'],['preferencias','sc_subscriber_preferences','user_id'],['favoritos','sc_subscriber_favorites','user_id'],['buscas','sc_subscriber_saved_searches','user_id'],['chamados','sc_subscriber_tickets','user_id'],['notificacoes','sc_subscriber_notifications','user_id'],['conversas','sc_conversations','subscriber_id'],['mensagens','sc_conversation_messages',null],['solicitacoes_live','sc_live_private_requests','viewer_id']];
@@ -162,53 +258,89 @@ async function loadSubscriberFeatures(){
   alert(error?'Não foi possível registrar o pedido.':'Pedido registrado na Central de Ajuda.');
  });
  const live=slot('live');live.replaceChildren();line(live,'Consulte as transmissões públicas e privadas disponíveis.');action(live,'Abrir Secret Live',()=>{location.hash='#ao-vivo'});const requestList=await client.from('sc_live_private_requests').select('id,status,created_at,requested_minutes').eq('viewer_id',user.id).order('created_at',{ascending:false}).limit(40);if(requestList.error)line(live,'Não foi possível carregar solicitações.');else if(!requestList.data?.length)line(live,'Nenhuma solicitação registrada.');else for(const request of requestList.data)line(live,new Date(request.created_at).toLocaleString('pt-BR')+' · '+request.requested_minutes+' min · '+({pending:'Pendente',accepted:'Aceita',rejected:'Recusada',cancelled:'Cancelada',completed:'Concluída'}[request.status]||request.status));
- const messages=slot('mensagens');messages.replaceChildren();
- const convs=await client.from('sc_conversations').select('id,listing_id,advertiser_id,created_at').eq('subscriber_id',user.id).order('created_at',{ascending:false}).limit(40);
- const conversationCount=cards.children[1]?.querySelector('strong');if(conversationCount)conversationCount.textContent=convs.error?'—':String(convs.data?.length||0);
- if(convs.error)line(messages,'Não foi possível carregar suas conversas.');
- else if(!convs.data?.length)line(messages,'Nenhuma conversa iniciada. Abra um anúncio publicado para começar.');
- else{
-  const listings=await client.from('sc_public_listings').select('id,stage_name').in('id',convs.data.map(c=>c.listing_id));
-  const names=new Map((listings.data||[]).map(x=>[x.id,x.stage_name]));
-  for(const conv of convs.data){
-   const card=document.createElement('div');card.className='sc-v4-listing';
-   const title=document.createElement('strong');title.textContent=names.get(conv.listing_id)||'Conversa';card.append(title);
-   const thread=document.createElement('div');thread.className='sc-v4-thread';
-   const history=await client.from('sc_conversation_messages').select('sender_id,body,created_at').eq('conversation_id',conv.id).order('created_at',{ascending:true}).limit(100);
-   if(history.error)line(thread,'Não foi possível carregar as mensagens.');
-   else for(const msg of history.data||[]){const p=line(thread,(msg.sender_id===user.id?'Você: ':'Acompanhante: ')+msg.body);p.className='sc-v4-message'}
-   const input=document.createElement('textarea');input.className='sc-v4-field';input.rows=2;input.maxLength=2000;input.placeholder='Digite sua mensagem';thread.append(input);
-   action(thread,'Enviar mensagem',async()=>{const body=input.value.trim();if(!body)return;const {error}=await client.from('sc_conversation_messages').insert({conversation_id:conv.id,sender_id:user.id,body});if(error)alert('Não foi possível enviar.');else subscriberFeatures()});
-   action(thread,'Bloquear acompanhante',async()=>{if(!confirm('Bloquear este acompanhante?'))return;const {error}=await client.from('sc_conversation_blocks').upsert({blocker_id:user.id,blocked_id:conv.advertiser_id},{onConflict:'blocker_id,blocked_id',ignoreDuplicates:true});if(error)alert('Não foi possível bloquear.');else{alert('Bloqueio registrado.');subscriberFeatures()}});
-   action(thread,'Desbloquear acompanhante',async()=>{const {error}=await client.from('sc_conversation_blocks').delete().eq('blocker_id',user.id).eq('blocked_id',conv.advertiser_id);alert(error?'Não foi possível desbloquear.':'Bloqueio removido.');});
-   action(thread,'Denunciar conversa',async()=>{const reason=prompt('Descreva o motivo da denúncia (mínimo de 10 caracteres):');if(!reason||reason.trim().length<10)return;const {error}=await client.from('sc_conversation_reports').insert({conversation_id:conv.id,reporter_id:user.id,reason:reason.trim().slice(0,1000)});alert(error?'Não foi possível registrar denúncia.':'Denúncia registrada.')});
-   card.append(thread);messages.append(card);
-  }
- }
-
-
+ const convs=await loadConversations(client,user,slot('mensagens'),'subscriber_id');
+ const conversationCount=cards.children[1]?.querySelector('strong');
+ if(conversationCount)conversationCount.textContent=convs.error?'—':String(convs.count??0);
 }
 window.scSubscriberRefresh=subscriberFeatures;
-async function refreshCompanionOverview(){
+const reviewLabels={draft:'Rascunho',submitted:'Enviado para análise',under_review:'Em análise',approved:'Aprovado',rejected:'Rejeitado'};
+const applicationLabels={pending:'Em análise',approved:'Aprovado',rejected:'Não aprovado'};
+const identityLabels={pending:'Pendente',under_review:'Em análise',approved:'Verificada',rejected:'Não verificada'};
+let companionRefresh=0;
+
+async function refreshCompanionOverview(includeOperations=false){
  const root=document.getElementById('scPanel-anunciante'),client=window.scClient;
- if(!root||!client)return;
- const home=root.querySelector('[data-slot="inicio"]');
- if(!home)return;
- const {data,error}=await client.auth.getUser();
- if(error||!data?.user)return;
- const userId=data.user.id;
- const result=await client.from('advertiser_drafts').select('stage_name,city,review_status').eq('user_id',userId).maybeSingle();
- const current=await client.auth.getUser();
- if(current.data?.user?.id!==userId)return;
+ if(!root||!client||root.classList.contains('auth-hidden'))return;
+ const refresh=++companionRefresh;
+ const slot=id=>root.querySelector('[data-slot="'+id+'"]');
+ const home=slot('inicio');
+ const session=await client.auth.getUser();
+ if(refresh!==companionRefresh)return;
+ if(session.error||!session.data?.user)return;
+ const user=session.data.user;
+ const [draft,application,identity,publication]=await Promise.all([
+  client.from('advertiser_drafts').select('stage_name,city,review_status').eq('user_id',user.id).maybeSingle(),
+  client.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle(),
+  client.from('identity_verification_requests').select('status').eq('user_id',user.id).maybeSingle(),
+  client.from('sc_public_listings').select('id',{count:'exact',head:true}).eq('advertiser_id',user.id).eq('published',true)
+ ]);
+ if(refresh!==companionRefresh||root.classList.contains('auth-hidden'))return;
+ const profile=draft.error?'Indisponível':draft.data?reviewLabels[draft.data.review_status]||'Indisponível':'Rascunho ainda não criado';
+ const enrollment=application.error?'Indisponível':applicationLabels[application.data?.status]||'Sem solicitação';
+ const verification=identity.error?'Indisponível':identityLabels[identity.data?.status]||'Sem solicitação';
+ const listing=publication.error?'Indisponível':publication.count?'Publicado':'Sem anúncio publicado';
  home.replaceChildren();
- const p=document.createElement('p');
- p.textContent=result.error?'Não foi possível consultar o perfil.':result.data?'Perfil: '+result.data.stage_name+' · '+result.data.city+' · '+({draft:'Rascunho',submitted:'Enviado para análise',under_review:'Em análise',approved:'Aprovado',rejected:'Rejeitado'}[result.data.review_status]||'Status indisponível'):'Nenhum rascunho cadastrado.';
- home.append(p);
- for(const [label,id] of [['Meu perfil','perfil'],['Verificação de identidade','verificacao']]){
-  const b=document.createElement('button');b.type='button';b.className='sc-v4-action';b.textContent=label;b.onclick=()=>select('anunciante',id);home.append(b);
+ if(draft.data)line(home,draft.data.stage_name+' · '+draft.data.city);
+ for(const [label,value] of [['Cadastro',enrollment],['Perfil',profile],['Identidade',verification],['Vitrine',listing]])line(home,label+' · '+value);
+ for(const [label,id] of [['Meu anúncio','perfil'],['Verificação de identidade','verificacao'],['Solicitações e revisões','revisoes']]){
+  action(home,label,()=>select('anunciante',id));
  }
- const retry=document.createElement('button');retry.type='button';retry.className='sc-v4-action';retry.textContent='Atualizar situação';retry.onclick=()=>refreshCompanionOverview();home.append(retry);
+ action(home,'Atualizar situação',async event=>{
+  const button=event.currentTarget;button.disabled=true;
+  try{await window.refreshAccountPanel?.();await refreshCompanionOverview(true)}
+  finally{button.disabled=false}
+ });
+ const review=slot('revisoes');
+ review.querySelector('[data-review-summary]')?.remove();
+ const summary=document.createElement('div');
+ summary.dataset.reviewSummary='';
+ line(summary,'Cadastro · '+enrollment);
+ line(summary,'Perfil · '+profile);
+ line(summary,'Identidade · '+verification);
+ review.prepend(summary);
+
+ if(includeOperations){
+  const contacts=operationHost(slot('contatos'),()=>refreshCompanionOverview(true));
+  const notices=operationHost(slot('avisos'),()=>refreshCompanionOverview(true));
+  const support=operationHost(slot('suporte'),()=>refreshCompanionOverview(true));
+  const stats=slot('estatisticas');
+  stats.replaceChildren();
+  line(stats,'Anúncios publicados · '+(publication.count??'Indisponível'));
+  const total=line(stats,'Conversas · Carregando…');
+  await Promise.all([
+   loadConversations(client,user,contacts,'advertiser_id').then(result=>{total.textContent='Conversas · '+(result.count??'Indisponível')}),
+   loadNotifications(client,user,notices),
+   loadSupport(client,user,support)
+  ]);
+ }
 }
+
+function operationHost(slot,reload){
+ slot.replaceChildren();
+ action(slot,'Atualizar',reload);
+ const host=document.createElement('div');
+ line(host,'Carregando…').dataset.notificationsLoading='';
+ slot.append(host);
+ return host;
+}
+
+function syncDraftPreview(){
+ for(const [source,target] of [['draftStageName','draftPreviewName'],['draftCity','draftPreviewCity'],['draftBio','draftPreviewBio'],['draftAvailability','draftPreviewAvailability']]){
+  document.getElementById(target).textContent=document.getElementById(source).value.trim()||'Não informado';
+ }
+}
+window.addEventListener('sc:draft-updated',syncDraftPreview);
+window.addEventListener('sc:companion-status-changed',()=>refreshCompanionOverview().catch(console.error));
 function companionPrivacy(){
  const root=document.getElementById('scPanel-anunciante');
  const slot=root?.querySelector('[data-slot="privacidade"]');
@@ -224,28 +356,19 @@ function init(){
   const panel=document.getElementById('scPanel-anunciante');
   if(panel&&!panel.classList.contains('auth-hidden'))refreshCompanionOverview().catch(console.error);
  });
- const form=document.getElementById('advertiserDraftForm');
- if(form)form.addEventListener('input',()=>{
-  const preview=document.getElementById('draftPreview');
-  if(!preview||preview.hidden)return;
-  for(const [source,target] of [['draftStageName','draftPreviewName'],['draftCity','draftPreviewCity'],['draftBio','draftPreviewBio']]){
-   document.getElementById(target).textContent=document.getElementById(source).value.trim()||'Não informado';
-  }
- });
-
- companionPrivacy();
+ document.getElementById('advertiserDraftForm')?.addEventListener('input',syncDraftPreview);
  const previewButton=document.getElementById('draftPreviewButton');
  if(previewButton)previewButton.addEventListener('click',()=>{
   const preview=document.getElementById('draftPreview');
-  for(const [source,target] of [['draftStageName','draftPreviewName'],['draftCity','draftPreviewCity'],['draftBio','draftPreviewBio']]){
-   document.getElementById(target).textContent=document.getElementById(source).value.trim()||'Não informado';
-  }
+  syncDraftPreview();
   preview.hidden=!preview.hidden;
   previewButton.textContent=preview.hidden?'Pré-visualizar rascunho':'Fechar pré-visualização';
   previewButton.setAttribute('aria-expanded',String(!preview.hidden));
  });
 
  for(const role of Object.keys(specs))make(role);
+ companionPrivacy();
+ move('advertiserAppeal','anunciante','revisoes');
  addMfaPanel();
  move('accountPanel','assinante','conta');
  move('advertiserWorkspace','anunciante','perfil');
@@ -264,13 +387,21 @@ function init(){
  for(const role of Object.keys(specs))select(role,'inicio');
  const subscriber=document.querySelector('#scPanel-assinante [data-slot="inicio"]');
  if(subscriber){const a=document.createElement('p');a.textContent='Bem-vindo à sua área pessoal. Consulte seus dados, descubra acompanhantes e gerencie sua privacidade.';subscriber.replaceChildren(a)}
- const ad=document.querySelector('#scPanel-anunciante [data-slot="inicio"]');if(ad){const a=document.createElement('p');a.textContent='Gerencie seu anúncio, suas mídias, sua verificação e sua presença no Secret Live.';ad.replaceChildren(a)}
+ const ad=document.querySelector('#scPanel-anunciante [data-slot="inicio"]');if(ad){const a=document.createElement('p');a.textContent='Consulte seu cadastro e o andamento da análise.';ad.replaceChildren(a)}
 }
 function show(role){
  for(const key of Object.keys(specs))document.getElementById('scPanel-'+key)?.classList.toggle('auth-hidden',key!==role);
  document.body.classList.toggle('sc-v4-active',!!role);
  if(role==='assinante')subscriberFeatures();
- if(role==='anunciante')refreshCompanionOverview();
+ if(role==='anunciante')refreshCompanionOverview(true).catch(console.error);
+ else {
+  companionRefresh++;
+  const root=document.getElementById('scPanel-anunciante');
+  for(const id of ['inicio','contatos','estatisticas','avisos','suporte']){
+   root?.querySelector('[data-slot="'+id+'"]')?.replaceChildren();
+  }
+  root?.querySelector('[data-review-summary]')?.remove();
+ }
  if(role==='anunciante'){const workspace=document.getElementById('advertiserWorkspace');const allowed=!!workspace&&!workspace.classList.contains('auth-hidden');for(const id of ['galeria','verificacao']){const slot=document.querySelector('#scPanel-anunciante [data-slot="'+id+'"]');if(slot)slot.classList.toggle('auth-hidden',!allowed)}}
 }
 window.scV4Show=role=>show(role==='acompanhante'?'anunciante':role);window.scV4Select=select;

@@ -167,18 +167,83 @@ async function scLoadModerationCases(){
 const scPreviousStaffLoader=loadStaffDashboard;
 loadStaffDashboard=async function(){await scPreviousStaffLoader();await Promise.all([scLoadAdminListings(),scLoadModerationCases(),scLoadAdminAppeals(),scLoadIdentityDocuments()])};
 async function staffAction(fn,args){const status=document.getElementById('staffStatus');status.textContent='Processando decisão…';try{const {error}=await scClient.rpc(fn,args);if(error)throw error;await loadStaffDashboard();status.textContent='Decisão registrada. Filas atualizadas.'}catch(e){status.textContent='Não foi possível concluir: '+e.message}}
-async function loadAdvertiserDraft(userId){const message=document.getElementById('draftMessage');const {data,error}=await scClient.from('advertiser_drafts').select('stage_name,city,bio,contact_preference,review_status').eq('user_id',userId).maybeSingle();if(error){message.textContent='Não foi possível carregar o rascunho: '+error.message;return}document.getElementById('draftStageName').value=data?.stage_name||'';document.getElementById('draftCity').value=data?.city||'';document.getElementById('draftBio').value=data?.bio||'';document.getElementById('draftContact').value=data?.contact_preference||'platform';const editable=!data||data.review_status==='draft';for(const id of ['draftStageName','draftCity','draftBio','draftContact']){document.getElementById(id).disabled=!editable;}document.getElementById('draftSave').disabled=!editable;document.getElementById('draftSubmit').disabled=!data||!editable;message.textContent=!data?'Preencha e salve seu perfil. Depois envie para análise.':editable?'Rascunho salvo. Envie para análise quando estiver pronto.':'Perfil: '+({submitted:'enviado para análise',under_review:'em análise',approved:'aprovado',rejected:'rejeitado'}[data.review_status]||data.review_status)+'.';}
-async function scSubmitAdvertiserDraft(){
- const button=document.getElementById('draftSubmit'),message=document.getElementById('draftMessage');
- if(!confirm('Enviar seu perfil para análise? Durante a revisão ele não poderá ser editado.'))return;
- button.disabled=true;
- try{
-  const {error}=await scClient.rpc('sc_submit_advertiser_draft');if(error)throw error;
-  message.textContent='Perfil enviado para análise. Ele ainda não está publicado.';
-  const {data:{user}}=await scClient.auth.getUser();if(user)await loadAdvertiserDraft(user.id);
- }catch(e){message.textContent='Não foi possível enviar: '+e.message;button.disabled=false}
+const draftFields={draftStageName:'stage_name',draftCity:'city',draftBio:'bio',draftAvailability:'availability',draftContact:'contact_preference'};
+let persistedDraft=null;
+function readDraftFields(){
+ return Object.fromEntries(Object.entries(draftFields).map(([id,key])=>[key,document.getElementById(id).value.trim()]));
 }
-async function saveAdvertiserDraft(e){e.preventDefault();const button=document.getElementById('draftSave'),message=document.getElementById('draftMessage');button.disabled=true;try{const {data:{user},error:authError}=await scClient.auth.getUser();if(authError||!user)throw Error('Sessão expirada. Entre novamente.');const payload={user_id:user.id,stage_name:document.getElementById('draftStageName').value.trim(),city:document.getElementById('draftCity').value.trim(),bio:document.getElementById('draftBio').value.trim(),contact_preference:document.getElementById('draftContact').value,updated_at:new Date().toISOString()};if(!payload.stage_name||!payload.city)throw Error('Preencha nome artístico e cidade.');const {data:existing,error:readError}=await scClient.from('advertiser_drafts').select('user_id,review_status').eq('user_id',user.id).maybeSingle();if(readError)throw readError;if(existing&&existing.review_status!=='draft')throw Error('Rascunho em análise não pode ser alterado.');const {user_id,...editableFields}=payload;const request=existing?scClient.from('advertiser_drafts').update(editableFields).eq('user_id',user.id).select('user_id'):scClient.from('advertiser_drafts').insert(payload).select('user_id');const {data:saved,error}=await request;if(error)throw error;if(!saved?.length)throw Error('Nenhuma alteração foi salva.');message.textContent='Rascunho salvo. Clique em Enviar perfil para análise para concluir esta etapa.';document.getElementById('draftSubmit').disabled=false}catch(err){message.textContent=err.message||'Não foi possível salvar o rascunho.'}finally{button.disabled=false}}
+function syncDraftSubmit(){
+ document.getElementById('draftSubmit').disabled=!persistedDraft||
+  Object.entries(readDraftFields()).some(([key,value])=>persistedDraft[key]!==value);
+}
+document.getElementById('advertiserDraftForm').addEventListener('input',syncDraftSubmit);
+async function loadAdvertiserDraft(userId){
+ const message=document.getElementById('draftMessage');
+ const save=document.getElementById('draftSave');
+ const submit=document.getElementById('draftSubmit');
+ persistedDraft=null;
+ save.disabled=true;submit.disabled=true;
+ const {data,error}=await scClient.from('advertiser_drafts').select('stage_name,city,bio,availability,contact_preference,review_status').eq('user_id',userId).maybeSingle();
+ const editable=!error&&(!data||data.review_status==='draft');
+ for(const [id,key] of Object.entries(draftFields)){
+  const field=document.getElementById(id);
+  field.value=data?.[key]??(key==='contact_preference'?'platform':'');
+  field.disabled=!editable;
+ }
+ save.disabled=!editable;
+ if(data&&editable)persistedDraft=readDraftFields();
+ syncDraftSubmit();
+ window.dispatchEvent(new Event('sc:draft-updated'));
+ const statuses={submitted:'enviado para análise',under_review:'em análise',approved:'aprovado',rejected:'rejeitado'};
+ message.textContent=error?'Não foi possível carregar o rascunho. Atualize a situação e tente novamente.':
+  !data?'Preencha e salve seu perfil. Depois envie para análise.':
+  editable?'Rascunho salvo. Envie para análise quando estiver pronto.':
+  'Perfil: '+(statuses[data.review_status]||'status indisponível')+'.';
+}
+async function scSubmitAdvertiserDraft(){
+ const button=document.getElementById('draftSubmit'),save=document.getElementById('draftSave'),message=document.getElementById('draftMessage');
+ if(button.disabled||!confirm('Enviar o perfil salvo para análise? Durante a revisão ele não poderá ser editado.'))return;
+ button.disabled=true;save.disabled=true;
+ try{
+  const {data:{user},error:authError}=await scClient.auth.getUser();
+  if(authError||!user)throw Error('Sessão expirada. Entre novamente.');
+  const {error}=await scClient.rpc('sc_submit_advertiser_draft');if(error)throw error;
+  await loadAdvertiserDraft(user.id);
+  message.textContent='Perfil enviado para análise. A publicação depende de aprovação.';
+  window.dispatchEvent(new Event('sc:companion-status-changed'));
+ }catch(e){message.textContent='Não foi possível enviar: '+e.message;save.disabled=false;syncDraftSubmit()}
+}
+async function saveAdvertiserDraft(event){
+ event.preventDefault();
+ const button=document.getElementById('draftSave'),message=document.getElementById('draftMessage');
+ if(button.disabled)return;
+ button.disabled=true;
+ document.getElementById('draftSubmit').disabled=true;
+ try{
+  const {data:{user},error:authError}=await scClient.auth.getUser();
+  if(authError||!user)throw Error('Sessão expirada. Entre novamente.');
+  const fields=readDraftFields();
+  if(fields.stage_name.length<2||fields.city.length<2)throw Error('Informe nome artístico e cidade com pelo menos dois caracteres.');
+  const changes={...fields,updated_at:new Date().toISOString()};
+  const table=scClient.from('advertiser_drafts');
+  const request=persistedDraft
+   ?table.update(changes).eq('user_id',user.id).eq('review_status','draft')
+   :table.insert({...changes,user_id:user.id});
+  const {data,error}=await request.select('user_id').maybeSingle();
+  if(error)throw error;
+  if(!data){
+   await loadAdvertiserDraft(user.id);
+   return;
+  }
+  persistedDraft=fields;
+  message.textContent='Rascunho salvo. Envie o perfil para análise quando estiver pronto.';
+  window.dispatchEvent(new Event('sc:companion-status-changed'));
+ }catch(error){message.textContent=error.message||'Não foi possível salvar o rascunho.'}
+ finally{
+  button.disabled=document.getElementById('draftStageName').disabled;
+  syncDraftSubmit();
+ }
+}
 async function loadPrivateGallery(userId){const list=document.getElementById('galleryPrivateList'),message=document.getElementById('galleryMessage');list.replaceChildren();const {data,error}=await scClient.from('advertiser_media').select('id,storage_path,review_status,created_at,display_order,is_cover').eq('user_id',userId).order('display_order',{ascending:true}).order('created_at',{ascending:false});if(error){message.textContent='Galeria indisponível: '+error.message;return}message.textContent=data?.length?'Fotos privadas: '+data.length:'Nenhuma foto enviada.';for(const item of data||[]){const wrapper=document.createElement('div');wrapper.style.cssText='padding:12px;border:1px solid #80633e;border-radius:12px;min-width:0';const {data:link,error:linkError}=await scClient.storage.from('advertiser-gallery-private').createSignedUrl(item.storage_path,90);if(link?.signedUrl&&!linkError){const img=document.createElement('img');img.src=link.signedUrl;img.alt='Foto privada em análise';img.style.cssText='width:100%;max-height:200px;object-fit:cover;border-radius:8px';wrapper.append(img)}const p=document.createElement('p');p.textContent='Status: '+(item.review_status==='pending'?'aguardando análise':item.review_status);wrapper.append(p);const controls=document.createElement('div');controls.style.cssText='display:flex;flex-wrap:wrap;gap:6px';const cover=document.createElement('button');cover.type='button';cover.className='auth-role';cover.textContent=item.is_cover?'Foto principal ✓':'Definir principal';cover.disabled=!!item.is_cover;cover.onclick=()=>setGalleryCover(item.id);controls.append(cover);const up=document.createElement('button');up.type='button';up.className='auth-role';up.textContent='↑ Subir';up.onclick=()=>moveGalleryPhoto(item.id,-1);controls.append(up);const down=document.createElement('button');down.type='button';down.className='auth-role';down.textContent='↓ Descer';down.onclick=()=>moveGalleryPhoto(item.id,1);controls.append(down);wrapper.append(controls);{const b=document.createElement('button');b.type='button';b.className='auth-role';b.textContent='Excluir foto';b.onclick=()=>removeAdvertiserPhoto(item.id,item.storage_path);wrapper.append(b)}list.append(wrapper)}}
 async function setGalleryCover(id){const msg=document.getElementById('galleryMessage');try{const {data:{user}}=await scClient.auth.getUser();if(!user)throw Error('Sessão expirada');const {error:clearError}=await scClient.from('advertiser_media').update({is_cover:false}).eq('user_id',user.id).eq('is_cover',true);if(clearError)throw clearError;const {error}=await scClient.from('advertiser_media').update({is_cover:true}).eq('id',id).eq('user_id',user.id);if(error)throw error;await loadPrivateGallery(user.id);msg.textContent='Foto principal atualizada. A publicação continua sujeita à aprovação.'}catch(e){msg.textContent=e.message}}
 async function moveGalleryPhoto(id,direction){const msg=document.getElementById('galleryMessage');try{const {data:{user}}=await scClient.auth.getUser();if(!user)throw Error('Sessão expirada');const {data,error}=await scClient.from('advertiser_media').select('id,display_order,created_at').eq('user_id',user.id).order('display_order',{ascending:true}).order('created_at',{ascending:false});if(error)throw error;const index=data.findIndex(x=>x.id===id),next=index+direction;if(index<0||next<0||next>=data.length)return;const ordered=data.map(x=>x.id);[ordered[index],ordered[next]]=[ordered[next],ordered[index]];for(let i=0;i<ordered.length;i++){const {error:updateError}=await scClient.from('advertiser_media').update({display_order:i+1}).eq('id',ordered[i]).eq('user_id',user.id);if(updateError)throw updateError}await loadPrivateGallery(user.id);msg.textContent='Ordem das fotos atualizada.'}catch(e){msg.textContent=e.message}}
@@ -232,11 +297,11 @@ async function scUploadIdentityDocuments(){
  }catch(e){output.textContent='Não foi possível concluir: '+e.message+'. Se houve envio parcial, tente novamente com os mesmos documentos.'}
  finally{button.disabled=false}
 }
-async function requestIdentityVerification(){const button=document.getElementById('verificationRequestButton'),el=document.getElementById('verificationStatus');button.disabled=true;try{const {data:{user},error:authError}=await scClient.auth.getUser();if(authError||!user)throw Error('Entre novamente.');const {error}=await scClient.from('identity_verification_requests').insert({user_id:user.id});if(error)throw error;await loadVerificationStatus(user.id)}catch(err){el.textContent=err.message;button.disabled=false}}
+async function requestIdentityVerification(){const button=document.getElementById('verificationRequestButton'),el=document.getElementById('verificationStatus');button.disabled=true;try{const {data:{user},error:authError}=await scClient.auth.getUser();if(authError||!user)throw Error('Entre novamente.');const {error}=await scClient.from('identity_verification_requests').insert({user_id:user.id});if(error)throw error;await loadVerificationStatus(user.id);window.dispatchEvent(new Event('sc:companion-status-changed'))}catch(err){el.textContent=err.message;button.disabled=false}}
 async function applyAsAdvertiser(){if(!scClient)return;const button=document.getElementById('advertiserApply'),message=document.getElementById('advertiserMessage');button.disabled=true;try{const {data:{user},error:authError}=await scClient.auth.getUser();if(authError||!user)throw Error('Faça login novamente.');const {error}=await scClient.from('advertiser_applications').insert({user_id:user.id});if(error)throw error;message.textContent='Solicitação registrada. A equipe deverá verificar sua idade e identidade antes de qualquer aprovação.';await refreshAccountPanel()}catch(err){message.textContent=err.code==='23505'?'Já existe uma solicitação para esta conta.':err.message||'Não foi possível registrar a solicitação.'}finally{button.disabled=false}}
 async function saveAccountName(){if(!scClient)return;const button=document.getElementById('accountSave'),status=document.getElementById('accountStatus'),name=document.getElementById('accountDisplayName').value.trim();button.disabled=true;try{const {data:{user},error:userError}=await scClient.auth.getUser();if(userError||!user)throw Error('Sessão expirada. Entre novamente.');const {error}=await scClient.from('member_profiles').update({display_name:name}).eq('user_id',user.id);if(error)throw error;status.textContent='Nome atualizado com sucesso.'}catch(err){status.textContent=err.message||'Não foi possível salvar.'}finally{button.disabled=false}}
 async function logoutSecretCompany(){if(!scClient)return;const {error}=await scClient.auth.signOut();authMessage(error?error.message:'Sessão encerrada.');if(!error){document.getElementById('authLogout').classList.add('auth-hidden');window.scV4Show?.(null);location.hash='#inicio';await refreshAccountPanel()}}
-if(scClient){scClient.auth.getSession().then(({data})=>{if(data?.session)document.getElementById('authLogout').classList.remove('auth-hidden');if(!scRecoveringPassword)refreshAccountPanel()});scClient.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){scShowPasswordRecovery();return}if((event==='SIGNED_IN'||event==='SIGNED_OUT')&&!scRecoveringPassword)refreshAccountPanel()})}
+if(scClient){scClient.auth.getSession().then(({data})=>{if(data?.session)document.getElementById('authLogout').classList.remove('auth-hidden');if(!scRecoveringPassword)setTimeout(refreshAccountPanel,0)});scClient.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){scShowPasswordRecovery();return}if((event==='SIGNED_IN'||event==='SIGNED_OUT')&&!scRecoveringPassword)setTimeout(refreshAccountPanel,0)})}
 
 
 // V3.8: organizar a conta sem alterar as políticas de acesso do Supabase.
@@ -266,3 +331,4 @@ function updateTab(){const premium=selected&&selected.rank>=15;const about='<div
 
 function demo(name){const messages={'Acesso de usuário':'O acesso de assinantes e acompanhantes será desenvolvido com autenticação segura e verificação de maioridade. Não há login ativo nesta prévia.','Cadastro de acompanhante':'O futuro cadastro exigirá confirmação de maioridade, identidade, consentimento e análise do perfil. Nenhum dado pessoal é coletado nesta demonstração.','Chat':'O chat entre usuários ainda não está disponível. Nenhuma mensagem é enviada.','Sala pública':'Transmissões públicas estão planejadas, mas não existe câmera ou sala ativa.','Sala em grupo':'O acesso em grupo dependerá de disponibilidade, consentimento, moderação e pagamento avulso. Nenhuma reserva é criada.','Sala privada':'A sessão privada dependerá do aceite do acompanhante e de pagamento separado. Não existe transmissão ativa.','Solicitar sala privada':'Solicitações privadas ainda não estão disponíveis. Nenhuma reserva é enviada.','Assinatura Premium':'A assinatura Premium ainda não está à venda. Ela não inclui automaticamente salas privadas.','Plano Premium':'O preço e os recursos da assinatura ainda serão definidos. Nenhuma cobrança é realizada.','Experiência privada':'Esta experiência será contratada separadamente, após aceite e confirmação de disponibilidade.','Sala Pública':'Nenhuma transmissão está ativa.','Sala em Grupo':'Nenhuma transmissão está ativa.','Sala Privada':'Nenhuma transmissão está ativa.'};const dialog=document.getElementById('demoDialog');document.getElementById('demoTitle').textContent=name;document.getElementById('demoDescription').textContent=(messages[name]||'Este recurso ainda está em desenvolvimento. Nenhuma operação real será executada.');if(typeof dialog.showModal==='function')dialog.showModal();else alert(dialog.querySelector('#demoDescription').textContent)}
 document.querySelectorAll('#search,#city,#tier').forEach(el=>el.addEventListener(el.tagName==='INPUT'?'input':'change',render));render();
+
