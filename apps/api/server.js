@@ -31,13 +31,38 @@ async function body(req) {
  return JSON.parse(s || '{}');
 }
 const uuid = x => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
+const coverTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+async function sendListingCover(res, id) {
+ if(!uuid(id))return fail(res,404,'Cover unavailable');
+ const {data:listing,error:listingError}=await db.from('sc_public_listings')
+  .select('advertiser_id,cover_storage_path').eq('id',id).eq('published',true).maybeSingle();
+ if(listingError)throw listingError;
+ if(!listing?.cover_storage_path)return fail(res,404,'Cover unavailable');
+ const {data:media,error:mediaError}=await db.from('advertiser_media')
+  .select('mime_type').eq('user_id',listing.advertiser_id).eq('storage_path',listing.cover_storage_path)
+  .eq('review_status','approved').eq('is_cover',true).maybeSingle();
+ if(mediaError)throw mediaError;
+ if(!coverTypes.has(media?.mime_type))return fail(res,404,'Cover unavailable');
+ const {data:photo,error}=await db.storage.from('advertiser-gallery-private').download(listing.cover_storage_path);
+ if(error||!photo||photo.type.split(';')[0]!==media.mime_type||photo.size>5*1024*1024)return fail(res,404,'Cover unavailable');
+ const bytes=Buffer.from(await photo.arrayBuffer());
+ res.writeHead(200,{
+  'content-type':media.mime_type,
+  'content-length':bytes.length,
+  'cache-control':'no-store',
+  'x-content-type-options':'nosniff'
+ });
+ res.end(bytes);
+}
 http.createServer(async (req,res) => {
  if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': CORS_ORIGIN, 'access-control-allow-methods':'GET,POST,OPTIONS', 'access-control-allow-headers':'authorization,content-type', vary:'Origin' }); return res.end(); }
  if (req.headers.origin && req.headers.origin !== CORS_ORIGIN) return fail(res,403,'Origin not allowed');
  if (req.url === '/health' && req.method === 'GET') return send(res,200,{ok:true,mediaEnabled:false});
- const user = await userFrom(req);
- if (!user) return fail(res,401,'Authentication required');
  try {
+  const cover=req.method==='GET'&&req.url.match(/^\/v1\/catalog\/covers\/([^/]+)$/);
+  if(cover)return await sendListingCover(res,cover[1]);
+  const user = await userFrom(req);
+  if (!user) return fail(res,401,'Authentication required');
   if (req.url === '/v1/live/eligibility' && req.method === 'GET') {
    return send(res,200,{identityVerified:await verified(user.id),canHost:await advertiserEligible(user.id),mediaEnabled:false});
   }
