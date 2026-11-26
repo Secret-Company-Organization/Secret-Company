@@ -4,7 +4,7 @@
 const specs={
  assinante:{title:'Painel do assinante',subtitle:'Sua experiência e privacidade',sections:[['inicio','Visão geral'],['conta','Dados pessoais'],['favoritos','Favoritos'],['busca','Explorar acompanhantes'],['mensagens','Mensagens'],['live','Secret Live'],['avisos','Notificações'],['privacidade','Privacidade e segurança'],['suporte','Central de ajuda']]},
  anunciante:{title:'Painel do acompanhante',subtitle:'Meu Estúdio · Perfil e publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotografias e vídeos'],['verificacao','Verificação e documentos'],['live','Secret Live Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade e bloqueios'],['avisos','Notificações'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
- admin:{title:'Central administrativa',subtitle:'Gestão e moderação da plataforma',sections:[['inicio','Visão geral'],['usuarios','Usuários'],['identidade','Verificação de identidade'],['anuncios','Aprovação de anúncios'],['midias','Moderação de mídias'],['live','Supervisão Secret Live'],['denuncias','Denúncias e recursos'],['atendimento','Atendimento'],['relatorios','Relatórios'],['config','Configurações'],['seguranca','Segurança e auditoria'],['sistema','Saúde do sistema']]}
+ admin:{title:'Central administrativa',subtitle:'Cadastros e moderação',sections:[['inicio','Visão geral'],['anuncios','Fila de aprovação'],['aprovados','Perfis aprovados'],['identidade','Documentos para revisar'],['midias','Fotos em análise'],['denuncias','Denúncias e recursos']]}
 };
 const notes={
  favoritos:'Suas listas privadas de perfis favoritos ficarão disponíveis aqui após a integração de dados.',
@@ -373,6 +373,13 @@ function init(){
  move('accountPanel','assinante','conta');
  move('advertiserWorkspace','anunciante','perfil');
  move('scAdminWorkspace','admin','inicio');
+ for(const [element,section] of [['staffQueuePane','anuncios'],['staffProfilesPane','aprovados'],['staffDocumentsPane','identidade'],['staffMediaPane','midias'],['staffReportsPane','denuncias']]){
+  move(element,'admin',section);
+ }
+ document.getElementById('staffProfileSearchForm')?.addEventListener('submit',event=>{
+  event.preventDefault();
+  scLoadAdminListings().catch(console.error);
+ });
  // Existing verification, media and moderation functions remain attached to their original DOM elements.
  const advertiser=document.getElementById('scPanel-anunciante');
  const media=document.getElementById('galleryFile')?.closest('.account-interest');
