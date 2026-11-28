@@ -251,7 +251,9 @@ document.getElementById('draftEdit').addEventListener('click',()=>{
  document.getElementById('draftStageName').focus();
 });
 function syncDraftSubmit(){
- document.getElementById('draftSubmit').disabled=draftBusy||loadedDraft?.review_status!=='draft'||!persistedDraft||
+ const submit=document.getElementById('draftSubmit');
+ submit.hidden=!loadedDraft||loadedDraft.review_status!=='draft';
+ submit.disabled=draftBusy||submit.hidden||!persistedDraft||
   Object.entries(readDraftFields()).some(([key,value])=>persistedDraft[key]!==value);
 }
 document.getElementById('advertiserDraftForm').addEventListener('input',syncDraftSubmit);
@@ -280,8 +282,9 @@ async function loadAdvertiserDraft(userId,{force=false}={}){
  const statuses={submitted:'enviado para análise',under_review:'em análise',approved:'aprovado',rejected:'rejeitado'};
  message.textContent=error?'Não foi possível carregar o perfil. Atualize a situação e tente novamente.':
   !data?'Clique em Editar, preencha os dados e salve seu perfil.':
-  data.review_status==='draft'?'Perfil salvo. Envie para análise quando estiver pronto.':
-  'Perfil '+(statuses[data.review_status]||'com status indisponível')+'. Envie as alterações para uma nova análise.';
+  data.review_status==='draft'?'Perfil salvo. Envie para a primeira aprovação.':
+  data.review_status==='approved'?'Perfil aprovado. Você pode editar e salvar seus dados a qualquer momento.':
+  'Perfil '+(statuses[data.review_status]||'com status indisponível')+'.';
 }
 async function scSubmitAdvertiserDraft(){
  const button=document.getElementById('draftSubmit'),edit=document.getElementById('draftEdit'),message=document.getElementById('draftMessage');
@@ -328,6 +331,7 @@ async function saveAdvertiserDraft(event){
    if(error)throw error;
   }
   await loadAdvertiserDraft(user.id,{force:true});
+  if(loadedDraft?.review_status==='approved')message.textContent='Alterações do perfil salvas.';
   window.dispatchEvent(new Event('sc:companion-status-changed'));
  }catch(error){message.textContent=error.message||'Não foi possível salvar o perfil.'}
  finally{
