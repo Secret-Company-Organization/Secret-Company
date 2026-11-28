@@ -133,7 +133,16 @@ async function scLoadAdminListings(){
    await loadStaffDashboard();
    host.prepend(document.createTextNode('Aprovação revogada. '));
   };
-  card.append(button,revoke);host.append(card);
+  card.append(button);
+  if(listing?.published&&ready){
+   const publishRevision=document.createElement('button');
+   publishRevision.type='button';publishRevision.className='auth-role';publishRevision.textContent='Atualizar publicação';
+   publishRevision.onclick=()=>{
+    if(confirm('Aplicar os dados aprovados ao anúncio público?'))staffAction('sc_admin_set_listing',{p_user_id:id,p_publish:true});
+   };
+   card.append(publishRevision);
+  }
+  card.append(revoke);host.append(card);
  }
 }
 async function scLoadOwnAppeals(){
@@ -215,11 +224,12 @@ loadStaffDashboard=async function(){await scPreviousStaffLoader();await Promise.
 async function staffAction(fn,args){const status=document.getElementById('staffStatus');status.textContent='Processando decisão…';try{const {error}=await scClient.rpc(fn,args);if(error)throw error;await loadStaffDashboard();status.textContent='Decisão registrada. Filas atualizadas.'}catch(e){status.textContent='Não foi possível concluir: '+e.message}}
 const draftFields={draftStageName:'stage_name',draftAge:'displayed_age',draftCity:'city',draftState:'state_code',draftNeighborhood:'neighborhood',draftBio:'bio',draftAvailability:'availability',draftContact:'contact_preference'};
 let persistedDraft=null;
+let loadedDraft=null;
 function readDraftFields(){
  return Object.fromEntries(Object.entries(draftFields).map(([id,key])=>[key,document.getElementById(id).value.trim()]));
 }
 function syncDraftSubmit(){
- document.getElementById('draftSubmit').disabled=!persistedDraft||
+ document.getElementById('draftSubmit').disabled=loadedDraft?.review_status!=='draft'||!persistedDraft||
   Object.entries(readDraftFields()).some(([key,value])=>persistedDraft[key]!==value);
 }
 document.getElementById('advertiserDraftForm').addEventListener('input',syncDraftSubmit);
@@ -228,9 +238,11 @@ async function loadAdvertiserDraft(userId){
  const save=document.getElementById('draftSave');
  const submit=document.getElementById('draftSubmit');
  persistedDraft=null;
+ loadedDraft=null;
  save.disabled=true;submit.disabled=true;
- const {data,error}=await scClient.from('advertiser_drafts').select('stage_name,displayed_age,city,state_code,neighborhood,bio,availability,contact_preference,review_status').eq('user_id',userId).maybeSingle();
- const editable=!error&&(!data||data.review_status==='draft');
+ const {data,error}=await scClient.from('advertiser_drafts').select('stage_name,displayed_age,city,state_code,neighborhood,bio,availability,contact_preference,review_status,updated_at').eq('user_id',userId).maybeSingle();
+ const editable=!error;
+ loadedDraft=data;
  for(const [id,key] of Object.entries(draftFields)){
   const field=document.getElementById(id);
   field.value=data?.[key]??(key==='contact_preference'?'platform':'');
@@ -243,12 +255,12 @@ async function loadAdvertiserDraft(userId){
  const statuses={submitted:'enviado para análise',under_review:'em análise',approved:'aprovado',rejected:'rejeitado'};
  message.textContent=error?'Não foi possível carregar o rascunho. Atualize a situação e tente novamente.':
   !data?'Preencha e salve seu perfil. Depois envie para análise.':
-  editable?'Rascunho salvo. Envie para análise quando estiver pronto.':
-  'Perfil: '+(statuses[data.review_status]||'status indisponível')+'.';
+  data.review_status==='draft'?'Rascunho salvo. Envie para análise quando estiver pronto.':
+  'Perfil '+(statuses[data.review_status]||'com status indisponível')+'. Ao salvar alterações, você cria um rascunho para nova análise.';
 }
 async function scSubmitAdvertiserDraft(){
  const button=document.getElementById('draftSubmit'),save=document.getElementById('draftSave'),message=document.getElementById('draftMessage');
- if(button.disabled||!confirm('Enviar o perfil salvo para análise? Durante a revisão ele não poderá ser editado.'))return;
+ if(button.disabled||!confirm('Enviar o perfil salvo para análise?'))return;
  button.disabled=true;save.disabled=true;
  try{
   const {data:{user},error:authError}=await scClient.auth.getUser();
@@ -273,19 +285,24 @@ async function saveAdvertiserDraft(event){
   if(!fields.state_code)throw Error('Selecione o estado.');
   if(fields.neighborhood.length<2)throw Error('Informe o bairro.');
   if(fields.stage_name.length<2||fields.city.length<2)throw Error('Informe nome artístico e cidade com pelo menos dois caracteres.');
-  const changes={...fields,updated_at:new Date().toISOString()};
-  const table=scClient.from('advertiser_drafts');
-  const request=persistedDraft
-   ?table.update(changes).eq('user_id',user.id).eq('review_status','draft')
-   :table.insert({...changes,user_id:user.id});
-  const {data,error}=await request.select('user_id').maybeSingle();
-  if(error)throw error;
-  if(!data){
-   await loadAdvertiserDraft(user.id);
+  if(loadedDraft&&Object.keys(fields).every(key=>fields[key]===persistedDraft?.[key])){
+   message.textContent='Nenhuma alteração para salvar.';
    return;
   }
-  persistedDraft=fields;
-  message.textContent='Rascunho salvo. Envie o perfil para análise quando estiver pronto.';
+  if(loadedDraft){
+   const {error}=await scClient.rpc('sc_save_advertiser_revision',{
+    p_expected_update:loadedDraft.updated_at,p_expected_status:loadedDraft.review_status,
+    p_stage_name:fields.stage_name,p_age:Number(fields.displayed_age),p_city:fields.city,
+    p_state:fields.state_code,p_neighborhood:fields.neighborhood,p_bio:fields.bio,
+    p_availability:fields.availability,p_contact:fields.contact_preference
+   });
+   if(error?.code==='40001')throw Error('O perfil foi atualizado enquanto você editava. Recarregue a página antes de salvar novamente.');
+   if(error)throw error;
+  }else{
+   const {error}=await scClient.from('advertiser_drafts').insert({...fields,user_id:user.id});
+   if(error)throw error;
+  }
+  await loadAdvertiserDraft(user.id);
   window.dispatchEvent(new Event('sc:companion-status-changed'));
  }catch(error){message.textContent=error.message||'Não foi possível salvar o rascunho.'}
  finally{
