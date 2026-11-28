@@ -4,14 +4,20 @@ window.scClient=scClient;
 let authRole='assinante',authMode='login';function openAuth(role='assinante',mode='login'){if(scRecoveringPassword){scShowPasswordRecovery();return}authRole=role;authMode=mode;renderAuth();document.getElementById('authDialog').showModal();refreshAccountPanel()}function setAuthRole(role){authRole=role;renderAuth()}function toggleAuthMode(){authMode=authMode==='login'?'cadastro':'login';renderAuth()}function renderAuth(){const reg=authMode==='cadastro';document.getElementById('authTitle').textContent=reg?'Criar conta':'Acessar conta';document.getElementById('authSubtitle').textContent=authRole==='anunciante'?'Área do acompanhante':'Área do assinante';document.querySelectorAll('.auth-role[data-role]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.role===authRole)));document.getElementById('authNameLabel').classList.toggle('auth-hidden',!reg);document.getElementById('authName').disabled=!reg;document.getElementById('authAgeLabel').classList.toggle('auth-hidden',!reg);document.getElementById('authAge').disabled=!reg;document.getElementById('authAge').required=reg;document.getElementById('authSubmit').textContent=reg?'Criar conta':'Entrar';document.getElementById('authSwitch').textContent=reg?'Já tenho conta':'Criar conta';document.getElementById('authStatus').classList.add('auth-hidden');document.getElementById('authForm').reset()}function authMessage(message){const el=document.getElementById('authStatus');el.textContent=message;el.classList.remove('auth-hidden')}
 async function submitAuthPreview(e){e.preventDefault();if(!scClient)return authMessage('Não foi possível carregar a autenticação. Atualize a página.');const button=document.getElementById('authSubmit');const email=document.getElementById('authEmail').value.trim(),password=document.getElementById('authPassword').value;button.disabled=true;try{if(authMode==='cadastro'){if(!document.getElementById('authAge').checked)return authMessage('É necessário declarar maioridade para solicitar cadastro.');const name=document.getElementById('authName').value.trim();const {error}=await scClient.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname+(authRole==='anunciante'?'#/acompanhante':'#/assinante'),data:{display_name:name}}});if(error)throw error;authMessage('Solicitação recebida. Verifique seu e-mail para confirmar o cadastro. O acesso a recursos adultos depende de verificação adicional.')}else{
  const requested=location.hash;
- const destination=requested==='#/admin'?'admin':requested==='#/desenvolvimento'?'desenvolvimento':authRole==='anunciante'?'acompanhante':'assinante';
+ const destination=requested==='#/entrar'?'entrar':requested==='#/admin'?'admin':requested==='#/desenvolvimento'?'desenvolvimento':authRole==='anunciante'?'acompanhante':'assinante';
  const {error}=await scClient.auth.signInWithPassword({email,password});
  if(error)throw error;
  document.getElementById('authLogout').classList.remove('auth-hidden');
  const dialog=document.getElementById('authDialog');
  if(dialog.open)dialog.close();
- location.hash='#/'+destination;
+ if(requested==='#/entrar'&&location.hash!==requested)return;
+ if(location.hash==='#/'+destination){
+  window.dispatchEvent(new Event('sc:login-complete'));
+ }else{
+  location.hash='#/'+destination;
+ }
 }}catch(err){authMessage(err.message||'Falha na autenticação. Tente novamente.')}finally{document.getElementById('authPassword').value='';button.disabled=false}}
+window.scGetLoginPanel=()=>authRole==='anunciante'?'acompanhante':'assinante';
 let scRecoveringPassword=false;
 function openForgotPassword(){
  const dialog=document.getElementById('scForgotDialog');

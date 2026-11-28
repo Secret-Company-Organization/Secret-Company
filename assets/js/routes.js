@@ -1,7 +1,7 @@
 /* Secret Company: role-aware workspaces; authorization is enforced by Supabase RLS/server. */
 (function(){
 'use strict';
-const valid=new Set(['assinante','anunciante','acompanhante','admin','desenvolvimento']);
+const valid=new Set(['assinante','anunciante','acompanhante','admin','desenvolvimento','entrar']);
 const previewOrigin='https://secret-company-web-preview-1b8fc3ac.up.railway.app';
 const panels=[['assinante','Painel do Assinante'],['acompanhante','Painel do Acompanhante'],['admin','Painel Administrativo']];
 let seq=0;
@@ -27,9 +27,9 @@ function renderDeveloperNavigation(enabled,route){
  const target=nav||document.createElement('nav');
  target.id='scDeveloperNavigation';
  target.className='sc-developer-navigation';
- target.setAttribute('aria-label','Master Developer');
+ target.setAttribute('aria-label','Alternar painel');
  target.replaceChildren();
- const label=document.createElement('strong');label.textContent='Master Developer';target.append(label);
+ const label=document.createElement('strong');label.textContent='Escolher painel';target.append(label);
  for(const [key,title] of panels){
   const link=document.createElement('a');link.href='#/'+key;link.textContent=title;
   if(key===(route==='anunciante'?'acompanhante':route))link.setAttribute('aria-current','page');
@@ -80,6 +80,11 @@ async function navigate(){
  ]);
  if(n!==seq)return;
  if(staffResult.error||applicationResult.error){window.scV4Show?.(null);status('Não foi possível verificar as permissões. Tente novamente.');return}
+ if(route==='entrar'){
+  const destination=isDeveloper?'desenvolvimento':staffResult.data?'admin':window.scGetLoginPanel?.()||'assinante';
+  location.replace('#/'+destination);
+  return;
+ }
  renderDeveloperNavigation(isDeveloper,route);
  if(route==='desenvolvimento'){
   window.scV4Show?.(null);
@@ -135,6 +140,7 @@ async function navigate(){
 }
 window.addEventListener('hashchange',navigate);
 window.addEventListener('sc:mfa-verified',navigate);
+window.addEventListener('sc:login-complete',navigate);
 window.addEventListener('DOMContentLoaded',()=>{
  navigate();
  window.scClient?.auth.onAuthStateChange(event=>{
