@@ -81,7 +81,21 @@ async function saveRecoveredPassword(){
  finally{if(button)button.disabled=false}
 }
 async function refreshAccountPanel(){if(!scClient)return;const {data:{user},error}=await scClient.auth.getUser();const logged=!!user&&!error;document.getElementById('accountPanel').classList.toggle('auth-hidden',!logged);document.getElementById('authForm').classList.toggle('auth-hidden',logged);document.getElementById('authRoleTabs').classList.toggle('auth-hidden',logged);document.getElementById('authTitle').textContent=logged?'Minha conta':authMode==='cadastro'?'Criar conta':'Acessar conta';document.getElementById('authSubtitle').textContent=logged?'Área pessoal · Secret Company':authRole==='anunciante'?'Área do acompanhante':'Área do assinante';if(!logged)return;document.getElementById('accountEmail').textContent=user.email||'';const {data:profile,error:profileError}=await scClient.from('member_profiles').select('display_name,account_type,advertiser_status').eq('user_id',user.id).maybeSingle();document.getElementById('accountRole').textContent=profileError?'Perfil temporariamente indisponível':profile?.account_type==='advertiser'?'Acompanhante: '+profile.advertiser_status:'Assinante · conta ativa';document.getElementById('accountDisplayName').value=profile?.display_name||'';const {data:application}=await scClient.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle();const hasApplication=!!application;document.getElementById('advertiserApply').classList.toggle('auth-hidden',hasApplication);document.getElementById('advertiserStatus').textContent=hasApplication?('Solicitação de acompanhante: '+({pending:'em análise',approved:'aprovada',rejected:'não aprovada'}[application.status]||application.status)):'Solicite análise para criar seu perfil de acompanhante. A solicitação não libera anúncios nem conteúdo adulto.';document.getElementById('advertiserWorkspace').classList.toggle('auth-hidden',!hasApplication);document.getElementById('advertiserAppeal').classList.toggle('auth-hidden',application?.status!=='rejected');if(application?.status==='rejected')scLoadOwnAppeals();if(hasApplication){await loadAdvertiserDraft(user.id);await Promise.all([loadPrivateGallery(user.id),loadVerificationStatus(user.id)])}const {data:staff}=await scClient.from('sc_staff').select('role').eq('user_id',user.id).maybeSingle();const onAdmin=/^#\/admin(?:\/|$)/.test(location.hash);const canOpenAdmin=onAdmin&&(staff||await window.scGetDeveloperAccess?.());const assurance=canOpenAdmin?await scClient.auth.mfa.getAuthenticatorAssuranceLevel():null;const adminReady=assurance?.data?.currentLevel==='aal2';document.getElementById('staffDashboard').classList.toggle('auth-hidden',!adminReady);if(adminReady)await loadStaffDashboard()}
-async function loadStaffDashboard(){const status=document.getElementById('staffStatus'),apps=document.getElementById('staffApplications'),media=document.getElementById('staffMedia');apps.replaceChildren();media.replaceChildren();status.textContent='Carregando solicitações…';const [a,d,m]=await Promise.all([scClient.from('advertiser_applications').select('user_id,status,submitted_at').eq('status','pending').order('submitted_at',{ascending:true}).limit(60),scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status').limit(1000),scClient.from('advertiser_media').select('id,user_id,storage_path,review_status').eq('review_status','pending').limit(60)]);if(a.error||d.error||m.error){status.textContent=(a.error||d.error||m.error).message;return}const pendingApps=a.data.filter(x=>x.status==='pending').length;const approvedDrafts=await scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status').in('review_status',['submitted','under_review']).limit(60);const submittedIds=(approvedDrafts.data||[]).map(x=>x.user_id);const readyApps=submittedIds.length?await scClient.from('advertiser_applications').select('user_id,status').eq('status','approved').in('user_id',submittedIds):{data:[]};if(approvedDrafts.error||readyApps.error){status.textContent='Não foi possível consultar os perfis enviados.';return}const queue=[...a.data,...readyApps.data];status.textContent=queue.length?'Pendências de cadastro e perfil carregadas.':'Nenhum cadastro ou perfil para revisar.';let metrics=document.getElementById('scAdminMetrics');if(!metrics){metrics=document.createElement('div');metrics.id='scAdminMetrics';metrics.className='sc-metrics';status.after(metrics)}metrics.replaceChildren();for(const [label,value] of [['Cadastros pendentes',pendingApps],['Fotos para revisar',m.data.length],['Perfis para revisar',readyApps.data.length]]){const item=document.createElement('div');item.className='sc-metric';const num=document.createElement('strong');num.textContent=String(value);const caption=document.createElement('span');caption.textContent=label;item.append(num,caption);metrics.append(item)}if(!queue.length)apps.textContent='Nenhum cadastro ou perfil para revisar.';if(!m.data.length){const empty=document.createElement('p');empty.className='account-subtitle';empty.textContent='Nenhuma fotografia aguardando análise no momento.';media.append(empty)}for(const app of queue){const draft=approvedDrafts.data.find(x=>x.user_id===app.user_id)||d.data.find(x=>x.user_id===app.user_id),box=document.createElement('div');box.className='account-interest';const title=document.createElement('h4');title.textContent=(draft?.stage_name||'Acompanhante sem rascunho')+' · '+(draft?.city||'Cidade não informada');box.append(title);const detail=document.createElement('p');detail.textContent='Cadastro: '+({approved:'Aprovado',pending:'Pendente',rejected:'Rejeitado'}[app.status]||app.status)+' · Perfil: '+({approved:'Aprovado',draft:'Rascunho',submitted:'Enviado',under_review:'Em análise',rejected:'Rejeitado'}[draft?.review_status]||'Não criado');box.append(detail);if(app.status!=='approved'){const confirm=document.createElement('label');confirm.style.display='block';const age=document.createElement('input');age.type='checkbox';confirm.append(age,document.createTextNode(' Verifiquei documentalmente a idade (18+)'));box.append(confirm);const identityLabel=document.createElement('label');identityLabel.style.display='block';const identity=document.createElement('input');identity.type='checkbox';identityLabel.append(identity,document.createTextNode(' Verifiquei documentalmente a identidade'));box.append(identityLabel);const approve=document.createElement('button');approve.type='button';approve.className='auth-role';approve.textContent='Aprovar acompanhante';approve.onclick=()=>staffAction('sc_review_advertiser',{p_user_id:app.user_id,p_decision:'approved',p_age_verified:age.checked,p_identity_verified:identity.checked});box.append(approve)}if(app.status==='approved'&&draft&&['submitted','under_review'].includes(draft.review_status)){const approveDraft=document.createElement('button');approveDraft.type='button';approveDraft.className='auth-role';approveDraft.textContent='Aprovar perfil';approveDraft.onclick=()=>staffAction('sc_review_draft',{p_user_id:app.user_id,p_decision:'approved'});box.append(approveDraft)}const reject=document.createElement('button');reject.type='button';reject.className='auth-role';reject.textContent=app.status==='approved'?'Rejeitar perfil':'Rejeitar cadastro';reject.onclick=()=>{if(window.confirm('Confirmar a rejeição?'))staffAction(app.status==='approved'?'sc_review_draft':'sc_review_advertiser',{p_user_id:app.user_id,p_decision:'rejected'})};box.append(reject);apps.append(box)}for(const item of m.data){const box=document.createElement('div');box.className='account-interest';const {data:link}=await scClient.storage.from('advertiser-gallery-private').createSignedUrl(item.storage_path,60);if(link?.signedUrl){const img=document.createElement('img');img.src=link.signedUrl;img.alt='Foto para moderação';img.style.cssText='max-width:100%;max-height:220px;object-fit:contain';box.append(img)}const p=document.createElement('p');p.textContent='Foto pendente de análise · Acompanhante: '+(d.data.find(x=>x.user_id===item.user_id)?.stage_name||'Sem nome artístico');box.append(p);for(const [label,decision] of [['Aprovar foto','approved'],['Rejeitar foto','rejected']]){const btn=document.createElement('button');btn.type='button';btn.className='auth-role';btn.textContent=label;btn.onclick=()=>staffAction('sc_review_media',{p_id:item.id,p_decision:decision});box.append(btn)}media.append(box)}}
+async function loadStaffDashboard(){const status=document.getElementById('staffStatus'),apps=document.getElementById('staffApplications'),media=document.getElementById('staffMedia');apps.replaceChildren();media.replaceChildren();status.textContent='Carregando solicitações…';const [a,d,m]=await Promise.all([scClient.from('advertiser_applications').select('user_id,status,submitted_at').eq('status','pending').order('submitted_at',{ascending:true}).limit(60),scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status').limit(1000),scClient.from('advertiser_media').select('id,user_id,storage_path,review_status,media_type').eq('review_status','pending').order('created_at',{ascending:true}).limit(60)]);if(a.error||d.error||m.error){status.textContent=(a.error||d.error||m.error).message;return}const pendingApps=a.data.filter(x=>x.status==='pending').length;const approvedDrafts=await scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status').in('review_status',['submitted','under_review']).limit(60);const submittedIds=(approvedDrafts.data||[]).map(x=>x.user_id);const readyApps=submittedIds.length?await scClient.from('advertiser_applications').select('user_id,status').eq('status','approved').in('user_id',submittedIds):{data:[]};if(approvedDrafts.error||readyApps.error){status.textContent='Não foi possível consultar os perfis enviados.';return}const queue=[...a.data,...readyApps.data];status.textContent=queue.length?'Pendências de cadastro e perfil carregadas.':'Nenhum cadastro ou perfil para revisar.';let metrics=document.getElementById('scAdminMetrics');if(!metrics){metrics=document.createElement('div');metrics.id='scAdminMetrics';metrics.className='sc-metrics';status.after(metrics)}metrics.replaceChildren();for(const [label,value] of [['Cadastros pendentes',pendingApps],['Mídias para revisar',m.data.length],['Perfis para revisar',readyApps.data.length]]){const item=document.createElement('div');item.className='sc-metric';const num=document.createElement('strong');num.textContent=String(value);const caption=document.createElement('span');caption.textContent=label;item.append(num,caption);metrics.append(item)}if(!queue.length)apps.textContent='Nenhum cadastro ou perfil para revisar.';if(!m.data.length){const empty=document.createElement('p');empty.className='account-subtitle';empty.textContent='Nenhum arquivo aguardando análise.';media.append(empty)}for(const app of queue){const draft=approvedDrafts.data.find(x=>x.user_id===app.user_id)||d.data.find(x=>x.user_id===app.user_id),box=document.createElement('div');box.className='account-interest';const title=document.createElement('h4');title.textContent=(draft?.stage_name||'Acompanhante sem rascunho')+' · '+(draft?.city||'Cidade não informada');box.append(title);const detail=document.createElement('p');detail.textContent='Cadastro: '+({approved:'Aprovado',pending:'Pendente',rejected:'Rejeitado'}[app.status]||app.status)+' · Perfil: '+({approved:'Aprovado',draft:'Rascunho',submitted:'Enviado',under_review:'Em análise',rejected:'Rejeitado'}[draft?.review_status]||'Não criado');box.append(detail);if(app.status!=='approved'){const confirm=document.createElement('label');confirm.style.display='block';const age=document.createElement('input');age.type='checkbox';confirm.append(age,document.createTextNode(' Verifiquei documentalmente a idade (18+)'));box.append(confirm);const identityLabel=document.createElement('label');identityLabel.style.display='block';const identity=document.createElement('input');identity.type='checkbox';identityLabel.append(identity,document.createTextNode(' Verifiquei documentalmente a identidade'));box.append(identityLabel);const approve=document.createElement('button');approve.type='button';approve.className='auth-role';approve.textContent='Aprovar acompanhante';approve.onclick=()=>staffAction('sc_review_advertiser',{p_user_id:app.user_id,p_decision:'approved',p_age_verified:age.checked,p_identity_verified:identity.checked});box.append(approve)}if(app.status==='approved'&&draft&&['submitted','under_review'].includes(draft.review_status)){const approveDraft=document.createElement('button');approveDraft.type='button';approveDraft.className='auth-role';approveDraft.textContent='Aprovar perfil';approveDraft.onclick=()=>staffAction('sc_review_draft',{p_user_id:app.user_id,p_decision:'approved'});box.append(approveDraft)}const reject=document.createElement('button');reject.type='button';reject.className='auth-role';reject.textContent=app.status==='approved'?'Rejeitar perfil':'Rejeitar cadastro';reject.onclick=()=>{if(window.confirm('Confirmar a rejeição?'))staffAction(app.status==='approved'?'sc_review_draft':'sc_review_advertiser',{p_user_id:app.user_id,p_decision:'rejected'})};box.append(reject);apps.append(box)}for(const item of m.data){
+ const box=document.createElement('div');box.className='account-interest';
+ const title=document.createElement('p');
+ title.textContent=galleryLabels[item.media_type]+' · '+(d.data.find(row=>row.user_id===item.user_id)?.stage_name||'Sem nome artístico');
+ box.append(title);
+ const approve=galleryAction('Aprovar',async()=>{
+  await staffAction('sc_review_media',{p_id:item.id,p_decision:'approved'});
+ });
+ approve.disabled=true;
+ renderGalleryPreview(box,item,()=>{approve.disabled=false});
+ box.append(approve,galleryAction('Rejeitar',async()=>{
+  await staffAction('sc_review_media',{p_id:item.id,p_decision:'rejected'});
+ }));
+ media.append(box);
+}}
 let approvedSearch=0;
 async function scLoadAdminListings(){
  const host=document.getElementById('staffListings');
@@ -340,11 +354,116 @@ async function saveAdvertiserDraft(event){
   setDraftEditing(editingDraft);
  }
 }
-async function loadPrivateGallery(userId){const list=document.getElementById('galleryPrivateList'),message=document.getElementById('galleryMessage');list.replaceChildren();const {data,error}=await scClient.from('advertiser_media').select('id,storage_path,review_status,created_at,display_order,is_cover').eq('user_id',userId).order('display_order',{ascending:true}).order('created_at',{ascending:false});if(error){message.textContent='Galeria indisponível: '+error.message;return}message.textContent=data?.length?'Fotos privadas: '+data.length:'Nenhuma foto enviada.';for(const item of data||[]){const wrapper=document.createElement('div');wrapper.style.cssText='padding:12px;border:1px solid #80633e;border-radius:12px;min-width:0';const {data:link,error:linkError}=await scClient.storage.from('advertiser-gallery-private').createSignedUrl(item.storage_path,90);if(link?.signedUrl&&!linkError){const img=document.createElement('img');img.src=link.signedUrl;img.alt='Foto privada em análise';img.style.cssText='width:100%;max-height:200px;object-fit:cover;border-radius:8px';wrapper.append(img)}const p=document.createElement('p');p.textContent='Status: '+(item.review_status==='pending'?'aguardando análise':item.review_status);wrapper.append(p);const controls=document.createElement('div');controls.style.cssText='display:flex;flex-wrap:wrap;gap:6px';const cover=document.createElement('button');cover.type='button';cover.className='auth-role';cover.textContent=item.is_cover?'Foto principal ✓':'Definir principal';cover.disabled=!!item.is_cover;cover.onclick=()=>setGalleryCover(item.id);controls.append(cover);const up=document.createElement('button');up.type='button';up.className='auth-role';up.textContent='↑ Subir';up.onclick=()=>moveGalleryPhoto(item.id,-1);controls.append(up);const down=document.createElement('button');down.type='button';down.className='auth-role';down.textContent='↓ Descer';down.onclick=()=>moveGalleryPhoto(item.id,1);controls.append(down);wrapper.append(controls);{const b=document.createElement('button');b.type='button';b.className='auth-role';b.textContent='Excluir foto';b.onclick=()=>removeAdvertiserPhoto(item.id,item.storage_path);wrapper.append(b)}list.append(wrapper)}}
+const galleryBucket='advertiser-gallery-private';
+const galleryMaxBytes=5*1024*1024;
+const galleryFormats={
+ 'image/jpeg':['image','jpg'],'image/png':['image','png'],'image/webp':['image','webp'],
+ 'video/mp4':['video','mp4'],'video/webm':['video','webm'],
+ 'audio/mpeg':['audio','mp3'],'audio/mp4':['audio','m4a'],'audio/wav':['audio','wav']
+};
+const galleryLabels={image:'Foto',video:'Vídeo',audio:'Áudio'};
+const galleryStatuses={pending:'Aguardando análise',approved:'Aprovado',rejected:'Rejeitado'};
+
+function galleryAction(label,handler){
+ const button=document.createElement('button');
+ button.type='button';button.className='auth-role';button.textContent=label;
+ button.onclick=async()=>{
+  button.disabled=true;
+  try{await handler()}finally{button.disabled=false}
+ };
+ return button;
+}
+
+function renderGalleryPreview(parent,item,onReady=()=>{}){
+ const host=document.createElement('div');host.className='sc-gallery-preview';
+ const feedback=document.createElement('p');feedback.setAttribute('role','status');
+ const label=galleryLabels[item.media_type];
+ const open=galleryAction(item.media_type==='image'?'Ver foto':'Reproduzir '+label.toLowerCase(),async()=>{
+  feedback.textContent='Carregando…';
+  const {data,error}=await scClient.storage.from(galleryBucket).createSignedUrl(item.storage_path,600);
+  if(error||!data?.signedUrl){feedback.textContent='Não foi possível carregar o arquivo.';return}
+  const player=document.createElement({image:'img',video:'video',audio:'audio'}[item.media_type]);
+  if(item.media_type==='image')player.alt='Foto da galeria privada';
+  else{player.controls=true;player.preload='metadata';player.setAttribute('aria-label',label+' da galeria privada');}
+  if(item.media_type==='video')player.playsInline=true;
+  player.addEventListener(item.media_type==='image'?'load':'loadedmetadata',()=>onReady(),{once:true});
+  player.addEventListener('error',()=>{feedback.textContent='Arquivo indisponível ou formato incompatível. Abra novamente para tentar.'},{once:true});
+  host.replaceChildren(player);
+  player.src=data.signedUrl;
+  feedback.textContent='';
+ });
+ parent.append(host,open,feedback);
+ if(item.media_type==='image')open.click();
+}
+
+async function loadPrivateGallery(userId){
+ const list=document.getElementById('galleryPrivateList'),message=document.getElementById('galleryMessage');
+ const {data,error}=await scClient.from('advertiser_media')
+  .select('id,storage_path,media_type,review_status,display_order,is_cover')
+  .eq('user_id',userId).order('display_order').order('created_at',{ascending:false});
+ if(error){message.textContent='Galeria indisponível: '+error.message;return}
+ list.replaceChildren();
+ message.textContent=data.length?data.length+' arquivo(s) na galeria privada.':'Nenhum arquivo enviado.';
+ for(const item of data){
+  const card=document.createElement('article');card.className='sc-gallery-item';
+  const title=document.createElement('p');title.textContent=galleryLabels[item.media_type]+' · '+galleryStatuses[item.review_status];
+  card.append(title);
+  renderGalleryPreview(card,item);
+  const controls=document.createElement('div');controls.className='sc-gallery-actions';
+  if(item.media_type==='image'){
+   const cover=galleryAction(item.is_cover?'Foto principal ✓':'Definir principal',()=>setGalleryCover(item.id));
+   cover.disabled=!!item.is_cover;controls.append(cover);
+  }
+  controls.append(galleryAction('Subir',()=>moveGalleryPhoto(item.id,-1)),galleryAction('Descer',()=>moveGalleryPhoto(item.id,1)));
+  controls.append(galleryAction('Excluir',()=>removeAdvertiserMedia(item)));
+  card.append(controls);list.append(card);
+ }
+}
+
 async function setGalleryCover(id){const msg=document.getElementById('galleryMessage');try{const {data:{user}}=await scClient.auth.getUser();if(!user)throw Error('Sessão expirada');const {error:clearError}=await scClient.from('advertiser_media').update({is_cover:false}).eq('user_id',user.id).eq('is_cover',true);if(clearError)throw clearError;const {error}=await scClient.from('advertiser_media').update({is_cover:true}).eq('id',id).eq('user_id',user.id);if(error)throw error;await loadPrivateGallery(user.id);msg.textContent='Foto principal atualizada. A publicação continua sujeita à aprovação.'}catch(e){msg.textContent=e.message}}
-async function moveGalleryPhoto(id,direction){const msg=document.getElementById('galleryMessage');try{const {data:{user}}=await scClient.auth.getUser();if(!user)throw Error('Sessão expirada');const {data,error}=await scClient.from('advertiser_media').select('id,display_order,created_at').eq('user_id',user.id).order('display_order',{ascending:true}).order('created_at',{ascending:false});if(error)throw error;const index=data.findIndex(x=>x.id===id),next=index+direction;if(index<0||next<0||next>=data.length)return;const ordered=data.map(x=>x.id);[ordered[index],ordered[next]]=[ordered[next],ordered[index]];for(let i=0;i<ordered.length;i++){const {error:updateError}=await scClient.from('advertiser_media').update({display_order:i+1}).eq('id',ordered[i]).eq('user_id',user.id);if(updateError)throw updateError}await loadPrivateGallery(user.id);msg.textContent='Ordem das fotos atualizada.'}catch(e){msg.textContent=e.message}}
-async function uploadAdvertiserPhoto(){const file=document.getElementById('galleryFile').files[0],button=document.getElementById('galleryUpload'),message=document.getElementById('galleryMessage');if(!file){message.textContent='Selecione uma foto.';return}if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5242880){message.textContent='Envie JPEG, PNG ou WebP com até 5 MB.';return}button.disabled=true;try{const {data:{user},error:authError}=await scClient.auth.getUser();if(authError||!user)throw Error('Entre novamente.');const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type],path=user.id+'/'+crypto.randomUUID()+'.'+ext;const {error:uploadError}=await scClient.storage.from('advertiser-gallery-private').upload(path,file,{contentType:file.type,upsert:false});if(uploadError)throw uploadError;const {error:metadataError}=await scClient.from('advertiser_media').insert({user_id:user.id,storage_path:path,mime_type:file.type});if(metadataError){await scClient.storage.from('advertiser-gallery-private').remove([path]);throw metadataError}document.getElementById('galleryFile').value='';await loadPrivateGallery(user.id);message.textContent='Foto enviada em modo privado, aguardando análise.'}catch(err){message.textContent='Não foi possível enviar: '+(err.message||'erro desconhecido')}finally{button.disabled=false}}
-async function removeAdvertiserPhoto(id,path){const message=document.getElementById('galleryMessage');try{const {data:{user}}=await scClient.auth.getUser();if(!user)throw Error('Sessão expirada');const {error:storageError}=await scClient.storage.from('advertiser-gallery-private').remove([path]);if(storageError)throw storageError;const {error}=await scClient.from('advertiser_media').delete().eq('id',id).eq('user_id',user.id);if(error)throw error;await loadPrivateGallery(user.id);message.textContent='Foto removida.'}catch(err){message.textContent=err.message}}
+async function moveGalleryPhoto(id,direction){const msg=document.getElementById('galleryMessage');try{const {data:{user}}=await scClient.auth.getUser();if(!user)throw Error('Sessão expirada');const {data,error}=await scClient.from('advertiser_media').select('id,display_order,created_at').eq('user_id',user.id).order('display_order',{ascending:true}).order('created_at',{ascending:false});if(error)throw error;const index=data.findIndex(x=>x.id===id),next=index+direction;if(index<0||next<0||next>=data.length)return;const ordered=data.map(x=>x.id);[ordered[index],ordered[next]]=[ordered[next],ordered[index]];for(let i=0;i<ordered.length;i++){const {error:updateError}=await scClient.from('advertiser_media').update({display_order:i+1}).eq('id',ordered[i]).eq('user_id',user.id);if(updateError)throw updateError}await loadPrivateGallery(user.id);msg.textContent='Ordem da galeria atualizada.'}catch(e){msg.textContent=e.message}}
+async function uploadAdvertiserMedia(){
+ const input=document.getElementById('galleryFile'),button=document.getElementById('galleryUpload'),message=document.getElementById('galleryMessage');
+ const file=input.files[0];
+ if(!file){message.textContent='Selecione um arquivo.';return}
+ const mime=file.type==='audio/x-wav'?'audio/wav':file.type==='audio/x-m4a'?'audio/mp4':file.type;
+ const format=Object.hasOwn(galleryFormats,mime)&&galleryFormats[mime];
+ if(!format||!file.size||file.size>galleryMaxBytes){message.textContent='Selecione um formato aceito com até 5 MB.';return}
+ const [kind,extension]=format;
+ button.disabled=true;input.disabled=true;message.textContent='Enviando arquivo…';
+ try{
+  const {data:{user},error:authError}=await scClient.auth.getUser();
+  if(authError||!user)throw Error('Entre novamente.');
+  const path=user.id+'/'+crypto.randomUUID()+'.'+extension;
+  const bucket=scClient.storage.from(galleryBucket);
+  const {error:uploadError}=await bucket.upload(path,file,{contentType:mime,upsert:false});
+  if(uploadError)throw uploadError;
+  const {error:metadataError}=await scClient.from('advertiser_media')
+   .insert({user_id:user.id,storage_path:path,mime_type:mime,media_type:kind});
+  if(metadataError){
+   await bucket.remove([path]);
+   throw metadataError;
+  }
+  input.value='';
+  await loadPrivateGallery(user.id);
+  message.textContent='Arquivo enviado para análise.';
+ }catch(error){message.textContent='Não foi possível enviar: '+error.message}
+ finally{button.disabled=false;input.disabled=false}
+}
+
+async function removeAdvertiserMedia(item){
+ if(!confirm('Excluir este arquivo da galeria?'))return;
+ const message=document.getElementById('galleryMessage');
+ try{
+  const {data:{user}}=await scClient.auth.getUser();
+  if(!user)throw Error('Sessão expirada.');
+  const {error}=await scClient.from('advertiser_media').delete().eq('id',item.id).eq('user_id',user.id);
+  if(error)throw error;
+  const {error:storageError}=await scClient.storage.from(galleryBucket).remove([item.storage_path]);
+  await loadPrivateGallery(user.id);
+  message.textContent=storageError?'Arquivo removido da galeria. A limpeza no armazenamento ficou pendente.':'Arquivo removido.';
+ }catch(error){message.textContent=error.message}
+}
 async function loadVerificationStatus(userId){const el=document.getElementById('verificationStatus'),button=document.getElementById('verificationRequestButton');const {data,error}=await scClient.from('identity_verification_requests').select('status').eq('user_id',userId).maybeSingle();if(error){el.textContent=error.message;return}button.disabled=!!data;document.getElementById('scDocumentUpload').classList.toggle('auth-hidden',!data||data.status!=='pending');if(data?.status==='pending')await scLoadPendingDocuments(userId);el.textContent=data?'Solicitação de verificação: '+({pending:'recebida, aguardando fluxo documental',under_review:'em análise',approved:'aprovada',rejected:'não aprovada'}[data.status]||data.status):'Nenhuma solicitação de verificação registrada.'}
 async function scLoadPendingDocuments(userId){
  const host=document.getElementById('scDocumentExisting');if(!host)return;host.replaceChildren();

@@ -99,3 +99,9 @@ body.sc-v4-active #home,body.sc-v4-active #profilePage,body.sc-v4-active #scReal
 .sc-profile-form-heading #draftEdit:hover:not(:disabled){background:#2b221c;color:#fff0cc}
 .sc-profile-form-heading #draftEdit:disabled{opacity:.55}
 .sc-profile-form-actions .auth-role{width:auto;flex:0 0 auto;margin:0;padding:6px 10px;min-height:36px;font-size:.78rem;white-space:nowrap}
+
+.sc-gallery-item{min-width:0;padding:12px;border:1px solid #80633e;border-radius:12px}
+.sc-gallery-preview img,.sc-gallery-preview video{display:block;width:100%;max-height:280px;object-fit:contain;border-radius:8px}
+.sc-gallery-preview audio{width:100%;min-width:0}
+.sc-gallery-actions{display:flex;flex-wrap:wrap;gap:6px}
+.sc-gallery-actions button{width:auto}
