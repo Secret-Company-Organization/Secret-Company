@@ -198,7 +198,7 @@ function catalogDistanceLabel(km){
   verified.title='Perfil verificado';
   photo.append(verified);
   const caption=catalogNode('div','sc-card-caption');
-  const district=[item.neighborhood||item.city||'Localização não informada',item.state_code].filter(Boolean).join(' – ');
+  const district=[item.neighborhood?.trim()||'Bairro não informado',item.state_code].filter(Boolean).join(' ');
   const badge=catalogNode('span','sc-card-presence','Consultando status…');
   presenceBadges.set(item.id,badge);
   const distance=Number.isFinite(item.distanceKm)?'≈ '+catalogDistanceLabel(item.distanceKm):'';
