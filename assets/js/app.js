@@ -234,6 +234,8 @@ let loadedDraft=null;
 let editingDraft=false;
 let draftBusy=false;
 let draftLoaded=false;
+let draftOwner=null;
+let draftLoadVersion=0;
 function readDraftFields(){
  return Object.fromEntries(Object.entries(draftFields).map(([id,key])=>[key,document.getElementById(id).value.trim()]));
 }
@@ -244,6 +246,7 @@ function setDraftEditing(editing){
  syncDraftSubmit();
 }
 document.getElementById('draftEdit').addEventListener('click',()=>{
+ if(!draftLoaded||draftBusy)return;
  setDraftEditing(true);
  document.getElementById('draftStageName').focus();
 });
@@ -252,7 +255,10 @@ function syncDraftSubmit(){
   Object.entries(readDraftFields()).some(([key,value])=>persistedDraft[key]!==value);
 }
 document.getElementById('advertiserDraftForm').addEventListener('input',syncDraftSubmit);
-async function loadAdvertiserDraft(userId){
+async function loadAdvertiserDraft(userId,{force=false}={}){
+ if(!force&&draftOwner===userId&&(editingDraft||draftBusy))return;
+ const version=++draftLoadVersion;
+ draftOwner=userId;
  const message=document.getElementById('draftMessage');
  const edit=document.getElementById('draftEdit');
  persistedDraft=null;
@@ -261,8 +267,9 @@ async function loadAdvertiserDraft(userId){
  edit.disabled=true;
  setDraftEditing(false);
  const {data,error}=await scClient.from('advertiser_drafts').select('stage_name,displayed_age,city,state_code,neighborhood,bio,availability,contact_preference,review_status,updated_at').eq('user_id',userId).maybeSingle();
+ if(version!==draftLoadVersion)return;
  draftLoaded=!error;
- edit.disabled=!draftLoaded;
+ edit.disabled=!draftLoaded||draftBusy;
  loadedDraft=data;
  for(const [id,key] of Object.entries(draftFields)){
   const field=document.getElementById(id);
@@ -284,7 +291,7 @@ async function scSubmitAdvertiserDraft(){
   const {data:{user},error:authError}=await scClient.auth.getUser();
   if(authError||!user)throw Error('Sessão expirada. Entre novamente.');
   const {error}=await scClient.rpc('sc_submit_advertiser_draft');if(error)throw error;
-  await loadAdvertiserDraft(user.id);
+  await loadAdvertiserDraft(user.id,{force:true});
   message.textContent='Perfil enviado para análise. A publicação depende de aprovação.';
   window.dispatchEvent(new Event('sc:companion-status-changed'));
  }catch(e){message.textContent='Não foi possível enviar: '+e.message}
@@ -320,7 +327,7 @@ async function saveAdvertiserDraft(event){
    const {error}=await scClient.from('advertiser_drafts').insert({...fields,user_id:user.id});
    if(error)throw error;
   }
-  await loadAdvertiserDraft(user.id);
+  await loadAdvertiserDraft(user.id,{force:true});
   window.dispatchEvent(new Event('sc:companion-status-changed'));
  }catch(error){message.textContent=error.message||'Não foi possível salvar o perfil.'}
  finally{

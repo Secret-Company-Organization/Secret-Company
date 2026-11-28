@@ -5,6 +5,7 @@ const valid=new Set(['assinante','anunciante','acompanhante','admin','desenvolvi
 const previewOrigin='https://secret-company-web-preview-1b8fc3ac.up.railway.app';
 const panels=[['assinante','Painel do Assinante'],['acompanhante','Painel do Acompanhante'],['admin','Painel Administrativo']];
 let seq=0;
+let displayedWorkspaceUser=null;
 let presenceTimer;
 function updatePresence(route){
  clearInterval(presenceTimer);
@@ -131,6 +132,7 @@ async function navigate(){
  const dialog=document.getElementById('authDialog');
  if(dialog?.open)dialog.close();
  window.scV4Show?.(route);
+ displayedWorkspaceUser=user.id;
  updatePresence(route);
  if(route==='admin')window.scV4HideMfa?.();
  if(route==='admin')document.getElementById('scAdminWorkspace')?.classList.remove('auth-hidden');
@@ -143,8 +145,9 @@ window.addEventListener('sc:mfa-verified',navigate);
 window.addEventListener('sc:login-complete',navigate);
 window.addEventListener('DOMContentLoaded',()=>{
  navigate();
- window.scClient?.auth.onAuthStateChange(event=>{
-  if(event==='SIGNED_OUT')renderDeveloperNavigation(false);
+ window.scClient?.auth.onAuthStateChange((event,session)=>{
+  if(event==='SIGNED_IN'&&session?.user?.id===displayedWorkspaceUser)return;
+  if(event==='SIGNED_OUT'){displayedWorkspaceUser=null;renderDeveloperNavigation(false)}
   if(event==='SIGNED_IN'||event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='MFA_CHALLENGE_VERIFIED')setTimeout(navigate,0);
  });
 });
