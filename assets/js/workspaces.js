@@ -39,6 +39,10 @@ function select(role,id){
  const root=document.getElementById('scPanel-'+role);if(!root)return;
  root.querySelectorAll('.sc-v4-sidebar button').forEach(b=>{const active=b.dataset.section===id;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});
  root.querySelectorAll('.sc-v4-section').forEach(s=>s.hidden=s.dataset.section!==id);
+ if(role==='anunciante'){
+  if(id==='live')window.scLoadLiveStudio?.();
+  else window.scCloseLiveStudio?.();
+ }
  const slot=root.querySelector('[data-slot="'+id+'"]');
  if(slot&&!slot.hasChildNodes()){const text=document.createElement('p');text.textContent=notes[id]||'Esta seção está preparada para integração com dados e operações reais.';slot.append(text)}
 }
@@ -352,6 +356,7 @@ function init(){
  addMfaPanel();
  move('accountPanel','assinante','conta');
  move('advertiserWorkspace','anunciante','perfil');
+ move('scSecretLiveStudio','anunciante','live');
  const profileTitle=document.querySelector('#scPanel-anunciante .sc-v4-section[data-section="perfil"] > h2');
  const editProfile=document.getElementById('draftEdit');
  if(profileTitle&&editProfile){

@@ -1,28 +1,24 @@
-# Secret Live — Fundação implementada
+# Secret Live — Homologação
 
-Estado: banco de dados criado no Supabase exclusivo Secret Company; transmissão audiovisual **não** implantada.
+O Studio integra o WebRTC do LiveKit ao catálogo de salas. Configure as variáveis
+`LIVEKIT_URL` (WSS), `LIVEKIT_API_KEY` e `LIVEKIT_API_SECRET` no serviço
+`secret-live-api`, exclusivamente no ambiente `preview`. O endpoint `/health`
+informa `mediaEnabled`. As credenciais ficam no servidor. Use um projeto LiveKit
+separado para homologação e valide as condições do provedor para o uso pretendido.
 
-## Modalidades
-- public: um anunciante verificado, múltiplos espectadores adultos autenticados e autorizados.
-- private: um anunciante e um espectador, após solicitação e aceite.
+- Sala pública: anfitrião aprovado e com anúncio publicado. Espectadores autenticados
+  precisam de verificação de identidade e maioridade.
+- Sala privada: solicitação aceita, anfitrião e um único espectador verificado.
+- O anfitrião publica câmera e, se selecionar, microfone. O espectador só recebe mídia.
+- Encerrar a sala remove a sessão do provedor. A expiração no servidor fecha salas
+  privadas ao fim da duração solicitada e salas públicas após uma hora.
+- A aplicação não inicia gravação e não inclui cobrança.
 
-## Estruturas implantadas
-- sc_live_rooms: modo, estado, anfitrião e identificador de sala do provedor.
-- sc_live_private_requests: solicitação, duração e aceite/recusa.
-- sc_live_participants: participantes e papéis.
-- sc_live_reports: incidentes e denúncias.
-- sc_live_audit_events: trilha de eventos sem gravar áudio/vídeo.
+## Aceite em ambiente com LiveKit configurado
 
-## Segurança
-Todas as tabelas possuem RLS. O cliente autenticado tem leitura restrita às próprias salas/participações/solicitações; não possui permissão de escrita direta nas tabelas de sessões. Relatórios e auditoria são exclusivos do backend até implementação de endpoints com verificação de identidade. Uma sala ativa por anunciante; uma solicitação privada aceita por anunciante. Tokens de mídia não devem ser emitidos pelo navegador.
-
-## Próxima entrega de backend
-1. API Node.js autenticando JWT Supabase no servidor.
-2. Verificar idade e identidade em sc_identity_reviews e aprovação do anunciante, antes de emitir qualquer token.
-3. Criar salas LiveKit com tokens de curta duração; espectador público somente subscribe.
-4. Privado: aceite explícito, máximo 1 espectador, controle de duração e encerramento revogando acessos.
-5. Moderação administrativa, denúncias e auditoria.
-6. Validar termos do provedor para a categoria de conteúdo, antes de contratar ou transmitir conteúdo real.
-
-## Critérios de aceite POC
-Contas de teste e vídeo não sensível; dois fluxos separados; acesso não autorizado negado; nenhum vídeo gravado; não há cobrança. A vitrine e o painel atuais devem continuar independentes.
+1. Use duas sessões autenticadas com contas de teste verificadas e uma câmera de teste.
+2. Crie uma sala pública, inicie a câmera e confirme áudio e vídeo no espectador.
+3. Solicite uma sala privada pelo anúncio, aceite no Studio e confirme que apenas a
+   sessão solicitante consegue assistir. Teste também um terceiro usuário.
+4. Encerre a sala pelo Studio e confirme que a visualização termina e que o backend
+   recusa novos tokens. Repita verificando a expiração de uma sala de teste.

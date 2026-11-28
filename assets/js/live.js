@@ -33,21 +33,127 @@ window.scRequestFromListing=async function(listingId,button){
  if(!scClient){alert('Autenticação indisponível.');return}
  const {data:{session}}=await scClient.auth.getSession();
  if(!session?.access_token){openAuth('assinante','login');return}
- const minutesText=prompt('Solicitação privada de teste, sem pagamento e sem vídeo. Duração em minutos: 15, 30 ou 60','15');
+ const minutesText=prompt('Solicitar sala privada. Duração em minutos: 15, 30 ou 60','15');
  if(minutesText===null)return;
  const minutes=Number(minutesText);
  if(![15,30,60].includes(minutes)){alert('Escolha 15, 30 ou 60 minutos.');return}
  button.disabled=true;const previous=button.textContent;button.textContent='Enviando solicitação…';
- try{await call('/v1/live/private-requests','POST',{listingId,minutes});alert('Solicitação enviada para análise do acompanhante. Não há vídeo nem cobrança.')}
+ try{await call('/v1/live/private-requests','POST',{listingId,minutes});alert('Solicitação enviada. Consulte o status em Salas ao Vivo.')}
  catch(e){alert(e.message)}
  finally{button.disabled=false;button.textContent=previous}
 };
-const explorer=el('section','sc-live-panel');explorer.id='scLiveExplorer';const eh=el('h3','', 'Secret Live · Explorar');const ep=el('p','', 'Salas públicas são restritas a adultos autenticados e verificados. Transmissões e pagamentos ainda não estão disponíveis.');const es=el('p','sc-live-status','Vídeo indisponível nesta etapa.');const eb=el('button','', 'Verificar meu acesso');eb.type='button';eb.addEventListener('click',async()=>{eb.disabled=true;es.textContent='Consultando permissões…';try{const a=await call('/v1/live/eligibility');es.textContent=a.identityVerified?'Identidade verificada. A transmissão de vídeo ainda está desabilitada.':'Verificação de identidade e maioridade necessária antes de entrar em salas.'}catch(e){es.textContent=e.message}finally{eb.disabled=false}});const ea=el('div','sc-live-actions');ea.append(eb);explorer.append(eh,ep,ea,es);const target=document.getElementById('ao-vivo');if(target)target.append(explorer);else document.getElementById('explorar')?.parentNode?.insertBefore(explorer,document.getElementById('explorar'));
+let sdkPromise, connectedRoom, roomChange=0;
+let mediaHost=false;
+function mediaSdk(){
+ if(!sdkPromise)sdkPromise=import('https://cdn.jsdelivr.net/npm/livekit-client@2.15.6/dist/livekit-client.esm.mjs').catch(error=>{
+  sdkPromise=null;throw error;
+ });
+ return sdkPromise;
+}
+async function disconnectMedia(){
+ roomChange++;
+ const room=connectedRoom;
+ connectedRoom=null;
+ mediaHost=false;
+ if(room)await room.disconnect();
+}
+async function connectMedia(endpoint,roomId,output,message,{host=false,mic=false}={}){
+ await disconnectMedia();
+ const change=++roomChange;
+ const [sdk,access]=await Promise.all([mediaSdk(),call(endpoint,'POST',{roomId})]);
+ if(change!==roomChange)return;
+ const room=new sdk.Room();
+ connectedRoom=room;
+ mediaHost=host;
+ const nodes=new Map();
+ room.on(sdk.RoomEvent.TrackSubscribed,track=>{
+  const node=track.attach();
+  if(node.tagName==='VIDEO')node.playsInline=true;
+  nodes.set(track,node);output.append(node);
+ });
+ room.on(sdk.RoomEvent.TrackUnsubscribed,track=>{
+  const node=nodes.get(track);
+  if(node){track.detach(node);node.remove();nodes.delete(track)}
+ });
+ room.on(sdk.RoomEvent.Disconnected,()=>{
+  output.replaceChildren();
+  if(connectedRoom===room){
+   connectedRoom=null;message.textContent='A conexão com a sala foi encerrada.';
+  }
+ });
+ try{
+  output.replaceChildren();
+  await room.connect(access.url,access.token);
+  if(change!==roomChange){await room.disconnect();return}
+  if(host){
+   const camera=await room.localParticipant.setCameraEnabled(true);
+   if(!camera?.track)throw Error('A câmera não foi publicada.');
+   const node=camera.track.attach();node.muted=true;node.playsInline=true;output.append(node);
+   if(mic)await room.localParticipant.setMicrophoneEnabled(true);
+   await call('/v1/live/media/activate','POST',{roomId});
+  }else{
+   await room.startAudio().catch(()=>{});
+  }
+  if(change!==roomChange){await room.disconnect();return}
+  message.textContent=host?'Você está ao vivo.':'Conectado à sala.';
+ }catch(error){
+  if(connectedRoom===room){connectedRoom=null;mediaHost=false}
+  await room.disconnect();
+  throw error;
+ }
+}
+function liveButton(label,handler){
+ const button=el('button','',label);button.type='button';
+ button.onclick=async()=>{
+  button.disabled=true;
+  try{await handler()}finally{button.disabled=false}
+ };
+ return button;
+}
+
+const explorer=el('section','sc-live-panel');explorer.id='scLiveExplorer';
+const es=el('p','sc-live-status','Consulte as salas disponíveis.');es.setAttribute('role','status');
+const publicRooms=el('div'),privateRooms=el('div'),viewerMedia=el('div','sc-camera-preview');
+const attend=roomId=>liveButton('Assistir',async()=>{
+ try{await connectMedia('/v1/live/media/join',roomId,viewerMedia,es)}
+ catch(error){es.textContent=error.message}
+});
+const refreshViewer=liveButton('Ver salas e solicitações',async()=>{
+ es.textContent='Carregando salas…';
+ try{
+  const {data:{session}}=await scClient.auth.getSession();
+  if(!session){openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
+  const eligibility=await call('/v1/live/eligibility');
+  publicRooms.replaceChildren();privateRooms.replaceChildren();
+  if(!eligibility.mediaEnabled){es.textContent='O provedor de transmissão ainda não está configurado.';return}
+  if(!eligibility.identityVerified){es.textContent='Confirme sua identidade e maioridade para assistir.';return}
+  const [open,own]=await Promise.all([call('/v1/live/media/public'),call('/v1/live/private-requests/mine')]);
+  for(const room of open.rooms){
+   const line=el('p','',''+room.name+(room.city?' · '+room.city:'')+' ');line.append(attend(room.id));publicRooms.append(line);
+  }
+  if(!open.rooms.length)publicRooms.append(el('p','','Nenhuma sala pública ao vivo.'));
+  const requestLabels={requested:'Aguardando resposta',accepted:'Aceita',declined:'Recusada',cancelled:'Cancelada',completed:'Encerrada',expired:'Expirada'};
+  for(const request of own.requests){
+   const line=el('p','',requestLabels[request.status]||request.status);
+   if(request.status==='accepted'&&request.room_id)line.append(attend(request.room_id));
+   privateRooms.append(line);
+  }
+  if(!own.requests.length)privateRooms.append(el('p','','Nenhuma solicitação.'));
+  es.textContent='';
+ }catch(error){es.textContent=error.message}
+});
+const leave=liveButton('Sair da transmissão',async()=>{await disconnectMedia();es.textContent='Você saiu da sala.'});
+explorer.append(el('h3','','Secret Live'),refreshViewer,es,el('h4','','Salas públicas'),publicRooms,
+ el('h4','','Minhas solicitações privadas'),privateRooms,viewerMedia,leave);
+document.getElementById('ao-vivo')?.append(explorer);
+window.addEventListener('pagehide',()=>{void disconnectMedia()});
+scClient?.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{void disconnectMedia()},0)});
+
 const panel=document.getElementById('accountPanel');if(!panel)return;
 const tabs=panel.querySelector('.sc-account-tabs');if(!tabs)return;
 const tab=el('button','','Secret Live');tab.type='button';tab.dataset.area='live';tab.id='sc-tab-live';tab.setAttribute('role','tab');tab.setAttribute('aria-controls','sc-view-live');tab.setAttribute('aria-selected','false');tabs.append(tab);
 const view=el('div','sc-account-view');view.dataset.area='live';view.id='sc-view-live';view.setAttribute('role','tabpanel');view.setAttribute('aria-labelledby',tab.id);view.hidden=true;panel.append(view);tab.addEventListener('click',()=>scSelectArea('live'));
-const box=el('section','sc-live-panel');box.append(el('h3','','Secret Live · Meu painel'),el('p','','Teste sua câmera e microfone localmente antes de transmitir. A prévia não é enviada a ninguém e não é gravada. Transmissão pública e privada permanecem bloqueadas até homologação.'));
+const box=el('section','sc-live-panel');box.id='scSecretLiveStudio';box.append(el('p','','Teste a câmera e o microfone antes de começar. A prévia fica no seu dispositivo.'));
 const preview=el('section','sc-camera-preview');const video=el('video');video.autoplay=true;video.muted=true;video.playsInline=true;video.setAttribute('aria-label','Prévia local da câmera');const cameraStatus=el('p','sc-live-status','Câmera desligada — nenhum vídeo está sendo transmitido.');cameraStatus.setAttribute('role','status');const cameraActions=el('div','sc-live-actions');const startCamera=el('button','','Testar câmera');const stopCamera=el('button','','Desligar câmera');const micToggle=el('button','','Ativar microfone');stopCamera.disabled=true;micToggle.disabled=true;let localStream=null;
 async function stopPreview(){if(localStream){localStream.getTracks().forEach(track=>track.stop());localStream=null}video.srcObject=null;startCamera.disabled=false;stopCamera.disabled=true;micToggle.disabled=true;micToggle.textContent='Ativar microfone';cameraStatus.textContent='Câmera desligada — nenhum vídeo está sendo transmitido.'}
 startCamera.addEventListener('click',async()=>{startCamera.disabled=true;cameraStatus.textContent='Solicitando permissão para a câmera…';try{if(!navigator.mediaDevices?.getUserMedia)throw Error('É necessário HTTPS e um navegador com suporte à câmera.');localStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});video.srcObject=localStream;await video.play();stopCamera.disabled=false;micToggle.disabled=false;cameraStatus.textContent='Prévia local ativa. Ninguém pode assistir a esta imagem.'}catch(e){await stopPreview();cameraStatus.textContent='Não foi possível acessar a câmera: '+e.message}});
@@ -56,17 +162,46 @@ micToggle.addEventListener('click',async()=>{if(!localStream)return;const audio=
 cameraActions.append(startCamera,stopCamera,micToggle);preview.append(video,cameraActions,cameraStatus);box.append(preview);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPreview()});window.addEventListener('pagehide',stopPreview);
 const status=el('p','sc-live-status','Entre na sua conta para consultar permissões.');status.setAttribute('role','status');const actions=el('div','sc-live-actions');
-const refresh=el('button','','Atualizar situação');const create=el('button','','Preparar sala pública (sem vídeo)');const inbox=el('div');const rooms=el('div');actions.append(refresh,create);box.append(actions,status,el('h4','','Solicitações privadas'),inbox,el('h4','','Minhas salas'),rooms,el('small','','Apenas operações de teste: não há publicação de vídeo, reservas pagas ou transmissão em andamento.'));view.append(box);
+const refresh=el('button','','Atualizar situação');const create=el('button','','Criar sala pública');const inbox=el('div');const rooms=el('div');actions.append(refresh,create);box.append(actions,status,el('h4','','Solicitações privadas'),inbox,el('h4','','Minhas salas'),rooms);view.append(box);
+const hostMedia=el('div','sc-camera-preview');box.append(hostMedia);
+const micLabel=el('label','','Transmitir com microfone ');const broadcastMic=el('input');broadcastMic.type='checkbox';micLabel.append(broadcastMic);actions.append(micLabel);
 async function load(){refresh.disabled=true;status.textContent='Consultando permissões…';try{
- const eligibility=await call('/v1/live/eligibility');create.disabled=!eligibility.canHost;status.textContent=eligibility.canHost?'Acompanhante elegível. Salas de teste disponíveis; vídeo desabilitado.':eligibility.identityVerified?'Identidade verificada; a autorização para transmitir ainda não está liberada.':'Verificação de identidade e maioridade pendente.';
+ const eligibility=await call('/v1/live/eligibility');create.disabled=!eligibility.canHost||!eligibility.mediaEnabled;status.textContent=eligibility.canHost?(eligibility.mediaEnabled?'Crie uma sala pública ou aceite uma solicitação privada.':'O provedor de transmissão ainda não está configurado.'):eligibility.identityVerified?'Identidade verificada; a autorização para transmitir ainda não está liberada.':'Verificação de identidade e maioridade pendente.';
  inbox.replaceChildren();rooms.replaceChildren();
  if(!eligibility.canHost){inbox.append(el('p','','As solicitações recebidas aparecem após aprovação do acompanhante.'));return}
  const [requests,ownRooms]=await Promise.all([call('/v1/live/private-requests/inbox'),call('/v1/live/rooms/mine')]);
  const items=requests.requests||[];if(!items.length)inbox.append(el('p','','Nenhuma solicitação recebida.'));
  for(const item of items){const line=el('div','');line.append(el('span','', 'Solicitação '+item.id.slice(0,8)+' · '+item.requested_minutes+' min · '+item.status+' '));if(item.status==='requested'){for(const [label,action] of [['Aceitar','accept'],['Recusar','decline']]){const b=el('button','',label);b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await call('/v1/live/private-requests/respond','POST',{requestId:item.id,action});await load()}catch(e){status.textContent=e.message;b.disabled=false}});line.append(b)}}inbox.append(line)}
  const list=ownRooms.rooms||[];if(!list.length)rooms.append(el('p','','Nenhuma sala cadastrada.'));
- for(const room of list){const line=el('div','');line.append(el('span','',room.mode+' · '+room.status+' · '+room.id.slice(0,8)+' '));if(['draft','scheduled'].includes(room.status)){const b=el('button','','Encerrar');b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await call('/v1/live/rooms/end','POST',{roomId:room.id});await load()}catch(e){status.textContent=e.message;b.disabled=false}});line.append(b)}rooms.append(line)}
+ const roomLabels={draft:'Preparada',scheduled:'Agendada',live:'Ao vivo',ended:'Encerrada',blocked:'Bloqueada',paused:'Pausada'};
+ for(const room of list){
+  const line=el('div','sc-live-actions');
+  line.append(el('span','',(room.mode==='public'?'Sala pública':'Sala privada')+' · '+(roomLabels[room.status]||room.status)));
+  if(['draft','scheduled','live'].includes(room.status)){
+   if(eligibility.mediaEnabled){
+    const start=liveButton(room.status==='live'?'Reconectar câmera':'Iniciar transmissão',async()=>{
+     try{
+      await stopPreview();
+      await connectMedia('/v1/live/media/start',room.id,hostMedia,status,{host:true,mic:broadcastMic.checked});
+     }catch(error){status.textContent=error.message}
+    });
+    line.append(start);
+   }
+   line.append(liveButton('Encerrar',async()=>{
+    try{
+     await call('/v1/live/rooms/end','POST',{roomId:room.id});await disconnectMedia();await load();
+    }catch(error){status.textContent=error.message}
+   }));
+  }
+  rooms.append(line);
+ }
  }catch(e){status.textContent=e.message;create.disabled=true}finally{refresh.disabled=false}}
  refresh.addEventListener('click',load);create.disabled=true;create.addEventListener('click',async()=>{create.disabled=true;try{await call('/v1/live/rooms/public','POST');await load()}catch(e){status.textContent=e.message;create.disabled=false}});
  tab.addEventListener('click',load);
+ window.scLoadLiveStudio=load;
+ window.scCloseLiveStudio=()=>{void stopPreview();if(mediaHost)void disconnectMedia()};
+ window.addEventListener('hashchange',()=>{
+  if(!/^#\/(acompanhante|anunciante)(?:\/|$)/.test(location.hash))window.scCloseLiveStudio();
+  if(location.hash!=='#ao-vivo'&&!mediaHost)void disconnectMedia();
+ });
 })();
