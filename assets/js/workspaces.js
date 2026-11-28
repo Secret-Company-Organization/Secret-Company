@@ -296,11 +296,6 @@ async function refreshCompanionOverview(includeOperations=false){
  for(const [label,id] of [['Meu anúncio','perfil'],['Verificação de identidade','verificacao'],['Solicitações e revisões','revisoes']]){
   action(home,label,()=>select('anunciante',id));
  }
- action(home,'Atualizar situação',async event=>{
-  const button=event.currentTarget;button.disabled=true;
-  try{await window.refreshAccountPanel?.();await refreshCompanionOverview(true)}
-  finally{button.disabled=false}
- });
  const review=slot('revisoes');
  review.querySelector('[data-review-summary]')?.remove();
  const summary=document.createElement('div');

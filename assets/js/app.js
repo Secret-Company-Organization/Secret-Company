@@ -280,7 +280,7 @@ async function loadAdvertiserDraft(userId,{force=false}={}){
  if(data&&!error)persistedDraft=readDraftFields();
  syncDraftSubmit();
  const statuses={submitted:'enviado para análise',under_review:'em análise',approved:'aprovado',rejected:'rejeitado'};
- message.textContent=error?'Não foi possível carregar o perfil. Atualize a situação e tente novamente.':
+ message.textContent=error?'Não foi possível carregar o perfil. Recarregue a página e tente novamente.':
   !data?'Clique em Editar, preencha os dados e salve seu perfil.':
   data.review_status==='draft'?'Perfil salvo. Envie para a primeira aprovação.':
   data.review_status==='approved'?'Perfil aprovado. Você pode editar e salvar seus dados a qualquer momento.':
