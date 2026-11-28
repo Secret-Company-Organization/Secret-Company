@@ -231,43 +231,55 @@ async function staffAction(fn,args){const status=document.getElementById('staffS
 const draftFields={draftStageName:'stage_name',draftAge:'displayed_age',draftCity:'city',draftState:'state_code',draftNeighborhood:'neighborhood',draftBio:'bio',draftAvailability:'availability',draftContact:'contact_preference'};
 let persistedDraft=null;
 let loadedDraft=null;
+let editingDraft=false;
+let draftBusy=false;
+let draftLoaded=false;
 function readDraftFields(){
  return Object.fromEntries(Object.entries(draftFields).map(([id,key])=>[key,document.getElementById(id).value.trim()]));
 }
+function setDraftEditing(editing){
+ editingDraft=editing;
+ for(const id of Object.keys(draftFields))document.getElementById(id).disabled=!editing||draftBusy;
+ document.getElementById('draftSave').disabled=!editing||draftBusy;
+ syncDraftSubmit();
+}
+document.getElementById('draftEdit').addEventListener('click',()=>{
+ setDraftEditing(true);
+ document.getElementById('draftStageName').focus();
+});
 function syncDraftSubmit(){
- document.getElementById('draftSubmit').disabled=loadedDraft?.review_status!=='draft'||!persistedDraft||
+ document.getElementById('draftSubmit').disabled=draftBusy||loadedDraft?.review_status!=='draft'||!persistedDraft||
   Object.entries(readDraftFields()).some(([key,value])=>persistedDraft[key]!==value);
 }
 document.getElementById('advertiserDraftForm').addEventListener('input',syncDraftSubmit);
 async function loadAdvertiserDraft(userId){
  const message=document.getElementById('draftMessage');
- const save=document.getElementById('draftSave');
- const submit=document.getElementById('draftSubmit');
+ const edit=document.getElementById('draftEdit');
  persistedDraft=null;
  loadedDraft=null;
- save.disabled=true;submit.disabled=true;
+ draftLoaded=false;
+ edit.disabled=true;
+ setDraftEditing(false);
  const {data,error}=await scClient.from('advertiser_drafts').select('stage_name,displayed_age,city,state_code,neighborhood,bio,availability,contact_preference,review_status,updated_at').eq('user_id',userId).maybeSingle();
- const editable=!error;
+ draftLoaded=!error;
+ edit.disabled=!draftLoaded;
  loadedDraft=data;
  for(const [id,key] of Object.entries(draftFields)){
   const field=document.getElementById(id);
   field.value=data?.[key]??(key==='contact_preference'?'platform':'');
-  field.disabled=!editable;
  }
- save.disabled=!editable;
- if(data&&editable)persistedDraft=readDraftFields();
+ if(data&&!error)persistedDraft=readDraftFields();
  syncDraftSubmit();
- window.dispatchEvent(new Event('sc:draft-updated'));
  const statuses={submitted:'enviado para análise',under_review:'em análise',approved:'aprovado',rejected:'rejeitado'};
- message.textContent=error?'Não foi possível carregar o rascunho. Atualize a situação e tente novamente.':
-  !data?'Preencha e salve seu perfil. Depois envie para análise.':
-  data.review_status==='draft'?'Rascunho salvo. Envie para análise quando estiver pronto.':
-  'Perfil '+(statuses[data.review_status]||'com status indisponível')+'. Ao salvar alterações, você cria um rascunho para nova análise.';
+ message.textContent=error?'Não foi possível carregar o perfil. Atualize a situação e tente novamente.':
+  !data?'Clique em Editar, preencha os dados e salve seu perfil.':
+  data.review_status==='draft'?'Perfil salvo. Envie para análise quando estiver pronto.':
+  'Perfil '+(statuses[data.review_status]||'com status indisponível')+'. Envie as alterações para uma nova análise.';
 }
 async function scSubmitAdvertiserDraft(){
- const button=document.getElementById('draftSubmit'),save=document.getElementById('draftSave'),message=document.getElementById('draftMessage');
+ const button=document.getElementById('draftSubmit'),edit=document.getElementById('draftEdit'),message=document.getElementById('draftMessage');
  if(button.disabled||!confirm('Enviar o perfil salvo para análise?'))return;
- button.disabled=true;save.disabled=true;
+ draftBusy=true;edit.disabled=true;setDraftEditing(editingDraft);
  try{
   const {data:{user},error:authError}=await scClient.auth.getUser();
   if(authError||!user)throw Error('Sessão expirada. Entre novamente.');
@@ -275,14 +287,14 @@ async function scSubmitAdvertiserDraft(){
   await loadAdvertiserDraft(user.id);
   message.textContent='Perfil enviado para análise. A publicação depende de aprovação.';
   window.dispatchEvent(new Event('sc:companion-status-changed'));
- }catch(e){message.textContent='Não foi possível enviar: '+e.message;save.disabled=false;syncDraftSubmit()}
+ }catch(e){message.textContent='Não foi possível enviar: '+e.message}
+ finally{draftBusy=false;edit.disabled=!draftLoaded;setDraftEditing(editingDraft)}
 }
 async function saveAdvertiserDraft(event){
  event.preventDefault();
- const button=document.getElementById('draftSave'),message=document.getElementById('draftMessage');
+ const button=document.getElementById('draftSave'),edit=document.getElementById('draftEdit'),message=document.getElementById('draftMessage');
  if(button.disabled)return;
- button.disabled=true;
- document.getElementById('draftSubmit').disabled=true;
+ draftBusy=true;edit.disabled=true;setDraftEditing(editingDraft);
  try{
   const {data:{user},error:authError}=await scClient.auth.getUser();
   if(authError||!user)throw Error('Sessão expirada. Entre novamente.');
@@ -310,10 +322,11 @@ async function saveAdvertiserDraft(event){
   }
   await loadAdvertiserDraft(user.id);
   window.dispatchEvent(new Event('sc:companion-status-changed'));
- }catch(error){message.textContent=error.message||'Não foi possível salvar o rascunho.'}
+ }catch(error){message.textContent=error.message||'Não foi possível salvar o perfil.'}
  finally{
-  button.disabled=document.getElementById('draftStageName').disabled;
-  syncDraftSubmit();
+  draftBusy=false;
+  edit.disabled=!draftLoaded;
+  setDraftEditing(editingDraft);
  }
 }
 async function loadPrivateGallery(userId){const list=document.getElementById('galleryPrivateList'),message=document.getElementById('galleryMessage');list.replaceChildren();const {data,error}=await scClient.from('advertiser_media').select('id,storage_path,review_status,created_at,display_order,is_cover').eq('user_id',userId).order('display_order',{ascending:true}).order('created_at',{ascending:false});if(error){message.textContent='Galeria indisponível: '+error.message;return}message.textContent=data?.length?'Fotos privadas: '+data.length:'Nenhuma foto enviada.';for(const item of data||[]){const wrapper=document.createElement('div');wrapper.style.cssText='padding:12px;border:1px solid #80633e;border-radius:12px;min-width:0';const {data:link,error:linkError}=await scClient.storage.from('advertiser-gallery-private').createSignedUrl(item.storage_path,90);if(link?.signedUrl&&!linkError){const img=document.createElement('img');img.src=link.signedUrl;img.alt='Foto privada em análise';img.style.cssText='width:100%;max-height:200px;object-fit:cover;border-radius:8px';wrapper.append(img)}const p=document.createElement('p');p.textContent='Status: '+(item.review_status==='pending'?'aguardando análise':item.review_status);wrapper.append(p);const controls=document.createElement('div');controls.style.cssText='display:flex;flex-wrap:wrap;gap:6px';const cover=document.createElement('button');cover.type='button';cover.className='auth-role';cover.textContent=item.is_cover?'Foto principal ✓':'Definir principal';cover.disabled=!!item.is_cover;cover.onclick=()=>setGalleryCover(item.id);controls.append(cover);const up=document.createElement('button');up.type='button';up.className='auth-role';up.textContent='↑ Subir';up.onclick=()=>moveGalleryPhoto(item.id,-1);controls.append(up);const down=document.createElement('button');down.type='button';down.className='auth-role';down.textContent='↓ Descer';down.onclick=()=>moveGalleryPhoto(item.id,1);controls.append(down);wrapper.append(controls);{const b=document.createElement('button');b.type='button';b.className='auth-role';b.textContent='Excluir foto';b.onclick=()=>removeAdvertiserPhoto(item.id,item.storage_path);wrapper.append(b)}list.append(wrapper)}}

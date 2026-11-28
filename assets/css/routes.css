@@ -85,3 +85,8 @@ body.sc-v4-active #home,body.sc-v4-active #profilePage,body.sc-v4-active #scReal
  text-decoration: underline;
  text-underline-offset: .2em;
 }
+
+.sc-profile-form-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 20px}
+.sc-profile-form-heading h2{margin:0}
+.sc-profile-form-actions{display:flex;align-items:center;gap:8px;margin-top:12px}
+.sc-profile-form-heading #draftEdit,.sc-profile-form-actions .auth-role{width:auto;flex:0 0 auto;margin:0;padding:6px 10px;min-height:36px;font-size:.78rem;white-space:nowrap}
