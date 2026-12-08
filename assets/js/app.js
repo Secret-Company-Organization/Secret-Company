@@ -45,7 +45,7 @@ async function requestPasswordReset(){
   const {error}=await scClient.auth.resetPasswordForEmail(email,{redirectTo});
   if(error)throw error;
   status.textContent='Se este e-mail estiver cadastrado, você receberá um link para redefinir a senha. Confira também o spam.';
- }catch(e){status.textContent=e.message||'Não foi possível enviar o link.'}
+ }catch(error){status.textContent=window.scPasswordResetErrorMessage(error)}
  finally{button.disabled=false}
 }
 function scShowPasswordRecovery(){
