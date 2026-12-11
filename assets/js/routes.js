@@ -58,6 +58,27 @@ function shell(){
 async function navigate(){
  updatePresence(null);presenceTimer=null;
  const n=++seq,route=path(),admin=document.getElementById('scAdminWorkspace');
+ let timer;
+ try{
+  const deadline=new Promise((_,reject)=>{
+   timer=setTimeout(()=>reject(new Error('Access check timed out')),12000);
+  });
+  await Promise.race([resolveAccess(n,route,admin),deadline]);
+ }catch(error){
+  if(n!==seq)return;
+  seq++;
+  renderDeveloperNavigation(false,route);
+  window.scV4Show?.(null);
+  admin?.classList.add('auth-hidden');
+  status('Não foi possível verificar o acesso. Tente novamente.');
+  const retry=document.createElement('button');
+  retry.type='button';retry.className='sc-v4-action';retry.textContent='Tentar novamente';
+  retry.addEventListener('click',navigate);
+  shell().append(retry);
+  console.warn('Falha ao verificar acesso.',error);
+ }finally{clearTimeout(timer)}
+}
+async function resolveAccess(n,route,admin){
  shell();
  if(!valid.has(route)){renderDeveloperNavigation(false);window.scV4Show?.(null);document.body.classList.remove('sc-workspace-route');if(admin)admin.classList.add('auth-hidden');status('');return}
  document.body.classList.add('sc-workspace-route');
@@ -127,8 +148,6 @@ async function navigate(){
    return;
   }
  }
- await window.refreshAccountPanel?.();
- if(n!==seq)return;
  const dialog=document.getElementById('authDialog');
  if(dialog?.open)dialog.close();
  window.scV4Show?.(route);
@@ -139,6 +158,10 @@ async function navigate(){
  const subsection=location.hash.split('/')[2];
  window.scV4Select?.(route,route==='assinante'&&['mensagens','favoritos'].includes(subsection)?subsection:'inicio');
  status('');
+ Promise.resolve().then(()=>window.refreshAccountPanel?.()).catch(error=>{
+  if(n===seq)status('O painel abriu, mas alguns dados da conta não carregaram. Atualize a página para tentar novamente.');
+  console.warn('Falha ao carregar os dados da conta.',error);
+ });
 }
 window.addEventListener('hashchange',navigate);
 window.addEventListener('sc:mfa-verified',navigate);
