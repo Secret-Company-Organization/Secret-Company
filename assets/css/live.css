@@ -28,3 +28,16 @@
 .sc-live-viewer-media{display:grid;place-items:center;min-height:0}
 .sc-live-expanded .sc-live-viewer-media{flex:1;grid-template-rows:minmax(0,1fr)}
 .sc-live-expanded .sc-live-viewer-media video{height:100%;max-height:none;aspect-ratio:auto;min-height:0}
+
+.sc-live-chat{margin-top:12px;border-top:1px solid #554432;padding-top:9px;color:#f6e6cd}
+.sc-live-chat summary{cursor:pointer;padding:7px 0;font-weight:600}
+.sc-live-chat-log{max-height:170px;overflow-y:auto;overflow-wrap:anywhere;padding:0 4px}
+.sc-live-chat-log:empty,.sc-live-chat-status:empty{display:none}
+.sc-live-chat-log p{margin:7px 0;font-size:14px;white-space:pre-wrap}
+.sc-live-chat-form{display:flex;align-items:center;gap:8px;margin-top:8px}
+.sc-live-chat-form input{flex:1;min-width:0;min-height:44px;border:1px solid #786044;border-radius:8px;padding:8px 10px;background:#141114;color:#fff;font-size:16px}
+.sc-live-chat-form button{min-height:44px;border:1px solid #94764e;border-radius:8px;background:#2a221d;color:#f5e5cb;padding:8px 12px}
+.sc-live-chat-form button:disabled{opacity:.6}
+.sc-live-chat-status{margin:6px 0 0;font-size:13px}
+.sc-live-expanded .sc-live-chat{flex-shrink:0}
+.sc-live-expanded .sc-live-chat-log{max-height:22vh;max-height:22dvh}

@@ -122,6 +122,68 @@ function liveButton(label,handler){
  return button;
 }
 
+function mountRoomChat(container,room,sdk){
+ const topic='secret-live-chat';
+ const limit=500;
+ const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
+ const chat=el('details','sc-live-chat');
+ chat.open=true;
+ const heading=el('summary','','Chat da sala');
+ const log=el('div','sc-live-chat-log');
+ log.setAttribute('role','log');
+ log.setAttribute('aria-label','Mensagens da sala');
+ const form=el('form','sc-live-chat-form');
+ const input=el('input');input.type='text';input.maxLength=limit;input.required=true;
+ input.placeholder='Escreva uma mensagem';input.setAttribute('aria-label','Mensagem para a sala');input.autocomplete='off';
+ const send=el('button','','Enviar');send.type='submit';
+ const notice=el('p','sc-live-chat-status');notice.setAttribute('role','status');
+ form.append(input,send);
+ chat.append(heading,log,form,notice);
+ container.append(chat);
+
+ function appendMessage(author,message){
+  const row=el('p');
+  row.append(el('strong','',author+': '),document.createTextNode(message));
+  const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<35;
+  log.append(row);
+  if(log.childElementCount>100)log.firstElementChild.remove();
+  if(atBottom)log.scrollTop=log.scrollHeight;
+ }
+ function receive(bytes,participant,_,messageTopic){
+  if(messageTopic!==topic||!participant||bytes.byteLength>limit*4)return;
+  let message;
+  try{message=decoder.decode(bytes).trim()}catch{return}
+  if(message&&message.length<=limit)appendMessage(participant.permissions?.canPublish?'Anfitrião':'Participante',message);
+ }
+ let closed=false;
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(send.disabled||closed)return;
+  const message=input.value.trim();
+  if(!message||message.length>limit)return;
+  send.disabled=true;
+  input.readOnly=true;
+  notice.textContent='';
+  try{
+   await room.localParticipant.publishData(encoder.encode(message),{reliable:true,topic});
+   if(closed)return;
+   appendMessage('Você',message);
+   input.value='';
+  }catch{
+   if(!closed)notice.textContent='Não foi possível enviar. Tente novamente.';
+  }finally{
+   send.disabled=false;
+   input.readOnly=false;
+  }
+ });
+ room.on(sdk.RoomEvent.DataReceived,receive);
+ return ()=>{
+  closed=true;
+  room.off(sdk.RoomEvent.DataReceived,receive);
+  chat.remove();
+ };
+}
+
 const explorer=el('section','sc-live-panel');explorer.id='scLiveExplorer';
 const es=el('p','sc-live-status','Consulte as salas disponíveis.');es.setAttribute('role','status');
 const publicRooms=el('div'),privateRooms=el('div');
@@ -158,6 +220,7 @@ const viewerSound=liveButton('Ativar som',async()=>{
  if(activeViewer===playback)playback.syncSound();
 });
 function showViewer(room,sdk){
+ const removeChat=mountRoomChat(viewerStage,room,sdk);
  const event=sdk.RoomEvent.AudioPlaybackStatusChanged;
  const playback={room,muted:false,syncSound(){
   const canHear=room.canPlaybackAudio===true&&!playback.muted;
@@ -165,6 +228,7 @@ function showViewer(room,sdk){
   viewerStatus.textContent=room.canPlaybackAudio===false&&!playback.muted?'Toque em Ativar som para ouvir a transmissão.':'';
  },close(){
   room.off(event,playback.syncSound);
+  removeChat();
   activeViewer=null;
   if(viewerDialog.open)viewerDialog.close();
   viewerStage.hidden=true;
@@ -359,7 +423,9 @@ function showHost(room,sdk,roomId){
  hostMedia.replaceChildren(video,enlarge);
  stageFeedback.textContent='';
  controls.replaceChildren(camera.button,microphone.button,turn,liveButton('Encerrar',()=>endRoom(roomId)));
+ const removeChat=mountRoomChat(stage,room,sdk);
  activeHost={room,close(){
+  removeChat();
   for(const event of events)room.off(event,sync);
   track?.detach(video);
   activeHost=null;

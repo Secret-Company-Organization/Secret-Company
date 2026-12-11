@@ -57,7 +57,7 @@ function onAir(room){
 async function mintRoomToken(room,userId,host){
  const token=new AccessToken(LIVEKIT_API_KEY,LIVEKIT_API_SECRET,{identity:userId,ttl:'60s'});
  token.addGrant({room:room.provider_room_name,roomJoin:true,canSubscribe:!host,canPublish:host,
-  canPublishData:false,...(host?{canPublishSources:[TrackSource.CAMERA,TrackSource.MICROPHONE]}:{})});
+  canPublishData:true,...(host?{canPublishSources:[TrackSource.CAMERA,TrackSource.MICROPHONE]}:{})});
  return {url:LIVEKIT_URL,token:await token.toJwt(),expiresAt:room.media_expires_at};
 }
 async function deleteProviderRoom(name){
