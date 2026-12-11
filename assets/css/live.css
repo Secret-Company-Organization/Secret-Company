@@ -24,3 +24,7 @@
 .sc-live-device svg{width:22px;height:22px}
 .sc-live-device[aria-pressed=true] .sc-live-device-off{display:none}
 .sc-live-device[aria-pressed=false]{background:#452325;border-color:#a46c6c}
+
+.sc-live-viewer-media{display:grid;place-items:center;min-height:0}
+.sc-live-expanded .sc-live-viewer-media{flex:1;grid-template-rows:minmax(0,1fr)}
+.sc-live-expanded .sc-live-viewer-media video{height:100%;max-height:none;aspect-ratio:auto;min-height:0}

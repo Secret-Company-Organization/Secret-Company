@@ -44,7 +44,7 @@ window.scRequestFromListing=async function(listingId,button){
 };
 let sdkPromise, connectedRoom, roomChange=0;
 let mediaHost=false;
-let activeHost;
+let activeHost,activeViewer;
 function mediaSdk(){
  if(!sdkPromise)sdkPromise=import('https://cdn.jsdelivr.net/npm/livekit-client@2.15.6/dist/livekit-client.esm.mjs').catch(error=>{
   sdkPromise=null;throw error;
@@ -77,6 +77,7 @@ async function connectMedia(endpoint,roomId,output,message,{host=false}={}){
  room.on(sdk.RoomEvent.TrackSubscribed,track=>{
   const node=track.attach();
   if(node.tagName==='VIDEO')node.playsInline=true;
+  if(activeViewer?.room===room)node.muted=activeViewer.muted;
   nodes.set(track,node);output.append(node);
  });
  room.on(sdk.RoomEvent.TrackUnsubscribed,track=>{
@@ -87,6 +88,7 @@ async function connectMedia(endpoint,roomId,output,message,{host=false}={}){
   for(const [track,node] of nodes){track.detach(node);node.remove()}
   nodes.clear();
   if(activeHost?.room===room)activeHost.close();
+  if(activeViewer?.room===room)activeViewer.close();
   if(connectedRoom===room){
    connectedRoom=null;mediaHost=false;message.textContent='A conexão com a sala foi encerrada.';
   }
@@ -122,21 +124,79 @@ function liveButton(label,handler){
 
 const explorer=el('section','sc-live-panel');explorer.id='scLiveExplorer';
 const es=el('p','sc-live-status','Consulte as salas disponíveis.');es.setAttribute('role','status');
-const publicRooms=el('div'),privateRooms=el('div'),viewerMedia=el('div','sc-camera-preview');
-const attend=roomId=>liveButton('Assistir',async()=>{
- try{await connectMedia('/v1/live/media/join',roomId,viewerMedia,es)}
- catch(error){es.textContent=error.message}
+const publicRooms=el('div'),privateRooms=el('div');
+const viewerStage=el('section','sc-camera-preview sc-live-stage sc-live-viewer');viewerStage.hidden=true;
+const viewerMedia=el('div','sc-live-viewer-media');
+const viewerControls=el('div','sc-live-actions sc-live-controls');
+const viewerStatus=el('p','sc-live-stage-feedback');viewerStatus.setAttribute('role','status');
+const viewerDialog=el('dialog','sc-live-expanded');viewerDialog.setAttribute('aria-label','Transmissão em tela cheia');
+
+const viewerZoom=liveButton('Tela cheia',async()=>{
+ if(!activeViewer||viewerDialog.open)return;
+ viewerDialog.append(viewerStage);
+ viewerZoom.textContent='Reduzir tela';
+ viewerZoom.onclick=()=>viewerDialog.close();
+ viewerDialog.showModal();
+ for(const node of viewerMedia.querySelectorAll('video'))void node.play().catch(()=>{});
 });
-const refreshViewer=liveButton('Ver salas e solicitações',async()=>{
+const expandViewer=viewerZoom.onclick;
+viewerDialog.onclose=()=>{
+ explorer.insertBefore(viewerStage,viewerDialog);
+ viewerZoom.textContent='Tela cheia';
+ viewerZoom.onclick=expandViewer;
+ for(const node of viewerMedia.querySelectorAll('video'))void node.play().catch(()=>{});
+ if(activeViewer)viewerZoom.focus();
+};
+const viewerSound=liveButton('Ativar som',async()=>{
+ const playback=activeViewer;
+ if(!playback)return;
+ playback.muted=playback.room.canPlaybackAudio===true&&!playback.muted;
+ for(const node of viewerMedia.querySelectorAll('audio,video'))node.muted=playback.muted;
+ if(!playback.muted){
+  try{await playback.room.startAudio()}catch{}
+ }
+ if(activeViewer===playback)playback.syncSound();
+});
+function showViewer(room,sdk){
+ const event=sdk.RoomEvent.AudioPlaybackStatusChanged;
+ const playback={room,muted:false,syncSound(){
+  const canHear=room.canPlaybackAudio===true&&!playback.muted;
+  viewerSound.textContent=canHear?'Silenciar':'Ativar som';
+  viewerStatus.textContent=room.canPlaybackAudio===false&&!playback.muted?'Toque em Ativar som para ouvir a transmissão.':'';
+ },close(){
+  room.off(event,playback.syncSound);
+  activeViewer=null;
+  if(viewerDialog.open)viewerDialog.close();
+  viewerStage.hidden=true;
+  viewerStatus.textContent='';
+ }};
+ activeViewer=playback;
+ room.on(event,playback.syncSound);
+ playback.syncSound();
+ viewerStage.hidden=false;
+}
+const attend=roomId=>liveButton('Assistir',async()=>{
+ es.textContent='Conectando à transmissão…';
+ try{
+  const connection=await connectMedia('/v1/live/media/join',roomId,viewerMedia,es);
+  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk);
+ }catch(error){es.textContent=error.message}
+});
+let roomListRequest=0;
+async function loadViewerRooms(promptLogin=false){
+ const request=++roomListRequest;
  es.textContent='Carregando salas…';
  try{
   const {data:{session}}=await scClient.auth.getSession();
-  if(!session){openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
+  if(request!==roomListRequest)return;
+  if(!session){if(promptLogin)openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
   const eligibility=await call('/v1/live/eligibility');
+  if(request!==roomListRequest)return;
   publicRooms.replaceChildren();privateRooms.replaceChildren();
   if(!eligibility.mediaEnabled){es.textContent='O provedor de transmissão ainda não está configurado.';return}
   if(!eligibility.identityVerified){es.textContent='Confirme sua identidade e maioridade para assistir.';return}
   const [open,own]=await Promise.all([call('/v1/live/media/public'),call('/v1/live/private-requests/mine')]);
+  if(request!==roomListRequest)return;
   for(const room of open.rooms){
    const line=el('p','',''+room.name+(room.city?' · '+room.city:'')+' ');line.append(attend(room.id));publicRooms.append(line);
   }
@@ -149,14 +209,28 @@ const refreshViewer=liveButton('Ver salas e solicitações',async()=>{
   }
   if(!own.requests.length)privateRooms.append(el('p','','Nenhuma solicitação.'));
   es.textContent='';
- }catch(error){es.textContent=error.message}
-});
+ }catch(error){if(request===roomListRequest)es.textContent=error.message}
+}
+const refreshViewer=liveButton('Ver salas e solicitações',()=>loadViewerRooms(true));
 const leave=liveButton('Sair da transmissão',async()=>{await disconnectMedia();es.textContent='Você saiu da sala.'});
-explorer.append(el('h3','','Secret Live'),refreshViewer,es,el('h4','','Salas públicas'),publicRooms,
- el('h4','','Minhas solicitações privadas'),privateRooms,viewerMedia,leave);
+viewerControls.append(viewerSound,viewerZoom,leave);
+viewerStage.append(viewerMedia,viewerControls,viewerStatus);
+explorer.append(el('h3','','Secret Live'),es,viewerStage,viewerDialog,refreshViewer,
+ el('h4','','Salas públicas'),publicRooms,el('h4','','Minhas solicitações privadas'),privateRooms);
 document.getElementById('ao-vivo')?.append(explorer);
 window.addEventListener('pagehide',()=>{void disconnectMedia()});
-scClient?.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')setTimeout(()=>{void disconnectMedia()},0)});
+function loadVisibleRooms(){if(location.hash==='#ao-vivo'&&scClient)void loadViewerRooms();}
+window.addEventListener('hashchange',loadVisibleRooms);
+loadVisibleRooms();
+scClient?.auth.onAuthStateChange(event=>{
+ if(event==='SIGNED_OUT'){
+  ++roomListRequest;
+  publicRooms.replaceChildren();privateRooms.replaceChildren();
+  if(location.hash==='#ao-vivo')es.textContent='Entre para consultar suas salas.';
+  setTimeout(()=>{void disconnectMedia()},0);
+ }
+ if(event==='SIGNED_IN')setTimeout(loadVisibleRooms,0);
+});
 
 const panel=document.getElementById('accountPanel');if(!panel)return;
 const tabs=panel.querySelector('.sc-account-tabs');if(!tabs)return;
