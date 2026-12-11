@@ -5,11 +5,27 @@
 <title>Secret Company | Experiências exclusivas — V3.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/css/base.css"><link rel="stylesheet" href="/assets/css/routes.css?v=private-media-1">
+<link rel="stylesheet" href="/assets/css/base.css?v=mobile-nav-1"><link rel="stylesheet" href="/assets/css/routes.css?v=private-media-1">
 <link rel="stylesheet" href="/assets/css/catalog.css">
 </head>
 <body>
-<header><div class="nav"><a class="brand" href="#inicio" onclick="showHome()"><span class="crown">♛</span> SECRET COMPANY</a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar" onclick="showHome()">Explorar</a><a href="#ao-vivo" onclick="showHome()">Ao Vivo</a><a href="#planos" onclick="showHome()">Planos</a><a href="#/acompanhante">Anunciar</a><a class="btn" href="#/entrar">Entrar</a></nav></div></header>
+<header><div class="nav"><a class="brand" href="#inicio" onclick="showHome()"><span class="crown">♛</span> SECRET COMPANY</a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar" onclick="showHome()">Explorar</a><a href="#ao-vivo" onclick="showHome()">Ao Vivo</a><a href="#planos" onclick="showHome()">Planos</a><a href="#/acompanhante">Anunciar</a><a class="btn" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
+ <a class="btn sc-mobile-login" href="#/entrar">Entrar</a>
+ <details class="sc-mobile-menu" onclick="if(event.target.closest('a'))this.open=false">
+  <summary>Menu</summary>
+  <nav class="sc-mobile-menu-panel" aria-label="Navegação no celular">
+   <div class="sc-mobile-menu-links"><a href="#inicio" onclick="showHome()">Início</a>
+    <a href="#explorar" onclick="showHome()">Explorar</a>
+    <a href="#ao-vivo" onclick="showHome()">Ao Vivo</a>
+    <a href="#planos" onclick="showHome()">Planos</a></div>
+   <div class="sc-mobile-menu-links sc-mobile-panel-links">
+    <a href="#/assinante">Painel do Assinante</a>
+    <a href="#/acompanhante">Painel do Acompanhante</a>
+    <a href="#/admin">Painel Administrativo</a>
+   </div>
+  </nav>
+ </details>
+</div></div></header>
 <main class="container">
 <div id="home">
 <div class="hero" id="inicio"><img class="sc-editorial-photo" src="https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=760&amp;fit=crop&amp;fm=webp&amp;q=68" width="760" height="1140" fetchpriority="high" alt=""><div><h1>Encontros, companhia e <em>experiências exclusivas.</em></h1><p>Encontre acompanhantes verificados na sua região.</p><div class="actions"><a class="btn" href="#explorar">Explorar perfis</a><a class="btn outline" href="#ao-vivo">Conhecer salas ao vivo</a></div></div></div>

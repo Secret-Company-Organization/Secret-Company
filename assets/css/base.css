@@ -226,3 +226,20 @@ section{padding:25px 0}.section-head{margin-bottom:12px}.section-head h2{font-si
 .footer-admin-link:focus-visible {
   color: #fff;
 }
+
+.sc-mobile-header{display:none}
+@media(max-width:950px){
+ header .nav{position:relative;gap:10px;padding-inline:14px}
+ header .nav>.links{display:none}
+ header .brand{min-width:0;line-height:1.1}
+ .sc-mobile-header{display:flex;align-items:center;flex-shrink:0;gap:8px}
+ .sc-mobile-login,.sc-mobile-menu summary{display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 11px;font-size:14px}
+ .sc-mobile-menu summary{list-style:none;cursor:pointer;border:1px solid #786044;border-radius:10px;color:#efd5a0}
+ .sc-mobile-menu summary::-webkit-details-marker{display:none}
+ .sc-mobile-menu[open] summary{background:#2a211c}
+ .sc-mobile-menu-panel{position:absolute;inset:100% 12px auto;padding:10px;border:1px solid #66523a;border-radius:12px;background:#191619;box-shadow:0 12px 30px #0008;max-height:calc(100dvh - 75px);overflow:auto}
+ .sc-mobile-menu-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+ .sc-mobile-panel-links{border-top:1px solid #493a2c;margin-top:6px;padding-top:6px}
+ .sc-mobile-menu-links a{display:flex;align-items:center;min-height:44px;padding:8px;font-size:14px;line-height:1.25;border-radius:6px}
+ .sc-mobile-menu-links a:hover,.sc-mobile-menu-links a:focus-visible{background:#2a211c;color:#efd5a0}
+}
