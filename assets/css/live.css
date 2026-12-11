@@ -48,13 +48,10 @@
 .sc-live-enlarge[hidden]{display:none}
 .sc-live-expanded .sc-live-video-frame{flex:1;width:100%;display:grid;grid-template-rows:minmax(0,1fr)}
 .sc-live-expanded .sc-live-preview-toggle,.sc-live-expanded .sc-live-camera-off{height:100%}
-.sc-live-chat-overlay{position:absolute;z-index:1;left:8px;bottom:8px;width:min(76%,275px);margin:0;padding:5px 8px;border:1px solid #ead7aa42;border-radius:9px;background:rgba(16,13,15,.66);color:#fff4df;backdrop-filter:blur(6px)}
-.sc-live-chat-overlay summary{padding:3px 0;font-size:13px}
-.sc-live-chat-overlay .sc-live-chat-log{max-height:clamp(42px,15vw,108px);scrollbar-width:none;overscroll-behavior:contain}
-.sc-live-chat-overlay .sc-live-chat-log::-webkit-scrollbar{display:none}
-.sc-live-chat-overlay .sc-live-chat-log p{color:#fff4df;font-size:13px;margin:4px 0;line-height:1.3}
-.sc-live-chat-overlay .sc-live-chat-form{margin-top:4px;gap:5px}
-.sc-live-chat-overlay .sc-live-chat-form input{background:rgba(16,13,15,.75)}
-.sc-live-chat-overlay .sc-live-chat-form button{padding-inline:8px;font-size:13px}
-.sc-live-chat-overlay .sc-live-chat-status{color:#fff4df;line-height:1.25}
-.sc-live-expanded .sc-live-chat-overlay .sc-live-chat-log{max-height:22vh;max-height:22dvh}
+.sc-live-chat-overlay{position:absolute;z-index:1;left:10px;bottom:12px;width:min(78%,320px);max-height:clamp(44px,17vw,112px);padding:0;scrollbar-width:none;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.sc-live-chat-overlay::-webkit-scrollbar{display:none}
+.sc-live-chat-overlay p{color:rgba(255,248,232,.92);text-shadow:0 1px 2px #000,0 0 5px #000;margin:4px 0;font-size:13px;line-height:1.35}
+.sc-live-chat-composer{flex:0 0 100%;min-width:0}
+.sc-live-chat-composer .sc-live-chat-form{margin:0 auto;max-width:520px}
+.sc-live-chat-composer .sc-live-chat-status{text-align:center}
+.sc-live-expanded .sc-live-chat-overlay{max-height:22vh;max-height:22dvh}

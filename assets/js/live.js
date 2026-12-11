@@ -122,14 +122,11 @@ function liveButton(label,handler){
  return button;
 }
 
-function mountRoomChat(container,room,sdk,overlay=false){
+function mountRoomChat(container,room,sdk,composerSlot){
  const topic='secret-live-chat';
  const limit=500;
  const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
- const chat=el('details',overlay?'sc-live-chat sc-live-chat-overlay':'sc-live-chat');
- chat.open=true;
- const heading=el('summary','','Chat da sala');
- const log=el('div','sc-live-chat-log');
+ const log=el('div',composerSlot?'sc-live-chat-log sc-live-chat-overlay':'sc-live-chat-log');
  log.setAttribute('role','log');
  log.setAttribute('aria-label','Mensagens da sala');
  const form=el('form','sc-live-chat-form');
@@ -138,8 +135,16 @@ function mountRoomChat(container,room,sdk,overlay=false){
  const send=el('button','','Enviar');send.type='submit';
  const notice=el('p','sc-live-chat-status');notice.setAttribute('role','status');
  form.append(input,send);
- chat.append(heading,log,form,notice);
- container.append(chat);
+ const chat=composerSlot?el('div','sc-live-chat-composer'):el('details','sc-live-chat');
+ if(composerSlot){
+  chat.append(form,notice);
+  container.append(log);
+  composerSlot.prepend(chat);
+ }else{
+  chat.open=true;
+  chat.append(el('summary','','Chat da sala'),log,form,notice);
+  container.append(chat);
+ }
 
  function appendMessage(author,message){
   const row=el('p');
@@ -180,6 +185,7 @@ function mountRoomChat(container,room,sdk,overlay=false){
  return ()=>{
   closed=true;
   room.off(sdk.RoomEvent.DataReceived,receive);
+  if(composerSlot)log.remove();
   chat.remove();
  };
 }
@@ -222,7 +228,7 @@ const viewerSound=liveButton('Ativar som',async()=>{
 });
 function showViewer(room,sdk,mode){
  const isPublic=mode==='public';
- const removeChat=mountRoomChat(isPublic?viewerFrame:viewerStage,room,sdk,isPublic);
+ const removeChat=mountRoomChat(isPublic?viewerFrame:viewerStage,room,sdk,isPublic?viewerControls:null);
  const event=sdk.RoomEvent.AudioPlaybackStatusChanged;
  const playback={room,muted:false,syncSound(){
   const canHear=room.canPlaybackAudio===true&&!playback.muted;
@@ -428,7 +434,7 @@ function showHost(room,sdk,roomId,mode){
  stageFeedback.textContent='';
  controls.replaceChildren(camera.button,microphone.button,turn,liveButton('Encerrar',()=>endRoom(roomId)));
  const isPublic=mode==='public';
- const removeChat=mountRoomChat(isPublic?hostFrame:stage,room,sdk,isPublic);
+ const removeChat=mountRoomChat(isPublic?hostFrame:stage,room,sdk,isPublic?controls:null);
  activeHost={room,close(){
   removeChat();
   for(const event of events)room.off(event,sync);
