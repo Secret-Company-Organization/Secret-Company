@@ -122,11 +122,11 @@ function liveButton(label,handler){
  return button;
 }
 
-function mountRoomChat(container,room,sdk){
+function mountRoomChat(container,room,sdk,overlay=false){
  const topic='secret-live-chat';
  const limit=500;
  const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
- const chat=el('details','sc-live-chat');
+ const chat=el('details',overlay?'sc-live-chat sc-live-chat-overlay':'sc-live-chat');
  chat.open=true;
  const heading=el('summary','','Chat da sala');
  const log=el('div','sc-live-chat-log');
@@ -189,6 +189,7 @@ const es=el('p','sc-live-status','Consulte as salas disponíveis.');es.setAttrib
 const publicRooms=el('div'),privateRooms=el('div');
 const viewerStage=el('section','sc-camera-preview sc-live-stage sc-live-viewer');viewerStage.hidden=true;
 const viewerMedia=el('div','sc-live-viewer-media');
+const viewerFrame=el('div','sc-live-video-frame');viewerFrame.append(viewerMedia);
 const viewerControls=el('div','sc-live-actions sc-live-controls');
 const viewerStatus=el('p','sc-live-stage-feedback');viewerStatus.setAttribute('role','status');
 const viewerDialog=el('dialog','sc-live-expanded');viewerDialog.setAttribute('aria-label','Transmissão em tela cheia');
@@ -219,8 +220,9 @@ const viewerSound=liveButton('Ativar som',async()=>{
  }
  if(activeViewer===playback)playback.syncSound();
 });
-function showViewer(room,sdk){
- const removeChat=mountRoomChat(viewerStage,room,sdk);
+function showViewer(room,sdk,mode){
+ const isPublic=mode==='public';
+ const removeChat=mountRoomChat(isPublic?viewerFrame:viewerStage,room,sdk,isPublic);
  const event=sdk.RoomEvent.AudioPlaybackStatusChanged;
  const playback={room,muted:false,syncSound(){
   const canHear=room.canPlaybackAudio===true&&!playback.muted;
@@ -239,11 +241,11 @@ function showViewer(room,sdk){
  playback.syncSound();
  viewerStage.hidden=false;
 }
-const attend=roomId=>liveButton('Assistir',async()=>{
+const attend=(roomId,mode)=>liveButton('Assistir',async()=>{
  es.textContent='Conectando à transmissão…';
  try{
   const connection=await connectMedia('/v1/live/media/join',roomId,viewerMedia,es);
-  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk);
+  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk,mode);
  }catch(error){es.textContent=error.message}
 });
 let roomListRequest=0;
@@ -262,13 +264,13 @@ async function loadViewerRooms(promptLogin=false){
   const [open,own]=await Promise.all([call('/v1/live/media/public'),call('/v1/live/private-requests/mine')]);
   if(request!==roomListRequest)return;
   for(const room of open.rooms){
-   const line=el('p','',''+room.name+(room.city?' · '+room.city:'')+' ');line.append(attend(room.id));publicRooms.append(line);
+   const line=el('p','',''+room.name+(room.city?' · '+room.city:'')+' ');line.append(attend(room.id,'public'));publicRooms.append(line);
   }
   if(!open.rooms.length)publicRooms.append(el('p','','Nenhuma sala pública ao vivo.'));
   const requestLabels={requested:'Aguardando resposta',accepted:'Aceita',declined:'Recusada',cancelled:'Cancelada',completed:'Encerrada',expired:'Expirada'};
   for(const request of own.requests){
    const line=el('p','',requestLabels[request.status]||request.status);
-   if(request.status==='accepted'&&request.room_id)line.append(attend(request.room_id));
+   if(request.status==='accepted'&&request.room_id)line.append(attend(request.room_id,'private'));
    privateRooms.append(line);
   }
   if(!own.requests.length)privateRooms.append(el('p','','Nenhuma solicitação.'));
@@ -278,7 +280,7 @@ async function loadViewerRooms(promptLogin=false){
 const refreshViewer=liveButton('Ver salas e solicitações',()=>loadViewerRooms(true));
 const leave=liveButton('Sair da transmissão',async()=>{await disconnectMedia();es.textContent='Você saiu da sala.'});
 viewerControls.append(viewerSound,viewerZoom,leave);
-viewerStage.append(viewerMedia,viewerControls,viewerStatus);
+viewerStage.append(viewerFrame,viewerControls,viewerStatus);
 explorer.append(el('h3','','Secret Live'),es,viewerStage,viewerDialog,refreshViewer,
  el('h4','','Salas públicas'),publicRooms,el('h4','','Minhas solicitações privadas'),privateRooms);
 document.getElementById('ao-vivo')?.append(explorer);
@@ -317,7 +319,9 @@ const controls=el('div','sc-live-actions sc-live-controls');
 const stageFeedback=el('p','sc-live-stage-feedback');stageFeedback.setAttribute('role','status');
 const expanded=el('dialog','sc-live-expanded');expanded.setAttribute('aria-label','Prévia ampliada da transmissão');
 const minimize=el('button','sc-live-minimize','Reduzir tela');minimize.type='button';minimize.hidden=true;
-stage.append(minimize,hostMedia,cameraOff,controls,stageFeedback);
+const hostFrame=el('div','sc-live-video-frame sc-live-host-frame');hostFrame.append(hostMedia,cameraOff);
+const enlargeHint=el('p','sc-live-enlarge','Toque no vídeo para ampliar');
+stage.append(minimize,hostFrame,enlargeHint,controls,stageFeedback);
 box.append(status,setup,stage,expanded);view.append(box);
 
 const controlIcons={
@@ -349,7 +353,7 @@ function mediaControl(icon,label,source,setEnabled,room){
  sync();
  return {button,sync};
 }
-function showHost(room,sdk,roomId){
+function showHost(room,sdk,roomId,mode){
  const {Camera,Microphone}=sdk.Track.Source;
  const participant=room.localParticipant;
  let facingMode='user',switching=false;
@@ -413,17 +417,18 @@ function showHost(room,sdk,roomId){
    if(track)track.attach(video);
   }
   hostMedia.hidden=!nextTrack;
+  enlargeHint.hidden=!nextTrack;
   cameraOff.hidden=Boolean(nextTrack);
   turn.disabled=switching||!nextTrack||typeof nextTrack.restartTrack!=='function';
   microphone.sync();
  }
  const events=[sdk.RoomEvent.TrackMuted,sdk.RoomEvent.TrackUnmuted,sdk.RoomEvent.LocalTrackPublished,sdk.RoomEvent.LocalTrackUnpublished];
  for(const event of events)room.on(event,sync);
- const enlarge=el('span','sc-live-enlarge','Toque para ampliar');
- hostMedia.replaceChildren(video,enlarge);
+ hostMedia.replaceChildren(video);
  stageFeedback.textContent='';
  controls.replaceChildren(camera.button,microphone.button,turn,liveButton('Encerrar',()=>endRoom(roomId)));
- const removeChat=mountRoomChat(stage,room,sdk);
+ const isPublic=mode==='public';
+ const removeChat=mountRoomChat(isPublic?hostFrame:stage,room,sdk,isPublic);
  activeHost={room,close(){
   removeChat();
   for(const event of events)room.off(event,sync);
@@ -476,7 +481,7 @@ async function load(){
      status.textContent='Iniciando transmissão…';
      try{
       const connection=await connectMedia('/v1/live/media/start',room.id,hostMedia,status,{host:true});
-      if(connection&&connectedRoom===connection.room)showHost(connection.room,connection.sdk,room.id);
+      if(connection&&connectedRoom===connection.room)showHost(connection.room,connection.sdk,room.id,room.mode);
      }catch(error){status.textContent=error.message}
      finally{starting=false}
     });
