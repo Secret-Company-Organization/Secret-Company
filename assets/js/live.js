@@ -96,7 +96,7 @@ async function connectMedia(endpoint,roomId,output,message,{host=false}={}){
   await room.connect(access.url,access.token);
   if(change!==roomChange){await room.disconnect();return}
   if(host){
-   const camera=await room.localParticipant.setCameraEnabled(true);
+   const camera=await room.localParticipant.setCameraEnabled(true,{facingMode:'user'});
    if(!camera?.track)throw Error('A câmera não foi publicada.');
    await call('/v1/live/media/activate','POST',{roomId});
   }else{
@@ -172,11 +172,15 @@ actions.append(create);
 setup.append(actions,el('h4','','Solicitações privadas'),inbox,el('h4','','Minhas salas'),rooms);
 
 const stage=el('section','sc-camera-preview sc-live-stage');stage.hidden=true;
-const hostMedia=el('div');
+const hostMedia=el('button','sc-live-preview-toggle');hostMedia.type='button';
+hostMedia.setAttribute('aria-label','Ampliar prévia da transmissão');
 const cameraOff=el('p','sc-live-camera-off','Câmera desligada');
 const controls=el('div','sc-live-actions sc-live-controls');
-stage.append(hostMedia,cameraOff,controls);
-box.append(status,setup,stage);view.append(box);
+const stageFeedback=el('p','sc-live-stage-feedback');stageFeedback.setAttribute('role','status');
+const expanded=el('dialog','sc-live-expanded');expanded.setAttribute('aria-label','Prévia ampliada da transmissão');
+const minimize=el('button','sc-live-minimize','Reduzir tela');minimize.type='button';minimize.hidden=true;
+stage.append(minimize,hostMedia,cameraOff,controls,stageFeedback);
+box.append(status,setup,stage,expanded);view.append(box);
 
 const controlIcons={
  camera:'<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-4v12l-6-4"/>',
@@ -199,9 +203,9 @@ function mediaControl(icon,label,source,setEnabled,room){
   button.disabled=true;
   try{
    await setEnabled(!enabled());
-   if(connectedRoom===room)status.textContent='Você está ao vivo.';
+   if(connectedRoom===room)stageFeedback.textContent='';
   }catch(error){
-   if(connectedRoom===room)status.textContent='Não foi possível ajustar '+label.toLowerCase()+'. '+error.message;
+   if(connectedRoom===room)stageFeedback.textContent='Não foi possível ajustar '+label.toLowerCase()+'. '+error.message;
   }finally{sync();button.disabled=false}
  };
  sync();
@@ -210,10 +214,58 @@ function mediaControl(icon,label,source,setEnabled,room){
 function showHost(room,sdk,roomId){
  const {Camera,Microphone}=sdk.Track.Source;
  const participant=room.localParticipant;
- const camera=mediaControl('camera','Câmera',Camera,on=>participant.setCameraEnabled(on),room);
+ let facingMode='user',switching=false;
+ const camera=mediaControl('camera','Câmera',Camera,on=>participant.setCameraEnabled(on,{facingMode}),room);
  const microphone=mediaControl('microphone','Microfone',Microphone,on=>participant.setMicrophoneEnabled(on),room);
  const video=el('video');video.muted=true;video.autoplay=true;video.playsInline=true;video.setAttribute('aria-label','Imagem da sua transmissão');
  let track;
+ const turn=el('button','sc-live-turn','Trocar câmera');turn.type='button';
+ async function switchCamera(){
+  if(switching||!track||camera.button.disabled)return;
+  const previousTrack=track;
+  const previousSettings=previousTrack.mediaStreamTrack.getSettings();
+  const previousFacing=previousSettings.facingMode||facingMode;
+  const nextFacing=previousFacing==='environment'?'user':'environment';
+  switching=true;turn.disabled=true;camera.button.disabled=true;
+  stageFeedback.textContent='Trocando câmera…';
+  try{
+   await previousTrack.restartTrack({facingMode:nextFacing});
+   const settings=previousTrack.mediaStreamTrack.getSettings();
+   if((settings.facingMode&&settings.facingMode!==nextFacing)||
+      (!settings.facingMode&&settings.deviceId&&settings.deviceId===previousSettings.deviceId)){
+    throw Error('A outra câmera não está disponível.');
+   }
+   facingMode=settings.facingMode||nextFacing;
+   if(connectedRoom===room)stageFeedback.textContent=facingMode==='environment'?'Câmera traseira ativa.':'Câmera frontal ativa.';
+  }catch(error){
+   if(connectedRoom!==room)return;
+   if(previousTrack.mediaStreamTrack.readyState==='ended'){
+    try{await previousTrack.restartTrack({facingMode:previousFacing})}catch{}
+   }
+   if(connectedRoom===room)stageFeedback.textContent='Não foi possível trocar de câmera.';
+  }finally{
+   switching=false;
+   camera.button.disabled=false;
+   if(connectedRoom===room)sync();
+  }
+ }
+ turn.onclick=switchCamera;
+ function resumePreview(){if(track)void video.play().catch(()=>{});}
+ hostMedia.onclick=()=>{
+  if(expanded.open||!track)return;
+  expanded.append(stage);
+  minimize.hidden=false;
+  hostMedia.disabled=true;
+  expanded.showModal();
+  resumePreview();
+ };
+ minimize.onclick=()=>expanded.close();
+ expanded.onclose=()=>{
+  box.insertBefore(stage,expanded);
+  minimize.hidden=true;
+  hostMedia.disabled=false;
+  if(connectedRoom===room){resumePreview();if(!hostMedia.hidden)hostMedia.focus()}
+ };
  function sync(){
   const cameraOn=camera.sync();
   const nextTrack=cameraOn?participant.getTrackPublication(Camera)?.track:null;
@@ -224,16 +276,20 @@ function showHost(room,sdk,roomId){
   }
   hostMedia.hidden=!nextTrack;
   cameraOff.hidden=Boolean(nextTrack);
+  turn.disabled=switching||!nextTrack||typeof nextTrack.restartTrack!=='function';
   microphone.sync();
  }
  const events=[sdk.RoomEvent.TrackMuted,sdk.RoomEvent.TrackUnmuted,sdk.RoomEvent.LocalTrackPublished,sdk.RoomEvent.LocalTrackUnpublished];
  for(const event of events)room.on(event,sync);
- hostMedia.replaceChildren(video);
- controls.replaceChildren(camera.button,microphone.button,liveButton('Encerrar',()=>endRoom(roomId)));
+ const enlarge=el('span','sc-live-enlarge','Toque para ampliar');
+ hostMedia.replaceChildren(video,enlarge);
+ stageFeedback.textContent='';
+ controls.replaceChildren(camera.button,microphone.button,turn,liveButton('Encerrar',()=>endRoom(roomId)));
  activeHost={room,close(){
   for(const event of events)room.off(event,sync);
   track?.detach(video);
   activeHost=null;
+  if(expanded.open)expanded.close();
   stage.hidden=true;
   setup.hidden=false;
   hostMedia.replaceChildren();
@@ -248,7 +304,7 @@ async function endRoom(roomId){
   await call('/v1/live/rooms/end','POST',{roomId});
   if(activeHost)await disconnectMedia();
   await load();
- }catch(error){status.textContent=error.message}
+ }catch(error){(activeHost?stageFeedback:status).textContent=error.message}
 }
 
 let starting=false;
