@@ -243,3 +243,7 @@ section{padding:25px 0}.section-head{margin-bottom:12px}.section-head h2{font-si
  .sc-mobile-menu-links a{display:flex;align-items:center;min-height:44px;padding:8px;font-size:14px;line-height:1.25;border-radius:6px}
  .sc-mobile-menu-links a:hover,.sc-mobile-menu-links a:focus-visible{background:#2a211c;color:#efd5a0}
 }
+
+.sc-admin-link{color:#c2b5a6;font-size:13px!important;text-decoration:underline;text-underline-offset:3px}
+#authRoleTabs{flex-wrap:wrap;align-items:center}
+#authRoleTabs .sc-admin-link{display:inline-flex;align-items:center;min-height:44px;padding-inline:5px}

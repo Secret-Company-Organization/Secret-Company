@@ -82,7 +82,7 @@ async function navigate(){
  if(n!==seq)return;
  if(staffResult.error||applicationResult.error){window.scV4Show?.(null);status('Não foi possível verificar as permissões. Tente novamente.');return}
  if(route==='entrar'){
-  const destination=isDeveloper?'desenvolvimento':staffResult.data?'admin':window.scGetLoginPanel?.()||'assinante';
+  const destination=isDeveloper&&!window.scHasLoginPanelChoice?.()?'desenvolvimento':window.scGetLoginPanel?.()||'assinante';
   location.replace('#/'+destination);
   return;
  }
