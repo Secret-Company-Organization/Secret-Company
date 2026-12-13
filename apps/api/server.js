@@ -200,11 +200,13 @@ http.createServer(async (req,res) => {
   if (req.url === '/v1/live/private-requests' && req.method === 'POST') {
    if (!(await verified(user.id))) return fail(res,403,'Adult identity verification required');
    const input = await body(req);
-   if (!uuid(input.listingId) || !Number.isInteger(input.minutes) || ![15,30,60].includes(input.minutes)) return fail(res,400,'Invalid listing or duration');
+   if(!uuid(input.listingId))return fail(res,400,'Abra um anúncio publicado para solicitar uma sala privada.');
+   if(![15,30,45,60].includes(input.minutes))return fail(res,400,'Selecione uma duração válida.');
    // Only a currently published listing may receive a request from the public catalog.
    const {data:listing,error:listingError}=await db.from('sc_public_listings').select('advertiser_id').eq('id',input.listingId).eq('published',true).maybeSingle();
    if(listingError) throw listingError;
-   if(!listing || listing.advertiser_id===user.id) return fail(res,404,'Listing unavailable');
+   if(!listing)return fail(res,404,'Este anúncio não está mais publicado. Abra novamente o perfil pela vitrine.');
+   if(listing.advertiser_id===user.id)return fail(res,409,'Use outra conta verificada para solicitar uma sala privada neste perfil.');
    if (!(await advertiserEligible(listing.advertiser_id))) return fail(res,403,'Advertiser not eligible');
    const {data,error} = await db.from('sc_live_private_requests').insert({advertiser_id:listing.advertiser_id,viewer_id:user.id,requested_minutes:input.minutes}).select('id,status,created_at').single();
    if(error) throw error;
@@ -226,7 +228,14 @@ http.createServer(async (req,res) => {
   if (req.url === '/v1/live/private-requests/mine' && req.method === 'GET') {
    const {data,error}=await db.from('sc_live_private_requests').select('id,advertiser_id,status,requested_minutes,created_at,room_id').eq('viewer_id',user.id).order('created_at',{ascending:false}).limit(30);
    if(error) throw error;
-   return send(res,200,{requests:data});
+   const ids=data.filter(request=>request.status==='accepted'&&request.room_id).map(request=>request.room_id);
+   const liveIds=new Set();
+   if(ids.length){
+    const {data:rooms,error:roomError}=await db.from('sc_live_rooms').select('id,status,media_expires_at').in('id',ids).eq('mode','private');
+    if(roomError)throw roomError;
+    for(const room of rooms)if(onAir(room))liveIds.add(room.id);
+   }
+   return send(res,200,{requests:data.map(request=>({...request,room_live:liveIds.has(request.room_id)}))});
   }
   if (req.url === '/v1/live/private-requests/respond' && req.method === 'POST') {
    const input=await body(req);
@@ -234,7 +243,7 @@ http.createServer(async (req,res) => {
    if(input.action==='accept' && !(await advertiserEligible(user.id))) return fail(res,403,'Advertiser not eligible');
    const {data,error}=await db.rpc('sc_live_transition_request',{p_request_id:input.requestId,p_actor:user.id,p_action:input.action});
    if(error) {
-    if(error.code==='23505') return fail(res,409,'Existing active room or accepted request');
+    if(error.code==='23505') return fail(res,409,'Já existe uma sala aberta. Encerre a sala atual antes de aceitar a solicitação privada.');
     if(error.message.includes('not available')||error.message.includes('not authorized')||error.message.includes('eligibility failed')) return fail(res,409,'Request unavailable or ineligible');
     throw error;
    }

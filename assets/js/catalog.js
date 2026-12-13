@@ -380,7 +380,7 @@ function catalogDistanceLabel(km){
     if(error)throw Error('Não foi possível atualizar os favoritos.');
     if(revision===version)showFavorite(!saved);
    });
-   request.onclick=()=>window.scRequestFromListing?.(id,request);
+   request.onclick=()=>window.scRequestFromListing?.(item.id,request,item.advertiser_id);
    report.onclick=()=>window.scReportListing?.(id,report);
    const client=window.scClient;
    if(client)client.auth.getSession().then(async({data:{session}})=>{

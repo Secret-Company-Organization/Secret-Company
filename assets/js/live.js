@@ -29,16 +29,43 @@ window.scReportListing=async function(listingId,button){
  }catch(e){alert('Não foi possível enviar: '+e.message)}
  finally{button.disabled=false}
 };
-window.scRequestFromListing=async function(listingId,button){
+function choosePrivateDuration(){
+ return new Promise(resolve=>{
+  const dialog=el('dialog','auth-dialog');
+  dialog.setAttribute('aria-label','Duração da sala privada');
+  const form=el('form','auth-form');form.method='dialog';
+  const title=el('h2','','Solicitar sala privada');
+  const label=el('label','','Duração');
+  const select=el('select');
+  for(const minutes of [15,30,45]){
+   const option=el('option','',minutes+' minutos');option.value=String(minutes);select.append(option);
+  }
+  label.append(select);
+  const submit=el('button','btn','Enviar solicitação');submit.type='submit';
+  const cancel=el('button','auth-role','Cancelar');cancel.type='button';cancel.onclick=()=>dialog.close();
+  form.addEventListener('submit',event=>{event.preventDefault();dialog.close(select.value)});
+  form.append(title,label,submit,cancel);dialog.append(form);
+  dialog.addEventListener('close',()=>{
+   const minutes=Number(dialog.returnValue);
+   dialog.remove();resolve(minutes||null);
+  },{once:true});
+  document.body.append(dialog);dialog.showModal();
+ });
+}
+window.scRequestFromListing=async function(listingId,button,advertiserId){
  if(!scClient){alert('Autenticação indisponível.');return}
  const {data:{session}}=await scClient.auth.getSession();
  if(!session?.access_token){openAuth('assinante','login');return}
- const minutesText=prompt('Solicitar sala privada. Duração em minutos: 15, 30 ou 60','15');
- if(minutesText===null)return;
- const minutes=Number(minutesText);
- if(![15,30,60].includes(minutes)){alert('Escolha 15, 30 ou 60 minutos.');return}
- button.disabled=true;const previous=button.textContent;button.textContent='Enviando solicitação…';
- try{await call('/v1/live/private-requests','POST',{listingId,minutes});alert('Solicitação enviada. Consulte o status em Salas ao Vivo.')}
+ if(session.user.id===advertiserId){alert('Use outra conta verificada para solicitar uma sala privada neste perfil.');return}
+ button.disabled=true;
+ const previous=button.textContent;
+ try{
+  const minutes=await choosePrivateDuration();
+  if(minutes===null)return;
+  button.textContent='Enviando solicitação…';
+  await call('/v1/live/private-requests','POST',{listingId,minutes});
+  alert('Solicitação enviada. Acompanhe em Ao Vivo, em Minhas solicitações privadas.');
+ }
  catch(e){alert(e.message)}
  finally{button.disabled=false;button.textContent=previous}
 };
@@ -276,7 +303,10 @@ async function loadViewerRooms(promptLogin=false){
   const requestLabels={requested:'Aguardando resposta',accepted:'Aceita',declined:'Recusada',cancelled:'Cancelada',completed:'Encerrada',expired:'Expirada'};
   for(const request of own.requests){
    const line=el('p','',requestLabels[request.status]||request.status);
-   if(request.status==='accepted'&&request.room_id)line.append(attend(request.room_id,'private'));
+   if(request.status==='accepted'){
+    line.textContent=request.room_live?'Sala privada ao vivo · ': 'Aceita · aguardando o acompanhante iniciar a transmissão.';
+    if(request.room_live&&request.room_id)line.append(attend(request.room_id,'private'));
+   }
    privateRooms.append(line);
   }
   if(!own.requests.length)privateRooms.append(el('p','','Nenhuma solicitação.'));
@@ -314,7 +344,7 @@ const setup=el('div');
 const actions=el('div','sc-live-actions');
 const create=el('button','','Criar sala');create.type='button';create.disabled=true;
 const inbox=el('div'),rooms=el('div');
-actions.append(create);
+actions.append(create,liveButton('Atualizar solicitações',load));
 setup.append(actions,el('h4','','Solicitações privadas'),inbox,el('h4','','Minhas salas'),rooms);
 
 const stage=el('section','sc-camera-preview sc-live-stage');stage.hidden=true;
@@ -473,7 +503,7 @@ async function load(){
   const [requests,ownRooms]=await Promise.all([call('/v1/live/private-requests/inbox'),call('/v1/live/rooms/mine')]);
   if(version!==loadVersion)return;
  const items=requests.requests||[];if(!items.length)inbox.append(el('p','','Nenhuma solicitação recebida.'));
- for(const item of items){const line=el('div','');line.append(el('span','', 'Solicitação '+item.id.slice(0,8)+' · '+item.requested_minutes+' min · '+item.status+' '));if(item.status==='requested'){for(const [label,action] of [['Aceitar','accept'],['Recusar','decline']]){const b=el('button','',label);b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await call('/v1/live/private-requests/respond','POST',{requestId:item.id,action});await load()}catch(e){status.textContent=e.message;b.disabled=false}});line.append(b)}}inbox.append(line)}
+ for(const item of items){const line=el('div','');line.append(el('span','', 'Solicitação '+item.id.slice(0,8)+' · '+item.requested_minutes+' min · '+item.status+' '));if(item.status==='requested'){for(const [label,action] of [['Aceitar','accept'],['Recusar','decline']]){const b=el('button','',label);b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await call('/v1/live/private-requests/respond','POST',{requestId:item.id,action});await load();if(action==='accept')status.textContent='Solicitação aceita. Clique em Iniciar transmissão na sala privada.'}catch(e){status.textContent=e.message;b.disabled=false}});line.append(b)}}inbox.append(line)}
  const list=ownRooms.rooms||[];if(!list.length)rooms.append(el('p','','Nenhuma sala cadastrada.'));
  const roomLabels={draft:'Preparada',scheduled:'Agendada',live:'Ao vivo',ended:'Encerrada',blocked:'Bloqueada',paused:'Pausada'};
  for(const room of list){
