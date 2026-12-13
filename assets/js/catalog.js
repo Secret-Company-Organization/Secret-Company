@@ -175,7 +175,7 @@ function catalogDistanceLabel(km){
  const presenceBadges=new Map(),showcaseBadges=new Map();
  let presenceRevision=0;
  async function refreshPresence(){
-  for(const container of [results,document.getElementById('scHomeProfiles')]){
+  for(const container of [results,document.getElementById('scHomeProfiles'),document.getElementById('scHomeFeaturedProfiles')]){
    const liveLinks=new Map([...container?.querySelectorAll('[data-live-listing]')||[]].map(link=>[link.dataset.liveListing,link]));
    if(liveLinks.size)void updateCatalogLive(liveLinks);
   }
@@ -286,17 +286,53 @@ function catalogDistanceLabel(km){
  }
  form.addEventListener('submit',event=>{event.preventDefault();search()});
  more.addEventListener('click',()=>search(true));
- void loadShowcase();
+ initShowcase();
  await search();
- async function loadShowcase(){
-  const grid=document.getElementById('scHomeProfiles'),feedback=document.getElementById('scHomeProfilesStatus');
-  if(!grid||!feedback)return;
-  try{
-   const rows=await catalogRequest('sc_public_listings',{select:'id,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'published_at.desc,id.asc',limit:10});
-   grid.replaceChildren(...rows.map(item=>profileCard(item,showcaseBadges)));
-   feedback.textContent=rows.length?'':'Nenhum acompanhante publicado.';
-   void refreshPresence();
-  }catch{feedback.textContent='Não foi possível carregar os acompanhantes.'}
+ function initShowcase(){
+  const grid=document.getElementById('scHomeProfiles');
+  const featured=document.getElementById('scHomeFeaturedProfiles');
+  const feedback=document.getElementById('scHomeProfilesStatus');
+  const more=document.getElementById('scHomeMore');
+  if(!grid||!featured||!feedback||!more)return;
+  const pageSize=40;
+  const fields='id,stage_name,displayed_age,state_code,city,neighborhood';
+  const shown=new Set();
+  let nextOffset=0;
+  async function loadFeatured(){
+   const rows=await catalogRequest('sc_public_listings',{
+    select:fields,published:'eq.true',home_featured_position:'not.is.null',order:'home_featured_position.asc',limit:20
+   });
+   for(const item of rows){
+    const card=profileCard(item,showcaseBadges);
+    card.querySelector('.sc-real-cover-frame').append(catalogNode('span','sc-home-featured-label','Destaque'));
+    featured.append(card);
+   }
+   featured.parentElement.hidden=!rows.length;
+   if(rows.length)void refreshPresence();
+  }
+  async function loadRegular(){
+   more.disabled=true;
+   try{
+    const rows=await catalogRequest('sc_public_listings',{
+     select:fields,published:'eq.true',home_featured_position:'is.null',order:'published_at.desc,id.asc',offset:nextOffset,limit:pageSize+1
+    });
+    for(const item of rows.slice(0,pageSize)){
+     if(shown.has(item.id))continue;
+     grid.append(profileCard(item,showcaseBadges));
+     shown.add(item.id);
+    }
+    nextOffset+=Math.min(pageSize,rows.length);
+    more.hidden=rows.length<=pageSize;
+    feedback.textContent=shown.size?'':'Nenhum acompanhante publicado nesta seção.';
+    if(shown.size)void refreshPresence();
+   }catch{
+    feedback.textContent='Não foi possível carregar os acompanhantes. Tente novamente.';
+    more.hidden=false;
+   }finally{more.disabled=false}
+  }
+  more.addEventListener('click',loadRegular);
+  void loadFeatured().catch(()=>{featured.parentElement.hidden=true});
+  void loadRegular();
  }
 })();
 
