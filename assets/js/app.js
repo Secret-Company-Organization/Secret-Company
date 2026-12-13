@@ -42,7 +42,7 @@ async function requestPasswordReset(){
  button.disabled=true;
  status.textContent='Enviando solicitação…';
  try{
-  const redirectTo=location.origin+location.pathname+'#/recuperar-senha';
+  const redirectTo=location.origin+'/recuperar-senha.html';
   const {error}=await scClient.auth.resetPasswordForEmail(email,{redirectTo});
   if(error)throw error;
   status.textContent='Se este e-mail estiver cadastrado, você receberá um link para redefinir a senha. Confira também o spam.';
