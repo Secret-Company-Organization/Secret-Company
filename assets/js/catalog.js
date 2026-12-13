@@ -5,6 +5,22 @@ const stateNames=new Map(brazilianStates);
 const catalogName=item=>[item.stage_name||'Acompanhante',Number.isInteger(item.displayed_age)?item.displayed_age:null].filter(value=>value!==null).join(', ');
 const coverUrl=id=>catalogBase+'/functions/v1/catalog-cover?listing='+encodeURIComponent(id);
 const locationText=item=>[item.neighborhood,[item.city,item.state_code].filter(Boolean).join(' - ')].filter(Boolean).join(' · ');
+function catalogLiveLink(listingId){
+ const link=catalogNode('a','btn outline sc-catalog-live-link hidden','◉ Câmera ao vivo');
+ link.href='#ao-vivo';link.hidden=true;
+ link.onclick=event=>{
+  if(!window.scOpenPublicLive)return;
+  event.preventDefault();
+  window.scOpenPublicLive(listingId);
+ };
+ return link;
+}
+async function updateCatalogLive(links){
+ try{
+  const active=await window.scPublicLiveListings?.();
+  if(active)for(const [id,link] of links){link.hidden=!active.has(id);link.classList.toggle('hidden',link.hidden)}
+ }catch{for(const link of links.values()){link.hidden=true;link.classList.add('hidden')}}
+}
 const catalogNode=(tag,cls,value)=>{
  const node=document.createElement(tag);
  if(cls)node.className=cls;
@@ -159,6 +175,8 @@ function catalogDistanceLabel(km){
  const presenceBadges=new Map();
  let presenceRevision=0;
  async function refreshPresence(){
+  const liveLinks=new Map([...results.querySelectorAll('[data-live-listing]')].map(link=>[link.dataset.liveListing,link]));
+  if(liveLinks.size)void updateCatalogLive(liveLinks);
   const revision=++presenceRevision;
   const ids=[...presenceBadges.keys()];
   for(let start=0;start<ids.length;start+=40){
@@ -207,7 +225,8 @@ function catalogDistanceLabel(km){
   const link=catalogNode('a','sc-card-link','Ver perfil');
   link.href='#/perfil/'+item.id;
   link.setAttribute('aria-label','Ver perfil de '+item.stage_name);
-  card.append(photo,caption,link);groups.get(code).append(card);
+  const live=catalogLiveLink(item.id);live.dataset.liveListing=item.id;
+  card.append(photo,caption,link,live);groups.get(code).append(card);
  }
  let filters={},offset=0,searchSequence=0;
  async function findNearby(filters,sequence,origin){
@@ -309,7 +328,9 @@ function catalogDistanceLabel(km){
  document.querySelector('main.container')?.append(page);
 
  let activeId,version=0,presenceTimer;
+ let profileLive;
  async function refreshPresence(id,revision){
+  if(profileLive)void updateCatalogLive(new Map([[id,profileLive]]));
   try{
    const response=await fetch(catalogBase+'/rest/v1/rpc/sc_catalog_online',{
     method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:[id]})
@@ -362,6 +383,8 @@ function catalogDistanceLabel(km){
    heading.textContent=catalogName(item);city.textContent=locationText(item);
    portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));
    bio.textContent=item.bio||'Apresentação ainda não informada.';
+   profileLive?.remove();
+   profileLive=catalogLiveLink(item.id);actions.prepend(profileLive);
    verified.hidden=false;actions.hidden=false;links.hidden=false;showPhoto(false);
    chat.disabled=false;favorite.disabled=false;showFavorite(false);
    chat.onclick=()=>withUser(chat,revision,async(client,userId)=>{

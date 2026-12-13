@@ -69,6 +69,18 @@ window.scRequestFromListing=async function(listingId,button,advertiserId){
  catch(e){alert(e.message)}
  finally{button.disabled=false;button.textContent=previous}
 };
+let publicLiveCache,publicLiveExpires=0;
+window.scPublicLiveListings=function(){
+ if(!publicLiveCache||Date.now()>=publicLiveExpires){
+  publicLiveExpires=Date.now()+15000;
+  publicLiveCache=fetch(API+'/v1/live/public-availability').then(async response=>{
+   if(!response.ok)throw Error('Consulta de salas indisponível');
+   const data=await response.json();
+   return new Set(data.listingIds);
+  }).catch(error=>{publicLiveCache=null;throw error});
+ }
+ return publicLiveCache;
+};
 let sdkPromise, connectedRoom, roomChange=0;
 let mediaHost=false;
 let activeHost,activeViewer;
@@ -253,9 +265,11 @@ const viewerSound=liveButton('Ativar som',async()=>{
  }
  if(activeViewer===playback)playback.syncSound();
 });
-function showViewer(room,sdk,mode){
+function showViewer(room,sdk,mode,listing){
  const isPublic=mode==='public';
  const removeChat=mountRoomChat(isPublic?viewerFrame:viewerStage,room,sdk,isPublic?viewerControls:null);
+ const privateInvite=isPublic&&listing?.listingId?liveButton('Solicitar sala privada',()=>window.scRequestFromListing(listing.listingId,privateInvite,listing.advertiserId)):null;
+ if(privateInvite)viewerControls.append(privateInvite);
  const event=sdk.RoomEvent.AudioPlaybackStatusChanged;
  const playback={room,muted:false,syncSound(){
   const canHear=room.canPlaybackAudio===true&&!playback.muted;
@@ -264,6 +278,7 @@ function showViewer(room,sdk,mode){
  },close(){
   room.off(event,playback.syncSound);
   removeChat();
+  privateInvite?.remove();
   activeViewer=null;
   if(viewerDialog.open)viewerDialog.close();
   viewerStage.hidden=true;
@@ -274,13 +289,21 @@ function showViewer(room,sdk,mode){
  playback.syncSound();
  viewerStage.hidden=false;
 }
-const attend=(roomId,mode)=>liveButton('Assistir',async()=>{
+async function joinViewer(roomId,mode,listing){
  es.textContent='Conectando à transmissão…';
  try{
   const connection=await connectMedia('/v1/live/media/join',roomId,viewerMedia,es);
-  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk,mode);
+  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk,mode,listing);
  }catch(error){es.textContent=error.message}
-});
+}
+const attend=(roomId,mode,listing)=>liveButton('Assistir',()=>joinViewer(roomId,mode,listing));
+let requestedListing;
+window.scOpenPublicLive=listingId=>{
+ requestedListing=listingId;
+ window.showHome?.();
+ if(location.hash==='#ao-vivo')void loadViewerRooms(true);
+ else location.hash='#ao-vivo';
+};
 let roomListRequest=0;
 async function loadViewerRooms(promptLogin=false){
  const request=++roomListRequest;
@@ -288,7 +311,7 @@ async function loadViewerRooms(promptLogin=false){
  try{
   const {data:{session}}=await scClient.auth.getSession();
   if(request!==roomListRequest)return;
-  if(!session){if(promptLogin)openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
+  if(!session){if(promptLogin||requestedListing)openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
   const eligibility=await call('/v1/live/eligibility');
   if(request!==roomListRequest)return;
   publicRooms.replaceChildren();privateRooms.replaceChildren();
@@ -297,7 +320,7 @@ async function loadViewerRooms(promptLogin=false){
   const [open,own]=await Promise.all([call('/v1/live/media/public'),call('/v1/live/private-requests/mine')]);
   if(request!==roomListRequest)return;
   for(const room of open.rooms){
-   const line=el('p','',''+room.name+(room.city?' · '+room.city:'')+' ');line.append(attend(room.id,'public'));publicRooms.append(line);
+   const line=el('p','',''+room.name+(room.city?' · '+room.city:'')+' ');line.append(attend(room.id,'public',room));publicRooms.append(line);
   }
   if(!open.rooms.length)publicRooms.append(el('p','','Nenhuma sala pública ao vivo.'));
   const requestLabels={requested:'Aguardando resposta',accepted:'Aceita',declined:'Recusada',cancelled:'Cancelada',completed:'Encerrada',expired:'Expirada'};
@@ -311,6 +334,12 @@ async function loadViewerRooms(promptLogin=false){
   }
   if(!own.requests.length)privateRooms.append(el('p','','Nenhuma solicitação.'));
   es.textContent='';
+  if(requestedListing&&location.hash==='#ao-vivo'){
+   const listing=open.rooms.find(room=>room.listingId===requestedListing);
+   requestedListing=null;
+   if(listing)await joinViewer(listing.id,'public',listing);
+   else es.textContent='Esta transmissão já encerrou.';
+  }
  }catch(error){if(request===roomListRequest)es.textContent=error.message}
 }
 const refreshViewer=liveButton('Ver salas e solicitações',()=>loadViewerRooms(true));
@@ -323,6 +352,7 @@ document.getElementById('ao-vivo')?.append(explorer);
 window.addEventListener('pagehide',()=>{void disconnectMedia()});
 function loadVisibleRooms(){if(location.hash==='#ao-vivo'&&scClient)void loadViewerRooms();}
 window.addEventListener('hashchange',loadVisibleRooms);
+window.addEventListener('sc:live-login-complete',loadVisibleRooms);
 loadVisibleRooms();
 scClient?.auth.onAuthStateChange(event=>{
  if(event==='SIGNED_OUT'){
@@ -464,6 +494,38 @@ function showHost(room,sdk,roomId,mode){
  stageFeedback.textContent='';
  controls.replaceChildren(camera.button,microphone.button,turn,liveButton('Encerrar',()=>endRoom(roomId)));
  const isPublic=mode==='public';
+ const liveRequests=el('div','sc-live-private-inbox');
+ if(isPublic){
+  const feedback=el('p','sc-live-stage-feedback');feedback.setAttribute('role','status');
+  const pending=el('div');
+  let transitioning=false;
+  const listRequests=liveButton('Solicitações privadas',async()=>{
+   try{
+    const {requests}=await call('/v1/live/private-requests/inbox');
+    if(connectedRoom!==room)return;
+    pending.replaceChildren();
+    const waiting=requests.filter(item=>item.status==='requested');
+    feedback.textContent=waiting.length?'':'Nenhuma solicitação aguardando resposta.';
+    for(const item of waiting){
+     const accept=liveButton('Encerrar pública e aceitar · '+item.requested_minutes+' min',async()=>{
+      if(transitioning||connectedRoom!==room||!confirm('A transmissão pública será encerrada para preparar a sala privada. Continuar?'))return;
+      transitioning=true;
+      try{
+       await call('/v1/live/rooms/end','POST',{roomId});
+       if(connectedRoom===room)await disconnectMedia();
+       await call('/v1/live/private-requests/respond','POST',{requestId:item.id,action:'accept'});
+       await load();
+       status.textContent='Sala privada preparada. Clique em Iniciar transmissão.';
+      }catch(error){(connectedRoom===room?feedback:status).textContent=error.message}
+      finally{transitioning=false}
+     });
+     pending.append(accept);
+    }
+   }catch(error){if(connectedRoom===room)feedback.textContent=error.message}
+  });
+  liveRequests.append(feedback,pending);
+  controls.append(listRequests,liveRequests);
+ }
  const removeChat=mountRoomChat(isPublic?hostFrame:stage,room,sdk,isPublic?controls:null);
  activeHost={room,close(){
   removeChat();

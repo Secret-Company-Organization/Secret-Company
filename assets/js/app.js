@@ -12,6 +12,7 @@ async function submitAuthPreview(e){e.preventDefault();if(!scClient)return authM
  document.getElementById('authLogout').classList.remove('auth-hidden');
  const dialog=document.getElementById('authDialog');
  if(dialog.open)dialog.close();
+ if(requested==='#ao-vivo'&&location.hash===requested){window.dispatchEvent(new Event('sc:live-login-complete'));return}
  if(requestedPanel==='entrar'&&location.hash!==requested)return;
  if(location.hash==='#/'+destination){
   window.dispatchEvent(new Event('sc:login-complete'));

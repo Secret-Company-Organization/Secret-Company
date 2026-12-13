@@ -84,21 +84,24 @@ async function endRoom(room,actor){
  return true;
 }
 
+async function publicLiveRooms(){
+  const {data,error}=await db.from('sc_live_rooms').select('id,advertiser_id').eq('mode','public').eq('status','live')
+   .gt('media_expires_at',new Date().toISOString()).order('started_at',{ascending:false}).limit(30);
+  if(error)throw error;
+  if(!data.length)return [];
+  const listings=await db.from('sc_public_listings').select('id,advertiser_id,stage_name,city').eq('published',true).in('advertiser_id',data.map(row=>row.advertiser_id));
+  if(listings.error)throw listings.error;
+  const byOwner=new Map(listings.data.map(row=>[row.advertiser_id,row]));
+  return data.flatMap(row=>{
+   const listing=byOwner.get(row.advertiser_id);
+   return listing?[{id:row.id,listingId:listing.id,advertiserId:row.advertiser_id,name:listing.stage_name,city:listing.city}]:[];
+  });
+}
 async function handleMedia(req,res,user){
  if(req.url==='/v1/live/media/public'&&req.method==='GET'){
   if(!mediaEnabled)return send(res,200,{rooms:[]});
   if(!(await verified(user.id)))return fail(res,403,'Identity verification required');
-  const {data,error}=await db.from('sc_live_rooms').select('id,advertiser_id').eq('mode','public').eq('status','live')
-   .gt('media_expires_at',new Date().toISOString()).order('started_at',{ascending:false}).limit(30);
-  if(error)throw error;
-  if(!data.length)return send(res,200,{rooms:[]});
-  const listings=await db.from('sc_public_listings').select('advertiser_id,stage_name,city').eq('published',true).in('advertiser_id',data.map(row=>row.advertiser_id));
-  if(listings.error)throw listings.error;
-  const byOwner=new Map(listings.data.map(row=>[row.advertiser_id,row]));
-  return send(res,200,{rooms:data.flatMap(row=>{
-   const listing=byOwner.get(row.advertiser_id);
-   return listing?[{id:row.id,name:listing.stage_name,city:listing.city}]:[];
-  })});
+  return send(res,200,{rooms:await publicLiveRooms()});
  }
  if(req.method!=='POST'||!['/v1/live/media/start','/v1/live/media/activate','/v1/live/media/join'].includes(req.url))return fail(res,404,'Not found');
  if(!mediaEnabled)return fail(res,503,'Provedor de transmissão ainda não configurado.');
@@ -191,6 +194,10 @@ http.createServer(async (req,res) => {
  if (req.headers.origin && req.headers.origin !== CORS_ORIGIN) return fail(res,403,'Origin not allowed');
  if (req.url === '/health' && req.method === 'GET') return send(res,200,{ok:true,mediaEnabled});
  try {
+  if(req.url==='/v1/live/public-availability'&&req.method==='GET'){
+   const rooms=mediaEnabled?await publicLiveRooms():[];
+   return send(res,200,{listingIds:rooms.map(room=>room.listingId)});
+  }
   const user = await userFrom(req);
   if (!user) return fail(res,401,'Authentication required');
   if(req.url.startsWith('/v1/live/media/'))return await handleMedia(req,res,user);
