@@ -26,7 +26,7 @@ function make(role){
  const spec=specs[role],root=document.createElement('section');root.id='scPanel-'+role;root.className='sc-v4-panel auth-hidden';root.setAttribute('aria-label',spec.title);
  const header=document.createElement('div');header.className='sc-v4-header';
  const heading=document.createElement('div');const h=document.createElement('h1');h.textContent=spec.title;const p=document.createElement('p');p.textContent=spec.subtitle;heading.append(h,p);
- const links=document.createElement('div');links.className='sc-v4-headerlinks';const home=document.createElement('a');home.href='#inicio';home.textContent='Voltar ao site';const logout=document.createElement('button');logout.type='button';logout.textContent='Sair';logout.onclick=()=>window.logoutSecretCompany?.();links.append(home,logout);header.append(heading,links);
+ const links=document.createElement('div');links.className='sc-v4-headerlinks';const home=document.createElement('a');home.href='#inicio';home.className='sc-nav-action';home.textContent='Voltar';home.setAttribute('aria-label','Voltar ao site');const logout=document.createElement('button');logout.type='button';logout.textContent='Sair';logout.onclick=()=>window.logoutSecretCompany?.();links.append(home,logout);header.append(heading,links);
  const layout=document.createElement('div');layout.className='sc-v4-layout';const nav=document.createElement('nav');nav.className='sc-v4-sidebar';nav.setAttribute('aria-label','Menu '+spec.title);const content=document.createElement('div');content.className='sc-v4-content';
  for(const [id,label] of spec.sections){
   const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.section=id;button.addEventListener('click',()=>select(role,id));nav.append(button);
@@ -217,7 +217,7 @@ async function loadSubscriberFeatures(){
   client.from('sc_live_private_requests').select('id,status').eq('viewer_id',user.id)
  ]);
  const home=slot('inicio');home.replaceChildren();line(home,'Bem-vindo à sua área pessoal.');
- action(home,'Atualizar painel',()=>subscriberFeatures());const cards=document.createElement('div');cards.className='sc-v4-stats';for(const [label,value] of [['Favoritos',favorites.data?.length??'—'],['Conversas','Carregando…'],['Solicitações',requests.data?.length??'—']]){const c=document.createElement('div');const strong=document.createElement('strong');strong.textContent=String(value);c.append(strong);line(c,label);cards.append(c)}home.append(cards);
+ action(home,'Atualizar',()=>subscriberFeatures()).classList.add('sc-nav-action');const cards=document.createElement('div');cards.className='sc-v4-stats';for(const [label,value] of [['Favoritos',favorites.data?.length??'—'],['Conversas','Carregando…'],['Solicitações',requests.data?.length??'—']]){const c=document.createElement('div');const strong=document.createElement('strong');strong.textContent=String(value);c.append(strong);line(c,label);cards.append(c)}home.append(cards);
  const fav=slot('favoritos');fav.replaceChildren();
  if(favorites.error)line(fav,'Não foi possível carregar favoritos.');
  else if(!favorites.data?.length)line(fav,'Você ainda não salvou perfis favoritos.');
@@ -327,7 +327,7 @@ async function refreshCompanionOverview(includeOperations=false){
 
 function operationHost(slot,reload){
  slot.replaceChildren();
- action(slot,'Atualizar',reload);
+ action(slot,'Atualizar',reload).classList.add('sc-nav-action');
  const host=document.createElement('div');
  line(host,'Carregando…').dataset.notificationsLoading='';
  slot.append(host);

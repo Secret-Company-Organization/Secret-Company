@@ -73,6 +73,9 @@ function catalogDistanceLabel(km){
  };
  const state=field('Estado'),city=field('Cidade'),neighborhood=field('Bairro');
  const button=catalogNode('button','btn','Buscar perfis');button.type='submit';form.append(button);
+ const refresh=catalogNode('button','sc-nav-action','Atualizar');refresh.type='button';
+ refresh.setAttribute('aria-label','Atualizar resultados da busca');
+ refresh.addEventListener('click',async()=>{refresh.disabled=true;try{await search()}finally{refresh.disabled=false}});
  const status=catalogNode('p','sc-catalog-status');status.setAttribute('role','status');
  const results=catalogNode('div','sc-catalog-results');
  const more=catalogNode('button','btn outline','Carregar mais perfis');more.type='button';more.hidden=true;
@@ -85,7 +88,7 @@ function catalogDistanceLabel(km){
  radius.add(new Option('Qualquer distância',''));
  radius.value='50';radiusLabel.hidden=true;radiusLabel.append(radius);
  const guidance=catalogNode('p','sc-nearby-guidance');guidance.setAttribute('role','status');
- nearbyControls.append(nearby,radiusLabel,guidance);
+ nearbyControls.append(nearby,radiusLabel,refresh,guidance);
  section.append(form,nearbyControls,catalogNode('h2','','Explorar perfis'),status,results,more);
  host.append(section);
  const option=(name,value)=>new Option(name,value);
@@ -341,7 +344,7 @@ function catalogDistanceLabel(km){
  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
  const page=catalogNode('section','sc-real-section hidden');page.id='scRealProfilePage';
  page.setAttribute('aria-label','Perfil do acompanhante');
- const back=catalogNode('a','sc-profile-back','← Voltar à pesquisa');back.href='#explorar';
+ const back=catalogNode('a','sc-nav-action','Voltar');back.href='#explorar';back.setAttribute('aria-label','Voltar à pesquisa');
  const header=catalogNode('div','sc-profile-header');
  const portrait=catalogNode('div','sc-profile-portrait');
  const identity=catalogNode('div','sc-profile-identity');

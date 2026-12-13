@@ -387,7 +387,9 @@ async function loadViewerRooms(promptLogin=false){
   }
  }catch(error){if(request===roomListRequest)es.textContent=error.message}
 }
-const refreshViewer=liveButton('Atualizar salas e solicitações',async()=>{await Promise.all([refreshDirectory(),loadViewerRooms(true)])});
+const refreshViewer=liveButton('Atualizar',async()=>{await Promise.all([refreshDirectory(),loadViewerRooms(true)])});
+refreshViewer.classList.add('sc-nav-action');
+refreshViewer.setAttribute('aria-label','Atualizar salas e solicitações');
 const leave=liveButton('Sair da transmissão',async()=>{await disconnectMedia();es.textContent='Você saiu da sala.'});
 viewerControls.append(viewerSound,viewerZoom,leave);
 viewerStage.append(viewerFrame,viewerControls,viewerStatus);
@@ -440,7 +442,10 @@ const setup=el('div');
 const actions=el('div','sc-live-actions');
 const create=el('button','','Criar sala');create.type='button';create.disabled=true;
 const inbox=el('div'),rooms=el('div');
-actions.append(create,liveButton('Atualizar solicitações',load));
+const refreshStudio=liveButton('Atualizar',load);
+refreshStudio.classList.add('sc-nav-action');
+refreshStudio.setAttribute('aria-label','Atualizar salas e solicitações do estúdio');
+actions.append(create,refreshStudio);
 setup.append(actions,el('h4','','Solicitações privadas'),inbox,el('h4','','Minhas salas'),rooms);
 
 const stage=el('section','sc-camera-preview sc-live-stage');stage.hidden=true;
