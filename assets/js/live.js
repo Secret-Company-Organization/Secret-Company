@@ -209,20 +209,22 @@ function mountRoomChat(container,room,sdk,composerSlot){
 }
 
 const explorer=el('section','sc-live-panel');explorer.id='scLiveExplorer';
-const es=el('p','sc-live-status','Consulte as salas disponíveis.');es.setAttribute('role','status');
+const es=el('p','sc-live-status','');es.setAttribute('role','status');
 const publicRooms=el('div','sc-live-directory'),recentRooms=el('div','sc-live-directory'),privateRooms=el('div');
 const directoryStatus=el('p','sc-live-status');directoryStatus.setAttribute('role','status');
-const endedFormatter=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'});
+const endedFormatter=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
 let directoryRun=0;
 function renderDirectory(target,items,active){
  target.replaceChildren();
  if(!items.length){
-  target.append(el('p','',active?'Nenhum acompanhante ao vivo agora.':'Nenhuma transmissão recente.'));
+  target.append(el('p','sc-live-empty',active?'Nenhum acompanhante ao vivo agora.':'Nenhuma transmissão recente.'));
   return;
  }
  for(const item of items){
-  const entry=el('article','sc-live-directory-entry');
-  const imageFrame=el('div','sc-live-directory-photo');
+  const entry=el('article',active?'sc-live-directory-entry is-broadcasting':'sc-live-directory-entry');
+  const imageFrame=el('a','sc-live-directory-photo');
+  imageFrame.href='#/perfil/'+encodeURIComponent(item.listingId);
+  imageFrame.setAttribute('aria-label','Ver perfil de '+item.name);
   const photo=el('img');photo.src=coverUrl(item.listingId);photo.alt='Foto de '+item.name;
   photo.width=96;photo.height=120;photo.loading='lazy';photo.decoding='async';
   photo.addEventListener('error',()=>photo.remove(),{once:true});
@@ -232,7 +234,7 @@ function renderDirectory(target,items,active){
   const state=el('span',active?'sc-live-tag sc-live-tag-active':'sc-live-tag',active?'Ao vivo':'Offline');
   info.append(state,profile);
   if(item.city)info.append(el('span','sc-live-directory-meta',item.city));
-  if(!active&&item.endedAt)info.append(el('span','sc-live-directory-meta','Última live: '+endedFormatter.format(new Date(item.endedAt))));
+  if(!active&&item.endedAt)info.append(el('span','sc-live-directory-meta','Última transmissão · '+endedFormatter.format(new Date(item.endedAt))));
   entry.append(imageFrame,info);
   if(active){
    const watch=el('button','sc-live-directory-watch','Assistir');watch.type='button';
@@ -393,8 +395,10 @@ refreshViewer.setAttribute('aria-label','Atualizar salas e solicitações');
 const leave=liveButton('Sair da transmissão',async()=>{await disconnectMedia();es.textContent='Você saiu da sala.'});
 viewerControls.append(viewerSound,viewerZoom,leave);
 viewerStage.append(viewerFrame,viewerControls,viewerStatus);
-explorer.append(es,viewerStage,viewerDialog,refreshViewer,directoryStatus,
- el('h2','','Transmitindo agora'),publicRooms,el('h2','','Ao vivo recentemente'),recentRooms,
+const publicHeading=el('div','sc-live-directory-heading');
+publicHeading.append(el('h2','','Transmitindo agora'),refreshViewer);
+explorer.append(es,viewerStage,viewerDialog,publicHeading,directoryStatus,
+ publicRooms,el('h2','','Transmissões recentes'),recentRooms,
  el('h2','','Minhas solicitações privadas'),privateRooms);
 const livePage=document.getElementById('ao-vivo');
 livePage?.append(explorer);
