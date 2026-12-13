@@ -405,7 +405,7 @@ function syncLivePage(){
  }else if(wasLive){
   requestedListing=null;
   ++roomListRequest;
-  if(!location.hash||['#inicio','#explorar','#planos'].includes(location.hash))window.showHome?.();
+  if(!location.hash||['#inicio','#planos'].includes(location.hash))window.showHome?.();
  }
  wasLive=visible;
 }

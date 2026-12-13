@@ -87,7 +87,7 @@ function catalogDistanceLabel(km){
  const guidance=catalogNode('p','sc-nearby-guidance');guidance.setAttribute('role','status');
  nearbyControls.append(nearby,radiusLabel,guidance);
  section.append(form,nearbyControls,catalogNode('h2','','Explorar perfis'),status,results,more);
- host.prepend(section);
+ host.append(section);
  const option=(name,value)=>new Option(name,value);
  const reset=(select,label,disabled=false)=>{select.replaceChildren(option(label,''));select.disabled=disabled};
  reset(state,'Todos os estados');
@@ -172,13 +172,15 @@ function catalogDistanceLabel(km){
  });
 
  const groups=new Map();
- const presenceBadges=new Map();
+ const presenceBadges=new Map(),showcaseBadges=new Map();
  let presenceRevision=0;
  async function refreshPresence(){
-  const liveLinks=new Map([...results.querySelectorAll('[data-live-listing]')].map(link=>[link.dataset.liveListing,link]));
-  if(liveLinks.size)void updateCatalogLive(liveLinks);
+  for(const container of [results,document.getElementById('scHomeProfiles')]){
+   const liveLinks=new Map([...container?.querySelectorAll('[data-live-listing]')||[]].map(link=>[link.dataset.liveListing,link]));
+   if(liveLinks.size)void updateCatalogLive(liveLinks);
+  }
   const revision=++presenceRevision;
-  const ids=[...presenceBadges.keys()];
+  const ids=[...new Set([...presenceBadges.keys(),...showcaseBadges.keys()])];
   for(let start=0;start<ids.length;start+=40){
    const batch=ids.slice(start,start+40);
    try{
@@ -187,14 +189,15 @@ function catalogDistanceLabel(km){
     const states=await response.json();
     if(revision!==presenceRevision)return;
     for(const {listing_id,is_online} of states){
-     const badge=presenceBadges.get(listing_id);
+     for(const badge of [presenceBadges.get(listing_id),showcaseBadges.get(listing_id)]){
      if(badge){badge.textContent=is_online?'Online':'Offline';badge.classList.toggle('is-online',is_online);badge.classList.toggle('is-offline',!is_online)}
+     }
     }
-   }catch {if(revision===presenceRevision)for(const id of batch){const badge=presenceBadges.get(id);if(badge){badge.textContent='Status indisponível';badge.classList.remove('is-online','is-offline')}}}
+   }catch {if(revision===presenceRevision)for(const id of batch)for(const badge of [presenceBadges.get(id),showcaseBadges.get(id)]){if(badge){badge.textContent='Status indisponível';badge.classList.remove('is-online','is-offline')}}}
   }
  }
  const refreshVisiblePresence=()=>{
-  if(document.visibilityState==='visible'&&!host.closest('.hidden')&&!document.body.classList.contains('sc-workspace-route'))refreshPresence();
+  if(document.visibilityState==='visible'&&(!host.closest('.hidden')||!document.getElementById('home')?.classList.contains('hidden'))&&!document.body.classList.contains('sc-workspace-route'))refreshPresence();
  };
  setInterval(refreshVisiblePresence,45000);
  document.addEventListener('visibilitychange',refreshVisiblePresence);
@@ -208,6 +211,9 @@ function catalogDistanceLabel(km){
    results.append(group);
    groups.set(code,grid);
   }
+  groups.get(code).append(profileCard(item,presenceBadges));
+ }
+ function profileCard(item,badges){
   const card=catalogNode('article','sc-real-card');
   const photo=catalogPhoto(item);
   const verified=catalogNode('span','sc-card-verified','✔');
@@ -218,7 +224,7 @@ function catalogDistanceLabel(km){
   const caption=catalogNode('div','sc-card-caption');
   const district=[item.neighborhood?.trim()||'Bairro não informado',item.state_code].filter(Boolean).join(' ');
   const badge=catalogNode('span','sc-card-presence','Consultando status…');
-  presenceBadges.set(item.id,badge);
+  badges.set(item.id,badge);
   const distance=Number.isFinite(item.distanceKm)?'≈ '+catalogDistanceLabel(item.distanceKm):'';
   caption.append(catalogNode('strong','',catalogName(item)),catalogNode('span','sc-card-location',district),badge);
   if(distance)caption.append(catalogNode('span','sc-card-distance',distance));
@@ -226,7 +232,7 @@ function catalogDistanceLabel(km){
   link.href='#/perfil/'+item.id;
   link.setAttribute('aria-label','Ver perfil de '+item.stage_name);
   const live=catalogLiveLink(item.id);live.dataset.liveListing=item.id;
-  card.append(photo,caption,link,live);groups.get(code).append(card);
+  card.append(photo,caption,link,live);return card;
  }
  let filters={},offset=0,searchSequence=0;
  async function findNearby(filters,sequence,origin){
@@ -280,7 +286,18 @@ function catalogDistanceLabel(km){
  }
  form.addEventListener('submit',event=>{event.preventDefault();search()});
  more.addEventListener('click',()=>search(true));
+ void loadShowcase();
  await search();
+ async function loadShowcase(){
+  const grid=document.getElementById('scHomeProfiles'),feedback=document.getElementById('scHomeProfilesStatus');
+  if(!grid||!feedback)return;
+  try{
+   const rows=await catalogRequest('sc_public_listings',{select:'id,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'published_at.desc,id.asc',limit:10});
+   grid.replaceChildren(...rows.map(item=>profileCard(item,showcaseBadges)));
+   feedback.textContent=rows.length?'':'Nenhum acompanhante publicado.';
+   void refreshPresence();
+  }catch{feedback.textContent='Não foi possível carregar os acompanhantes.'}
+ }
 })();
 
 /* Published profile */
@@ -424,4 +441,23 @@ function catalogDistanceLabel(km){
  }
  window.addEventListener('hashchange',syncProfile);
  syncProfile();
+})();
+
+(function(){
+ const page=document.getElementById('explorar');
+ if(!page)return;
+ let wasOpen=false;
+ function syncExplorePage(){
+  const open=location.hash==='#explorar';
+  page.classList.toggle('hidden',!open);
+  if(open){
+   document.getElementById('home')?.classList.add('hidden');
+   document.getElementById('profilePage')?.classList.add('hidden');
+   document.title='Explorar | Secret Company';
+   if(!wasOpen)window.scrollTo(0,0);
+  }else if(wasOpen&&['','#inicio','#planos'].includes(location.hash))window.showHome?.();
+  wasOpen=open;
+ }
+ window.addEventListener('hashchange',syncExplorePage);
+ syncExplorePage();
 })();
