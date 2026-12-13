@@ -231,7 +231,50 @@ function mountRoomChat(container,room,sdk,composerSlot){
 
 const explorer=el('section','sc-live-panel');explorer.id='scLiveExplorer';
 const es=el('p','sc-live-status','Consulte as salas disponíveis.');es.setAttribute('role','status');
-const publicRooms=el('div'),privateRooms=el('div');
+const publicRooms=el('div','sc-live-directory'),recentRooms=el('div','sc-live-directory'),privateRooms=el('div');
+const directoryStatus=el('p','sc-live-status');directoryStatus.setAttribute('role','status');
+const endedFormatter=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'});
+let directoryRun=0;
+function renderDirectory(target,items,active){
+ target.replaceChildren();
+ if(!items.length){
+  target.append(el('p','',active?'Nenhum acompanhante ao vivo agora.':'Nenhuma transmissão recente.'));
+  return;
+ }
+ for(const item of items){
+  const entry=el('article','sc-live-directory-entry');
+  const imageFrame=el('div','sc-live-directory-photo');
+  const photo=el('img');photo.src=coverUrl(item.listingId);photo.alt='Foto de '+item.name;
+  photo.width=96;photo.height=120;photo.loading='lazy';photo.decoding='async';
+  photo.addEventListener('error',()=>photo.remove(),{once:true});
+  imageFrame.append(photo);
+  const info=el('div','sc-live-directory-info');
+  const profile=el('a','sc-live-directory-name',item.name);profile.href='#/perfil/'+encodeURIComponent(item.listingId);
+  const state=el('span',active?'sc-live-tag sc-live-tag-active':'sc-live-tag',active?'Ao vivo':'Offline');
+  info.append(state,profile);
+  if(item.city)info.append(el('span','sc-live-directory-meta',item.city));
+  if(!active&&item.endedAt)info.append(el('span','sc-live-directory-meta','Última live: '+endedFormatter.format(new Date(item.endedAt))));
+  entry.append(imageFrame,info);
+  if(active){
+   const watch=el('button','sc-live-directory-watch','Assistir');watch.type='button';
+   watch.onclick=()=>window.scOpenPublicLive(item.listingId);
+   entry.append(watch);
+  }
+  target.append(entry);
+ }
+}
+async function refreshDirectory(){
+ const run=++directoryRun;
+ try{
+  const response=await fetch(API+'/v1/live/public-directory');
+  if(!response.ok)throw Error('Não foi possível carregar a programação ao vivo.');
+  const directory=await response.json();
+  if(run!==directoryRun)return;
+  renderDirectory(publicRooms,directory.active,true);
+  renderDirectory(recentRooms,directory.recent,false);
+  directoryStatus.textContent='';
+ }catch(error){if(run===directoryRun)directoryStatus.textContent='Não foi possível carregar as transmissões. Tente atualizar.'}
+}
 const viewerStage=el('section','sc-camera-preview sc-live-stage sc-live-viewer');viewerStage.hidden=true;
 const viewerMedia=el('div','sc-live-viewer-media');
 const viewerFrame=el('div','sc-live-video-frame');viewerFrame.append(viewerMedia);
@@ -300,7 +343,6 @@ const attend=(roomId,mode,listing)=>liveButton('Assistir',()=>joinViewer(roomId,
 let requestedListing;
 window.scOpenPublicLive=listingId=>{
  requestedListing=listingId;
- window.showHome?.();
  if(location.hash==='#ao-vivo')void loadViewerRooms(true);
  else location.hash='#ao-vivo';
 };
@@ -314,15 +356,11 @@ async function loadViewerRooms(promptLogin=false){
   if(!session){if(promptLogin||requestedListing)openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
   const eligibility=await call('/v1/live/eligibility');
   if(request!==roomListRequest)return;
-  publicRooms.replaceChildren();privateRooms.replaceChildren();
+  privateRooms.replaceChildren();
   if(!eligibility.mediaEnabled){es.textContent='O provedor de transmissão ainda não está configurado.';return}
   if(!eligibility.identityVerified){es.textContent='Confirme sua identidade e maioridade para assistir.';return}
   const [open,own]=await Promise.all([call('/v1/live/media/public'),call('/v1/live/private-requests/mine')]);
   if(request!==roomListRequest)return;
-  for(const room of open.rooms){
-   const line=el('p','',''+room.name+(room.city?' · '+room.city:'')+' ');line.append(attend(room.id,'public',room));publicRooms.append(line);
-  }
-  if(!open.rooms.length)publicRooms.append(el('p','','Nenhuma sala pública ao vivo.'));
   const requestLabels={requested:'Aguardando resposta',accepted:'Aceita',declined:'Recusada',cancelled:'Cancelada',completed:'Encerrada',expired:'Expirada'};
   for(const request of own.requests){
    const line=el('p','',requestLabels[request.status]||request.status);
@@ -342,18 +380,39 @@ async function loadViewerRooms(promptLogin=false){
   }
  }catch(error){if(request===roomListRequest)es.textContent=error.message}
 }
-const refreshViewer=liveButton('Ver salas e solicitações',()=>loadViewerRooms(true));
+const refreshViewer=liveButton('Atualizar salas e solicitações',async()=>{await Promise.all([refreshDirectory(),loadViewerRooms(true)])});
 const leave=liveButton('Sair da transmissão',async()=>{await disconnectMedia();es.textContent='Você saiu da sala.'});
 viewerControls.append(viewerSound,viewerZoom,leave);
 viewerStage.append(viewerFrame,viewerControls,viewerStatus);
-explorer.append(el('h3','','Secret Live'),es,viewerStage,viewerDialog,refreshViewer,
- el('h4','','Salas públicas'),publicRooms,el('h4','','Minhas solicitações privadas'),privateRooms);
-document.getElementById('ao-vivo')?.append(explorer);
+explorer.append(es,viewerStage,viewerDialog,refreshViewer,directoryStatus,
+ el('h2','','Transmitindo agora'),publicRooms,el('h2','','Ao vivo recentemente'),recentRooms,
+ el('h2','','Minhas solicitações privadas'),privateRooms);
+const livePage=document.getElementById('ao-vivo');
+livePage?.append(explorer);
 window.addEventListener('pagehide',()=>{void disconnectMedia()});
 function loadVisibleRooms(){if(location.hash==='#ao-vivo'&&scClient)void loadViewerRooms();}
-window.addEventListener('hashchange',loadVisibleRooms);
+let wasLive=false;
+function syncLivePage(){
+ const visible=location.hash==='#ao-vivo';
+ livePage?.classList.toggle('hidden',!visible);
+ if(visible){
+  document.getElementById('home')?.classList.add('hidden');
+  document.getElementById('profilePage')?.classList.add('hidden');
+  document.title='Ao vivo | Secret Company';
+  if(!wasLive)window.scrollTo(0,0);
+  void refreshDirectory();
+  loadVisibleRooms();
+ }else if(wasLive){
+  requestedListing=null;
+  ++roomListRequest;
+  if(!location.hash||['#inicio','#explorar','#planos'].includes(location.hash))window.showHome?.();
+ }
+ wasLive=visible;
+}
+window.addEventListener('hashchange',syncLivePage);
 window.addEventListener('sc:live-login-complete',loadVisibleRooms);
-loadVisibleRooms();
+setInterval(()=>{if(location.hash==='#ao-vivo'&&document.visibilityState==='visible')void refreshDirectory()},30000);
+syncLivePage();
 scClient?.auth.onAuthStateChange(event=>{
  if(event==='SIGNED_OUT'){
   ++roomListRequest;

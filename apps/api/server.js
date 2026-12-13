@@ -88,14 +88,34 @@ async function publicLiveRooms(){
   const {data,error}=await db.from('sc_live_rooms').select('id,advertiser_id').eq('mode','public').eq('status','live')
    .gt('media_expires_at',new Date().toISOString()).order('started_at',{ascending:false}).limit(30);
   if(error)throw error;
+  return enrichPublicRooms(data);
+}
+async function enrichPublicRooms(data){
   if(!data.length)return [];
   const listings=await db.from('sc_public_listings').select('id,advertiser_id,stage_name,city').eq('published',true).in('advertiser_id',data.map(row=>row.advertiser_id));
   if(listings.error)throw listings.error;
   const byOwner=new Map(listings.data.map(row=>[row.advertiser_id,row]));
   return data.flatMap(row=>{
    const listing=byOwner.get(row.advertiser_id);
-   return listing?[{id:row.id,listingId:listing.id,advertiserId:row.advertiser_id,name:listing.stage_name,city:listing.city}]:[];
+   return listing?[{id:row.id,listingId:listing.id,advertiserId:row.advertiser_id,name:listing.stage_name,city:listing.city,endedAt:row.ended_at??null}]:[];
   });
+}
+async function publicLiveDirectory(){
+ const active=mediaEnabled?await publicLiveRooms():[];
+ const {data,error}=await db.from('sc_live_rooms').select('id,advertiser_id,ended_at')
+  .eq('mode','public').eq('status','ended').not('ended_at','is',null)
+  .order('ended_at',{ascending:false}).limit(120);
+ if(error)throw error;
+ const seen=new Set(active.map(room=>room.advertiserId));
+ const recent=[];
+ for(const room of await enrichPublicRooms(data)){
+  if(seen.has(room.advertiserId))continue;
+  seen.add(room.advertiserId);
+  recent.push(room);
+  if(recent.length===12)break;
+ }
+ const publicFields=({listingId,name,city,endedAt})=>({listingId,name,city,endedAt});
+ return {active:active.map(publicFields),recent:recent.map(publicFields)};
 }
 async function handleMedia(req,res,user){
  if(req.url==='/v1/live/media/public'&&req.method==='GET'){
@@ -194,6 +214,7 @@ http.createServer(async (req,res) => {
  if (req.headers.origin && req.headers.origin !== CORS_ORIGIN) return fail(res,403,'Origin not allowed');
  if (req.url === '/health' && req.method === 'GET') return send(res,200,{ok:true,mediaEnabled});
  try {
+  if(req.url==='/v1/live/public-directory'&&req.method==='GET')return send(res,200,await publicLiveDirectory());
   if(req.url==='/v1/live/public-availability'&&req.method==='GET'){
    const rooms=mediaEnabled?await publicLiveRooms():[];
    return send(res,200,{listingIds:rooms.map(room=>room.listingId)});
