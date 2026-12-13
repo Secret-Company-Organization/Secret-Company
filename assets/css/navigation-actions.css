@@ -1,5 +1,5 @@
 /* Shared navigation controls for public pages and workspaces. */
-:is(body, main) :is(button, a).sc-nav-action {
+:is(body, main) :is(button, a, summary).sc-nav-action {
  display: inline-flex;
  align-items: center;
  justify-content: center;
