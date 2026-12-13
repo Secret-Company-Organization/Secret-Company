@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/base.css?v=login-choice-1"><link rel="stylesheet" href="/assets/css/routes.css?v=private-media-1">
-<link rel="stylesheet" href="/assets/css/catalog.css?v=home-showcase-1">
+<link rel="stylesheet" href="/assets/css/catalog.css?v=plans-live-timer-1">
 <link rel="stylesheet" href="/assets/css/password-visibility.css?v=1"><script defer src="/assets/js/password-visibility.js?v=1"></script></head>
 <body>
 <header><div class="nav"><a class="brand" href="#inicio" onclick="showHome()"><span class="crown">♛</span> SECRET COMPANY</a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar">Buscar</a><a href="#ao-vivo">Ao Vivo</a><a href="#planos" onclick="showHome()">Planos</a><a href="#/acompanhante">Anunciar</a><a class="btn" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
@@ -42,7 +42,27 @@
 <p id="scHomeProfilesStatus" role="status"></p>
 <button id="scHomeMore" class="btn outline" type="button" hidden>Carregar mais perfis</button>
 </section>
-<section id="planos"><div class="premium-band"><div><div class="eyebrow">Secret Company Premium</div><h2>Uma experiência ainda mais exclusiva.</h2><p>A assinatura poderá liberar galerias e recursos reservados dos Destaques 15–20. Valores e condições ainda serão definidos. Sessões privadas não estão incluídas automaticamente.</p></div><button class="btn" onclick="demo('Assinatura Premium')">Conhecer Premium</button></div></section>
+<section id="planos" class="sc-real-section sc-plans" aria-labelledby="scPlansTitle">
+ <h2 id="scPlansTitle">Planos para acompanhantes</h2>
+ <div class="sc-plan-cards">
+  <article class="sc-plan-card">
+   <h3>Básico</h3>
+   <p>Plano padrão para todos os acompanhantes. Seu perfil publicado aparece na busca e pode aparecer na grade geral da página inicial.</p>
+   <a class="btn outline" href="#/acompanhante">Abrir painel do acompanhante</a>
+  </article>
+  <article class="sc-plan-card sc-plan-featured">
+   <h3>Colocar meu perfil em destaque</h3>
+   <p>Adicional de visibilidade com até 20 vagas no topo da página inicial, fotos maiores e selo de destaque.</p>
+   <dl class="sc-plan-periods">
+    <div><dt>Duração</dt><dd>7 dias</dd></div>
+    <div><dt>Duração</dt><dd>14 dias</dd></div>
+    <div><dt>Duração</dt><dd>21 dias</dd></div>
+    <div><dt>Duração</dt><dd>30 dias</dd></div>
+   </dl>
+   <p>Ao terminar o destaque, o perfil publicado volta à grade geral.</p>
+  </article>
+ </div>
+</section>
 <div class="note"><strong>Protótipo demonstrativo 18+.</strong> Perfis, idades, disponibilidades, verificações e imagens são fictícios. Sem cadastro, pagamentos, mensagens ou transmissões reais. Antes da operação serão necessários verificação de maioridade e identidade, consentimento, moderação e revisão jurídica.</div>
 </div>
 <section id="explorar" class="sc-explore-page hidden" aria-label="Explorar acompanhantes"><header class="sc-explore-heading"><h1>Explorar</h1><a class="back" href="#inicio" onclick="showHome()">Voltar ao início</a></header></section>
@@ -58,9 +78,9 @@
 <div id="staffProfilesPane" class="account-interest"><form id="staffProfileSearchForm"><label for="staffProfileSearch">Nome artístico, cidade ou ID do usuário</label><input id="staffProfileSearch" class="sc-v4-field" type="search" maxlength="80"><button type="submit" class="auth-role">Buscar</button></form><div id="staffListings" aria-live="polite"></div></div>
 <div id="staffReportsPane" class="account-interest"><h3>Denúncias e suspensões</h3><div id="staffModerationCases"></div><h3>Recursos</h3><div id="staffAppeals"></div></div>
 <div id="staffMediaPane" class="account-interest"><div id="staffMedia" class="draft-grid"></div></div>
-</section><p class="auth-note">Conteúdo adulto, recursos Premium e publicação de anúncios permanecem indisponíveis até verificação de idade, identidade e aprovação.</p></section><p class="auth-note">O cadastro e o login utilizam Supabase Auth. A declaração de 18 anos não substitui a verificação de idade; perfis de acompanhantes e recursos adultos permanecem bloqueados até validação e aprovação.</p></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.min.js"></script><script defer src="/assets/js/password-reset-feedback.js?v=1"></script><script defer src="/assets/js/app.js?v=home-showcase-1"></script>
+</section><p class="auth-note">Conteúdo adulto, recursos Premium e publicação de anúncios permanecem indisponíveis até verificação de idade, identidade e aprovação.</p></section><p class="auth-note">O cadastro e o login utilizam Supabase Auth. A declaração de 18 anos não substitui a verificação de idade; perfis de acompanhantes e recursos adultos permanecem bloqueados até validação e aprovação.</p></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.min.js"></script><script defer src="/assets/js/password-reset-feedback.js?v=1"></script><script defer src="/assets/js/app.js?v=plans-live-timer-1"></script>
 
-<script defer src="/assets/js/catalog.js?v=home-showcase-1"></script>
+<script defer src="/assets/js/catalog.js?v=plans-live-timer-1"></script>
 <link rel="stylesheet" href="/assets/css/live.css?v=live-directory-1">
-<script defer src="/assets/js/live.js?v=home-showcase-1"></script>
+<script defer src="/assets/js/live.js?v=plans-live-timer-1"></script>
 <script defer src="/assets/js/workspaces.js?v=media-studio-1"></script><script defer src="/assets/js/routes.js?v=access-retry-1"></script></body></html>

@@ -229,14 +229,15 @@ http.createServer(async (req,res) => {
    if (!(await verified(user.id))) return fail(res,403,'Adult identity verification required');
    const input = await body(req);
    if(!uuid(input.listingId))return fail(res,400,'Abra um anúncio publicado para solicitar uma sala privada.');
-   if(![15,30,45,60].includes(input.minutes))return fail(res,400,'Selecione uma duração válida.');
+   const minutes=input.minutes===undefined?60:input.minutes;
+   if(![15,30,45,60].includes(minutes))return fail(res,400,'Selecione uma duração válida.');
    // Only a currently published listing may receive a request from the public catalog.
    const {data:listing,error:listingError}=await db.from('sc_public_listings').select('advertiser_id').eq('id',input.listingId).eq('published',true).maybeSingle();
    if(listingError) throw listingError;
    if(!listing)return fail(res,404,'Este anúncio não está mais publicado. Abra novamente o perfil pela vitrine.');
    if(listing.advertiser_id===user.id)return fail(res,409,'Use outra conta verificada para solicitar uma sala privada neste perfil.');
    if (!(await advertiserEligible(listing.advertiser_id))) return fail(res,403,'Advertiser not eligible');
-   const {data,error} = await db.from('sc_live_private_requests').insert({advertiser_id:listing.advertiser_id,viewer_id:user.id,requested_minutes:input.minutes}).select('id,status,created_at').single();
+   const {data,error} = await db.from('sc_live_private_requests').insert({advertiser_id:listing.advertiser_id,viewer_id:user.id,requested_minutes:minutes}).select('id,status,created_at').single();
    if(error) throw error;
    return send(res,201,data);
   }

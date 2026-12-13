@@ -300,7 +300,7 @@ function catalogDistanceLabel(km){
   let nextOffset=0;
   async function loadFeatured(){
    const rows=await catalogRequest('sc_public_listings',{
-    select:fields,published:'eq.true',home_featured_position:'not.is.null',order:'home_featured_position.asc',limit:20
+    select:fields,published:'eq.true',home_featured_position:'not.is.null',or:'(home_featured_until.is.null,home_featured_until.gt.'+new Date().toISOString()+')',order:'home_featured_position.asc',limit:20
    });
    for(const item of rows){
     const card=profileCard(item,showcaseBadges);
@@ -314,7 +314,7 @@ function catalogDistanceLabel(km){
    more.disabled=true;
    try{
     const rows=await catalogRequest('sc_public_listings',{
-     select:fields,published:'eq.true',home_featured_position:'is.null',order:'published_at.desc,id.asc',offset:nextOffset,limit:pageSize+1
+     select:fields,published:'eq.true',or:'(home_featured_position.is.null,home_featured_until.lte.'+new Date().toISOString()+')',order:'published_at.desc,id.asc',offset:nextOffset,limit:pageSize+1
     });
     for(const item of rows.slice(0,pageSize)){
      if(shown.has(item.id))continue;

@@ -29,28 +29,8 @@ window.scReportListing=async function(listingId,button){
  }catch(e){alert('Não foi possível enviar: '+e.message)}
  finally{button.disabled=false}
 };
-function choosePrivateDuration(){
- return new Promise(resolve=>{
-  const dialog=el('dialog','auth-dialog');
-  dialog.setAttribute('aria-label','Duração da sala privada');
-  const form=el('form','auth-form');form.method='dialog';
-  const title=el('h2','','Solicitar sala privada');
-  const label=el('label','','Duração');
-  const select=el('select');
-  for(const minutes of [15,30,45]){
-   const option=el('option','',minutes+' minutos');option.value=String(minutes);select.append(option);
-  }
-  label.append(select);
-  const submit=el('button','btn','Enviar solicitação');submit.type='submit';
-  const cancel=el('button','auth-role','Cancelar');cancel.type='button';cancel.onclick=()=>dialog.close();
-  form.addEventListener('submit',event=>{event.preventDefault();dialog.close(select.value)});
-  form.append(title,label,submit,cancel);dialog.append(form);
-  dialog.addEventListener('close',()=>{
-   const minutes=Number(dialog.returnValue);
-   dialog.remove();resolve(minutes||null);
-  },{once:true});
-  document.body.append(dialog);dialog.showModal();
- });
+function confirmPrivateRequest(){
+ return confirm('Enviar solicitação de sala privada? A sessão começa quando os dois estiverem na sala.');
 }
 window.scRequestFromListing=async function(listingId,button,advertiserId){
  if(!scClient){alert('Autenticação indisponível.');return}
@@ -60,10 +40,9 @@ window.scRequestFromListing=async function(listingId,button,advertiserId){
  button.disabled=true;
  const previous=button.textContent;
  try{
-  const minutes=await choosePrivateDuration();
-  if(minutes===null)return;
+  if(!confirmPrivateRequest())return;
   button.textContent='Enviando solicitação…';
-  await call('/v1/live/private-requests','POST',{listingId,minutes});
+  await call('/v1/live/private-requests','POST',{listingId});
   alert('Solicitação enviada. Acompanhe em Ao Vivo, em Minhas solicitações privadas.');
  }
  catch(e){alert(e.message)}
@@ -308,9 +287,36 @@ const viewerSound=liveButton('Ativar som',async()=>{
  }
  if(activeViewer===playback)playback.syncSound();
 });
+function mountPrivateTimer(container,room,sdk){
+ const timer=el('p','sc-private-timer');
+ container.append(timer);
+ let elapsed=0,started=null;
+ function update(){
+  const now=performance.now();
+  if(room.state==='connected'&&room.remoteParticipants.size>0){
+   started??=now;
+  }else if(started!==null){
+   elapsed+=now-started;
+   started=null;
+  }
+  const seconds=Math.floor((elapsed+(started===null?0:now-started))/1000);
+  const label=[Math.floor(seconds/60),seconds%60].map(value=>String(value).padStart(2,'0')).join(':');
+  timer.textContent=started===null&&seconds===0?'Aguardando os dois participantes':'Tempo da sessão · '+label;
+ }
+ const events=[sdk.RoomEvent.ParticipantConnected,sdk.RoomEvent.ParticipantDisconnected,sdk.RoomEvent.ConnectionStateChanged];
+ for(const event of events)room.on(event,update);
+ const interval=setInterval(update,1000);
+ update();
+ return ()=>{
+  clearInterval(interval);
+  for(const event of events)room.off(event,update);
+  timer.remove();
+ };
+}
 function showViewer(room,sdk,mode,listing){
  const isPublic=mode==='public';
  const removeChat=mountRoomChat(isPublic?viewerFrame:viewerStage,room,sdk,isPublic?viewerControls:null);
+ const removeTimer=isPublic?null:mountPrivateTimer(viewerControls,room,sdk);
  const privateInvite=isPublic&&listing?.listingId?liveButton('Solicitar sala privada',()=>window.scRequestFromListing(listing.listingId,privateInvite,listing.advertiserId)):null;
  if(privateInvite)viewerControls.append(privateInvite);
  const event=sdk.RoomEvent.AudioPlaybackStatusChanged;
@@ -322,6 +328,7 @@ function showViewer(room,sdk,mode,listing){
   room.off(event,playback.syncSound);
   removeChat();
   privateInvite?.remove();
+  removeTimer?.();
   activeViewer=null;
   if(viewerDialog.open)viewerDialog.close();
   viewerStage.hidden=true;
@@ -566,7 +573,7 @@ function showHost(room,sdk,roomId,mode){
     const waiting=requests.filter(item=>item.status==='requested');
     feedback.textContent=waiting.length?'':'Nenhuma solicitação aguardando resposta.';
     for(const item of waiting){
-     const accept=liveButton('Encerrar pública e aceitar · '+item.requested_minutes+' min',async()=>{
+     const accept=liveButton('Encerrar pública e aceitar',async()=>{
       if(transitioning||connectedRoom!==room||!confirm('A transmissão pública será encerrada para preparar a sala privada. Continuar?'))return;
       transitioning=true;
       try{
@@ -586,7 +593,9 @@ function showHost(room,sdk,roomId,mode){
   controls.append(listRequests,liveRequests);
  }
  const removeChat=mountRoomChat(isPublic?hostFrame:stage,room,sdk,isPublic?controls:null);
+ const removeTimer=isPublic?null:mountPrivateTimer(controls,room,sdk);
  activeHost={room,close(){
+  removeTimer?.();
   removeChat();
   for(const event of events)room.off(event,sync);
   track?.detach(video);
@@ -624,7 +633,7 @@ async function load(){
   const [requests,ownRooms]=await Promise.all([call('/v1/live/private-requests/inbox'),call('/v1/live/rooms/mine')]);
   if(version!==loadVersion)return;
  const items=requests.requests||[];if(!items.length)inbox.append(el('p','','Nenhuma solicitação recebida.'));
- for(const item of items){const line=el('div','');line.append(el('span','', 'Solicitação '+item.id.slice(0,8)+' · '+item.requested_minutes+' min · '+item.status+' '));if(item.status==='requested'){for(const [label,action] of [['Aceitar','accept'],['Recusar','decline']]){const b=el('button','',label);b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await call('/v1/live/private-requests/respond','POST',{requestId:item.id,action});await load();if(action==='accept')status.textContent='Solicitação aceita. Clique em Iniciar transmissão na sala privada.'}catch(e){status.textContent=e.message;b.disabled=false}});line.append(b)}}inbox.append(line)}
+ for(const item of items){const line=el('div','');line.append(el('span','', 'Solicitação '+item.id.slice(0,8)+' · '+item.status+' '));if(item.status==='requested'){for(const [label,action] of [['Aceitar','accept'],['Recusar','decline']]){const b=el('button','',label);b.type='button';b.addEventListener('click',async()=>{b.disabled=true;try{await call('/v1/live/private-requests/respond','POST',{requestId:item.id,action});await load();if(action==='accept')status.textContent='Solicitação aceita. Clique em Iniciar transmissão na sala privada.'}catch(e){status.textContent=e.message;b.disabled=false}});line.append(b)}}inbox.append(line)}
  const list=ownRooms.rooms||[];if(!list.length)rooms.append(el('p','','Nenhuma sala cadastrada.'));
  const roomLabels={draft:'Preparada',scheduled:'Agendada',live:'Ao vivo',ended:'Encerrada',blocked:'Bloqueada',paused:'Pausada'};
  for(const room of list){

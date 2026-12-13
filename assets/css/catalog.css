@@ -346,3 +346,16 @@ header.sc-explore-heading{position:static;background:none;backdrop-filter:none;b
  position: relative;
  z-index: 1;
 }
+
+.sc-plan-cards { display: grid; gap: 16px; }
+.sc-plan-card { border: 1px solid #705535; border-radius: 14px; padding: clamp(16px, 3vw, 28px); background: #171315; }
+.sc-plan-card h3 { margin: 0; color: #f3d699; }
+.sc-plan-featured { border-color: #d5aa5b; }
+.sc-plan-periods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sc-plan-periods div { padding: 8px 12px; border: 1px solid #705535; border-radius: 8px; }
+.sc-plan-periods dt { font-size: .8rem; color: #c4b9ae; }
+.sc-plan-periods dd { margin: 0; color: #f3d699; font-weight: 700; }
+.sc-private-timer { margin: 0; color: #f3d699; font-variant-numeric: tabular-nums; }
+@media (min-width: 760px) {
+ .sc-plan-cards { grid-template-columns: 1fr 1fr; }
+}
