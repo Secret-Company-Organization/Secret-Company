@@ -380,3 +380,14 @@ header.sc-explore-heading{position:static;background:none;backdrop-filter:none;b
  color: #fff0d1;
  background: #191617;
 }
+
+#scHomeFeaturedTitle,
+#scHomeProfilesTitle {
+ width: fit-content;
+ max-width: 100%;
+ padding: 6px 12px;
+ border: 1px solid #6a5135;
+ border-radius: 8px;
+ background: #1b1718;
+ box-shadow: 0 3px 10px #0005;
+}
