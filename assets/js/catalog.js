@@ -244,7 +244,7 @@ function catalogDistanceLabel(km){
   }
   groups.get(code).append(profileCard(item,presenceBadges));
  }
- function profileCard(item,badges){
+ function profileCard(item,badges,showcase=false){
   const card=catalogNode('article','sc-real-card');
   const photo=catalogPhoto(item);
   const verified=catalogNode('span','sc-card-verified','✔');
@@ -259,6 +259,22 @@ function catalogDistanceLabel(km){
   const distance=Number.isFinite(item.distanceKm)?'≈ '+catalogDistanceLabel(item.distanceKm):'';
   caption.append(catalogNode('strong','',catalogName(item)),catalogNode('span','sc-card-location',district),badge);
   if(distance)caption.append(catalogNode('span','sc-card-distance',distance));
+  if(showcase){
+   const link=catalogNode('a','sc-home-card-link');
+   link.href='#/perfil/'+item.id;
+   const position=item.home_featured_position;
+   if(Number.isInteger(position)&&position>=1&&position<=20){
+    const rank=catalogNode('span','sc-home-featured-label','♛ '+position);
+    rank.setAttribute('aria-label','Destaque '+position);
+    photo.append(rank);
+   }
+   const live=catalogNode('span','sc-home-card-live hidden','◉ Ao vivo');
+   live.dataset.liveListing=item.id;live.hidden=true;
+   caption.append(live);
+   link.append(photo,caption);
+   card.append(link);
+   return card;
+  }
   const link=catalogNode('a','sc-card-link','Ver perfil');
   link.href='#/perfil/'+item.id;
   link.setAttribute('aria-label','Ver perfil de '+item.stage_name);
@@ -352,13 +368,11 @@ function catalogDistanceLabel(km){
   let nextOffset=0;
   async function loadFeatured(){
    const rows=await catalogRequest('sc_public_listings',{
-    select:fields,published:'eq.true',home_featured_position:'not.is.null',or:'(home_featured_until.is.null,home_featured_until.gt.'+new Date().toISOString()+')',order:'home_featured_position.asc',limit:20
+    select:fields+',home_featured_position',published:'eq.true',home_featured_position:'not.is.null',or:'(home_featured_until.is.null,home_featured_until.gt.'+new Date().toISOString()+')',order:'home_featured_position.asc',limit:20
    });
    for(const item of rows){
     showcaseProfiles.set(item.id,item);
-    const card=profileCard(item,showcaseBadges);
-    card.querySelector('.sc-real-cover-frame').append(catalogNode('span','sc-home-featured-label','Destaque'));
-    featured.append(card);
+    featured.append(profileCard(item,showcaseBadges,true));
    }
    featured.parentElement.hidden=!rows.length;
    if(rows.length)void refreshPresence();
@@ -372,7 +386,7 @@ function catalogDistanceLabel(km){
     for(const item of rows.slice(0,pageSize)){
      if(shown.has(item.id))continue;
      showcaseProfiles.set(item.id,item);
-     grid.append(profileCard(item,showcaseBadges));
+     grid.append(profileCard(item,showcaseBadges,true));
      shown.add(item.id);
     }
     nextOffset+=Math.min(pageSize,rows.length);

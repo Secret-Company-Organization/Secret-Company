@@ -310,12 +310,6 @@ header.sc-explore-heading{position:static;background:none;backdrop-filter:none;b
  border-color: #e2b862;
  box-shadow: 0 3px 14px #b7833229;
 }
-#scHomeFeatured .sc-real-cover-frame {
- aspect-ratio: 4 / 5;
-}
-#scExplorePreview .sc-real-cover-frame {
- aspect-ratio: 1;
-}
 .sc-home-featured-label {
  position: absolute;
  top: 8px;
@@ -334,17 +328,6 @@ header.sc-explore-heading{position:static;background:none;backdrop-filter:none;b
 }
 @media (min-width: 1100px) {
  #scHomeFeatured .sc-real-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-}
-
-:is(#scExplorePreview,#scHomeFeatured) .sc-real-card { position: relative; }
-:is(#scExplorePreview,#scHomeFeatured) .sc-card-link::after {
- content: '';
- position: absolute;
- inset: 0;
-}
-:is(#scExplorePreview,#scHomeFeatured) .sc-catalog-live-link {
- position: relative;
- z-index: 1;
 }
 
 .sc-plan-cards { display: grid; gap: 16px; }
@@ -399,3 +382,21 @@ header.sc-explore-heading{position:static;background:none;backdrop-filter:none;b
 .sc-home-online-profile { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; border-radius: 999px; border: 1px solid #547c64; }
 .sc-home-online-profile .sc-real-cover-frame { width: 34px; height: 34px; overflow: hidden; border-radius: 50%; margin: 0; background: #261e20; }
 .sc-home-online-profile img { width: 100%; height: 100%; object-fit: cover; }
+
+#scExplorePreview .sc-real-card { border-color: #463c39; }
+.sc-home-card-link { position: relative; display: block; text-decoration: none; color: #fff6e4; }
+.sc-home-card-link:focus-visible { outline: 2px solid #fff0ca; outline-offset: -3px; }
+#home .sc-home-card-link .sc-real-cover-frame { aspect-ratio: 2 / 3; }
+#home .sc-home-card-link .sc-card-caption {
+ position: absolute;
+ inset: auto 0 0;
+ padding: 32px 9px 9px;
+ gap: 2px;
+ background: linear-gradient(transparent, #110e11e8 48%, #110e11);
+}
+#home .sc-home-card-link .sc-card-caption strong { color: #fff8ed; font-size: clamp(.86rem, 1.45vw, 1.12rem); }
+#home .sc-home-featured-label { border: 1px solid #e2b862; border-radius: 999px; background: #1d150eea; color: #f9d88f; }
+.sc-home-card-live { color: #ffc0bb; font-weight: 700; }
+@media (hover: hover) {
+ .sc-home-card-link:hover .sc-real-cover { filter: brightness(1.12); }
+}
