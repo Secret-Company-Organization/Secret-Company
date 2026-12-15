@@ -71,8 +71,22 @@ function catalogDistanceLabel(km){
   wrap.append(select);form.append(wrap);
   return select;
  };
- const state=field('Estado'),city=field('Cidade'),neighborhood=field('Bairro');
- const button=catalogNode('button','btn','Buscar perfis');button.type='submit';form.append(button);
+ const nameLabel=catalogNode('label','','Buscar Perfil');
+ const nameInput=catalogNode('input');nameInput.type='search';nameInput.placeholder='Nome artístico';nameInput.maxLength=70;
+ nameLabel.append(nameInput);form.append(nameLabel);
+ form.setAttribute('aria-label','Buscar perfil por nome e localização');
+ const state=field('Estado *'),city=field('Cidade *'),neighborhood=field('Bairro');
+ state.required=true;city.required=true;
+ function category(label,values){
+  const select=field(label);
+  select.add(new Option('Todos',''));
+  for(const value of values)select.add(new Option(value,value));
+  return select;
+ }
+ const bodyType=category('Tipo de corpo',['Magro','Atlético','Musculoso','Mediano','Corpulento']);
+ const race=category('Raça/cor',['Branca','Preta','Parda','Amarela','Indígena']);
+ const audience=category('Categoria',['Homens','Mulheres','Pessoas trans']);
+ const button=catalogNode('button','btn','Buscar');button.type='submit';form.append(button);
  const refresh=catalogNode('button','sc-nav-action','Atualizar');refresh.type='button';
  refresh.setAttribute('aria-label','Atualizar resultados da busca');
  refresh.addEventListener('click',async()=>{refresh.disabled=true;try{await search()}finally{refresh.disabled=false}});
@@ -93,7 +107,7 @@ function catalogDistanceLabel(km){
  host.append(section);
  const option=(name,value)=>new Option(name,value);
  const reset=(select,label,disabled=false)=>{select.replaceChildren(option(label,''));select.disabled=disabled};
- reset(state,'Todos os estados');
+ reset(state,'Selecione o estado');
  for(const [code,name] of [...brazilianStates].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR')))state.add(option(name,code));
  reset(city,'Selecione um estado',true);
  reset(neighborhood,'Selecione uma cidade',true);
@@ -262,10 +276,19 @@ function catalogDistanceLabel(km){
   }).sort((a,b)=>a.distanceKm-b.distanceKm||a.id.localeCompare(b.id));
  }
  async function search(append=false){
+  if(!append&&(!state.value||!city.value)){
+   status.textContent='Selecione o estado e a cidade para buscar perfis.';
+   return;
+  }
   const sequence=++searchSequence;
   more.disabled=true;
   if(!append){
    filters={...(state.value?{state_code:'eq.'+state.value}:{}),...(city.value?{city:'eq.'+city.value}:{}),...(neighborhood.value?{neighborhood:'eq.'+neighborhood.value}:{})};
+   const name=nameInput.value.replace(/[^\p{L}\p{N} .'-]/gu,' ').trim();
+   if(name)filters.stage_name='ilike.*'+name+'*';
+   if(bodyType.value)filters.body_type='eq.'+bodyType.value;
+   if(race.value)filters.race_color='eq.'+race.value;
+   if(audience.value)filters.profile_category='eq.'+audience.value;
    offset=0;presenceRevision++;presenceBadges.clear();groups.clear();results.replaceChildren();more.hidden=true;
   }
   status.textContent='Buscando perfis…';
@@ -287,7 +310,19 @@ function catalogDistanceLabel(km){
   }catch {if(sequence===searchSequence)status.textContent='Não foi possível carregar os perfis. Tente novamente.'}
   finally {if(sequence===searchSequence)more.disabled=false}
  }
- form.addEventListener('submit',event=>{event.preventDefault();search()});
+ const homeSearch=document.getElementById('scHomeSearch');
+ function placeSearch(){
+  if(homeSearch&&(!location.hash||location.hash==='#inicio'))homeSearch.append(form);
+  else section.prepend(form);
+ }
+ window.addEventListener('hashchange',placeSearch);
+ placeSearch();
+ form.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!state.value||!city.value||!form.reportValidity())return;
+  if(location.hash!=='#explorar')location.hash='#explorar';
+  void search();
+ });
  more.addEventListener('click',()=>search(true));
  initShowcase();
  await search();
