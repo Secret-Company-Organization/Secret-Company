@@ -7,9 +7,17 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/base.css?v=login-choice-1"><link rel="stylesheet" href="/assets/css/routes.css?v=private-media-1">
 <link rel="stylesheet" href="/assets/css/catalog.css?v=plans-live-timer-1">
-<link rel="stylesheet" href="/assets/css/password-visibility.css?v=1"><script defer src="/assets/js/password-visibility.js?v=1"></script><link rel="stylesheet" href="/assets/css/navigation-actions.css?v=3"><script>
+<link rel="stylesheet" href="/assets/css/password-visibility.css?v=1"><script defer src="/assets/js/password-visibility.js?v=1"></script><link rel="stylesheet" href="/assets/css/navigation-actions.css?v=3"><style>
+#planos { display: none; }
+.sc-plans-route #planos { display: block; }
+.sc-plans-route #home { display: none; }
+</style><script>
 (function(){
  function syncHeader(){
+  const plans = location.hash === '#planos';
+  const wasPlans = document.documentElement.classList.contains('sc-plans-route');
+  document.documentElement.classList.toggle('sc-plans-route', plans);
+  if(wasPlans && (!location.hash || location.hash === '#inicio'))window.showHome?.();
   document.documentElement.classList.toggle('sc-home-header',!location.hash||location.hash==='#inicio');
  }
  syncHeader();
@@ -17,7 +25,7 @@
 })();
 </script></head>
 <body>
-<header id="scSiteHeader"><div class="nav"><a class="brand" href="#inicio" onclick="showHome()"><span class="crown">♛</span> SECRET COMPANY</a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar">Buscar</a><a href="#ao-vivo">Ao Vivo</a><a href="#planos" onclick="showHome()">Planos</a><a href="#/acompanhante">Anunciar</a><a class="btn sc-header-action" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
+<header id="scSiteHeader"><div class="nav"><a class="brand" href="#inicio" onclick="showHome()"><span class="crown">♛</span> SECRET COMPANY</a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar">Buscar</a><a href="#ao-vivo">Ao Vivo</a><a href="#planos">Planos</a><a href="#/acompanhante">Anunciar</a><a class="btn sc-header-action" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
  <a class="btn sc-mobile-login sc-header-action" href="#/entrar">Entrar</a>
  <details class="sc-mobile-menu" onclick="if(event.target.closest('a'))this.open=false">
   <summary class="sc-nav-action sc-header-action">Menu</summary>
@@ -25,7 +33,7 @@
    <div class="sc-mobile-menu-links"><a href="#inicio" onclick="showHome()">Início</a>
     <a href="#explorar">Buscar</a>
     <a href="#ao-vivo">Ao Vivo</a>
-    <a href="#planos" onclick="showHome()">Planos</a></div>
+    <a href="#planos">Planos</a></div>
    <div class="sc-mobile-menu-links sc-mobile-panel-links">
     <a href="#/assinante">Painel do Assinante</a>
     <a href="#/acompanhante">Painel do Acompanhante</a>
@@ -50,8 +58,10 @@
 <p id="scHomeProfilesStatus" role="status"></p>
 <button id="scHomeMore" class="btn outline" type="button" hidden>Carregar mais perfis</button>
 </section>
+<div class="note"><strong>Protótipo demonstrativo 18+.</strong> Perfis, idades, disponibilidades, verificações e imagens são fictícios. Sem cadastro, pagamentos, mensagens ou transmissões reais. Antes da operação serão necessários verificação de maioridade e identidade, consentimento, moderação e revisão jurídica.</div>
+</div>
 <section id="planos" class="sc-real-section sc-plans" aria-labelledby="scPlansTitle">
- <h2 id="scPlansTitle">Planos para acompanhantes</h2>
+ <div class="sc-explore-heading"><h2 id="scPlansTitle">Planos para acompanhantes</h2><a class="sc-nav-action" href="#inicio" onclick="showHome()">Voltar</a></div>
  <div class="sc-plan-cards">
   <article class="sc-plan-card">
    <h3>Plano Básico</h3>
@@ -72,8 +82,6 @@
   </article>
  </div>
 </section>
-<div class="note"><strong>Protótipo demonstrativo 18+.</strong> Perfis, idades, disponibilidades, verificações e imagens são fictícios. Sem cadastro, pagamentos, mensagens ou transmissões reais. Antes da operação serão necessários verificação de maioridade e identidade, consentimento, moderação e revisão jurídica.</div>
-</div>
 <section id="explorar" class="sc-explore-page hidden" aria-label="Explorar acompanhantes"><header class="sc-explore-heading"><h1>Explorar</h1><a class="sc-nav-action" href="#inicio" onclick="showHome()" aria-label="Voltar ao início">Voltar</a></header></section>
 <section id="ao-vivo" class="sc-live-page hidden" aria-label="Secret Live"><div class="sc-live-page-heading"><h1>Ao vivo</h1><a class="sc-nav-action" href="#explorar" aria-label="Voltar para explorar">Voltar</a></div></section>
 <div id="profilePage" class="hidden"><button type="button" class="sc-nav-action" onclick="showHome()" aria-label="Voltar ao início">Voltar</button><div class="detail"><div class="detail-photo" role="img" aria-label="Ilustração abstrata de perfil fictício">♟</div><div><div class="eyebrow" id="detailTier">Destaque</div><h1 id="detailName">Perfil</h1><p id="detailMeta"></p><span class="pill">Perfil fictício • não verificado</span><div class="actions"><button class="btn" onclick="demo('Chat')">Conversar</button><button class="btn outline" onclick="demo('Solicitar sala privada')">Solicitar Sala Privada</button></div><div class="tabs" role="tablist" aria-label="Informações do perfil"><button class="active" onclick="tab('sobre',this)">Sobre</button><button onclick="tab('galeria',this)">Galeria</button><button onclick="tab('aovivo',this)">Ao Vivo</button><button onclick="tab('planos',this)">Planos</button><button onclick="tab('avaliacoes',this)">Avaliações</button></div><div class="tab-panel" id="tabContent" role="tabpanel" aria-live="polite"></div></div></div></div>
