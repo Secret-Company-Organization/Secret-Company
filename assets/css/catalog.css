@@ -400,3 +400,32 @@ header.sc-explore-heading{position:static;background:none;backdrop-filter:none;b
 @media (hover: hover) {
  .sc-home-card-link:hover .sc-real-cover { filter: brightness(1.12); }
 }
+
+/* Individual published profile */
+#scRealProfilePage { max-width: 960px; margin-inline: auto; }
+#scRealProfilePage .sc-profile-header { min-height: clamp(245px, 43vw, 380px); }
+#scRealProfilePage h1 { font: 500 clamp(34px, 6vw, 56px)/1.05 'Playfair Display', serif; color: #fff1d6; }
+.sc-profile-highlight:not([hidden]) {
+ display: inline-block;
+ margin-bottom: 9px;
+ padding: 3px 9px;
+ color: #f6d899;
+ border: 1px solid #c99b58;
+ background: #21170ecc;
+ border-radius: 999px;
+ font-weight: 700;
+}
+.sc-profile-identity .sc-profile-location { color: #fff1d6; }
+.sc-profile-actions .btn { border-radius: 999px; }
+.sc-profile-actions .btn[aria-pressed="true"] { background: #382915; color: #ffe1a0; }
+.sc-profile-sections button { flex: 1 1 0; }
+.sc-profile-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(132px, 27%); align-items: start; gap: 12px; }
+.sc-profile-about-intro h2 { margin: 0 0 8px; }
+.sc-profile-about-intro p { margin: 0; white-space: pre-line; }
+.sc-profile-trust { padding: 10px; border: 1px solid #735b3b; border-radius: 10px; background: #20191b; text-align: center; }
+.sc-profile-trust .sc-profile-verified { margin: 0; font-weight: 700; }
+.sc-profile-trust p { margin: 4px 0 0; font-size: .79rem; }
+.sc-profile-report { margin-top: 8px; text-decoration: underline; }
+@media (max-width: 380px) {
+ .sc-profile-summary { grid-template-columns: 1fr; }
+}

@@ -415,10 +415,11 @@ function catalogDistanceLabel(km){
  const portrait=catalogNode('div','sc-profile-portrait');
  const identity=catalogNode('div','sc-profile-identity');
  const heading=catalogNode('h1');
+ const highlight=catalogNode('span','sc-profile-highlight');highlight.hidden=true;
  const verified=catalogNode('span','sc-profile-verified','✔ Perfil verificado');
  const city=catalogNode('p','sc-profile-location');
  const presence=catalogNode('p','sc-profile-presence');
- identity.append(heading,verified,city,presence);
+ identity.append(highlight,heading,city,presence);
  header.append(portrait,identity);
 
  const actions=catalogNode('div','sc-profile-actions');
@@ -431,15 +432,21 @@ function catalogDistanceLabel(km){
  const feedback=catalogNode('p','sc-profile-feedback');feedback.setAttribute('role','status');
  const links=catalogNode('nav','sc-profile-sections');links.setAttribute('aria-label','Seções do perfil');
  const aboutLink=catalogNode('button','', 'Sobre');
- const photoLink=catalogNode('button','', 'Foto principal');
+ const photoLink=catalogNode('button','', 'Galeria');
  for(const button of [aboutLink,photoLink])button.type='button';
  links.append(aboutLink,photoLink);
  const about=catalogNode('section','sc-profile-about');
  const bio=catalogNode('p');
  const report=catalogNode('button','sc-profile-report','Denunciar anúncio');report.type='button';
- about.append(catalogNode('h2','','Sobre mim'),bio,report);
+ const aboutIntro=catalogNode('div','sc-profile-about-intro');
+ aboutIntro.append(catalogNode('h2','','Sobre mim'),bio);
+ const trust=catalogNode('aside','sc-profile-trust');
+ trust.append(verified,catalogNode('p','','Identidade confirmada pela plataforma.'));
+ const summary=catalogNode('div','sc-profile-summary');
+ summary.append(aboutIntro,trust);
+ about.append(summary,report);
  const photoPanel=catalogNode('section','sc-profile-about');
- photoPanel.append(catalogNode('h2','','Foto principal'));
+ photoPanel.append(catalogNode('h2','','Galeria'));
  function showPhoto(show){
   about.hidden=show;photoPanel.hidden=!show;
   aboutLink.setAttribute('aria-pressed',String(!show));photoLink.setAttribute('aria-pressed',String(show));
@@ -493,21 +500,26 @@ function catalogDistanceLabel(km){
   page.classList.remove('hidden');heading.textContent='Carregando perfil…';
   city.textContent='';presence.textContent='';presence.classList.remove('is-online');feedback.textContent='';
   portrait.replaceChildren();photoPanel.querySelector('.sc-real-cover-frame')?.remove();
-  verified.hidden=true;actions.hidden=true;links.hidden=true;about.hidden=true;photoPanel.hidden=true;
+  highlight.hidden=true;actions.hidden=true;links.hidden=true;about.hidden=true;photoPanel.hidden=true;
   const hash='#/perfil/'+id;if(location.hash!==hash)location.hash=hash;
   window.scrollTo(0,0);
   try{
    const [item]=await catalogRequest('sc_public_listings',{
-    select:'id,advertiser_id,stage_name,displayed_age,city,state_code,neighborhood,bio',published:'eq.true',id:'eq.'+id,limit:1
+    select:'id,advertiser_id,stage_name,displayed_age,city,state_code,neighborhood,bio,home_featured_position,home_featured_until',published:'eq.true',id:'eq.'+id,limit:1
    });
    if(revision!==version)return;
    if(!item){heading.textContent='Perfil não encontrado';return}
    heading.textContent=catalogName(item);city.textContent=locationText(item);
+   const position=item.home_featured_position;
+   const featured=Number.isInteger(position)&&position>=1&&position<=20&&
+    (!item.home_featured_until||Date.parse(item.home_featured_until)>Date.now());
+   highlight.hidden=!featured;
+   highlight.textContent=featured?'♛ Destaque '+position:'';
    portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));
    bio.textContent=item.bio||'Apresentação ainda não informada.';
    profileLive?.remove();
    profileLive=catalogLiveLink(item.id);actions.prepend(profileLive);
-   verified.hidden=false;actions.hidden=false;links.hidden=false;showPhoto(false);
+   actions.hidden=false;links.hidden=false;showPhoto(false);
    chat.disabled=false;favorite.disabled=false;showFavorite(false);
    chat.onclick=()=>withUser(chat,revision,async(client,userId)=>{
     if(userId===item.advertiser_id)throw Error('Este é seu próprio perfil.');
