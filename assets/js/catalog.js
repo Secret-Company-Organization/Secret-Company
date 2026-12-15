@@ -189,7 +189,20 @@ function catalogDistanceLabel(km){
  });
 
  const groups=new Map();
- const presenceBadges=new Map(),showcaseBadges=new Map();
+ const presenceBadges=new Map(),showcaseBadges=new Map(),showcaseProfiles=new Map();
+ function renderHomeOnline(){
+  const list=document.getElementById('scHomeOnlineList');
+  if(!list)return;
+  const online=[...showcaseProfiles.values()].filter(item=>showcaseBadges.get(item.id)?.classList.contains('is-online'));
+  const links=online.map(item=>{
+   const link=catalogNode('a','sc-home-online-profile');
+   link.href='#/perfil/'+item.id;
+   link.append(catalogPhoto(item),catalogNode('span','',catalogName(item)));
+   return link;
+  });
+  const unavailable=[...showcaseBadges.values()].some(badge=>!badge.classList.contains('is-online')&&!badge.classList.contains('is-offline'));
+  list.replaceChildren(...(links.length?links:[catalogNode('p','',unavailable?'Status online indisponível.':'Nenhum perfil da vitrine online agora.')]));
+ }
  let presenceRevision=0;
  async function refreshPresence(){
   for(const container of [results,document.getElementById('scHomeProfiles'),document.getElementById('scHomeFeaturedProfiles')]){
@@ -212,6 +225,7 @@ function catalogDistanceLabel(km){
     }
    }catch {if(revision===presenceRevision)for(const id of batch)for(const badge of [presenceBadges.get(id),showcaseBadges.get(id)]){if(badge){badge.textContent='Status indisponível';badge.classList.remove('is-online','is-offline')}}}
   }
+  if(revision===presenceRevision&&showcaseProfiles.size)renderHomeOnline();
  }
  const refreshVisiblePresence=()=>{
   if(document.visibilityState==='visible'&&(!host.closest('.hidden')||!document.getElementById('home')?.classList.contains('hidden'))&&!document.body.classList.contains('sc-workspace-route'))refreshPresence();
@@ -341,6 +355,7 @@ function catalogDistanceLabel(km){
     select:fields,published:'eq.true',home_featured_position:'not.is.null',or:'(home_featured_until.is.null,home_featured_until.gt.'+new Date().toISOString()+')',order:'home_featured_position.asc',limit:20
    });
    for(const item of rows){
+    showcaseProfiles.set(item.id,item);
     const card=profileCard(item,showcaseBadges);
     card.querySelector('.sc-real-cover-frame').append(catalogNode('span','sc-home-featured-label','Destaque'));
     featured.append(card);
@@ -356,6 +371,7 @@ function catalogDistanceLabel(km){
     });
     for(const item of rows.slice(0,pageSize)){
      if(shown.has(item.id))continue;
+     showcaseProfiles.set(item.id,item);
      grid.append(profileCard(item,showcaseBadges));
      shown.add(item.id);
     }
@@ -363,6 +379,7 @@ function catalogDistanceLabel(km){
     more.hidden=rows.length<=pageSize;
     feedback.textContent=shown.size?'':'Nenhum acompanhante publicado nesta seção.';
     if(shown.size)void refreshPresence();
+    else if(!showcaseProfiles.size)renderHomeOnline();
    }catch{
     feedback.textContent='Não foi possível carregar os acompanhantes. Tente novamente.';
     more.hidden=false;

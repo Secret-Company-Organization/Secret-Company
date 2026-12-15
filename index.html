@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/base.css?v=login-choice-1"><link rel="stylesheet" href="/assets/css/routes.css?v=private-media-1">
-<link rel="stylesheet" href="/assets/css/catalog.css?v=home-profile-headings-1">
+<link rel="stylesheet" href="/assets/css/catalog.css?v=home-online-order-1">
 <link rel="stylesheet" href="/assets/css/password-visibility.css?v=1"><script defer src="/assets/js/password-visibility.js?v=1"></script><link rel="stylesheet" href="/assets/css/navigation-actions.css?v=3"><style>
 #planos { display: none; }
 .sc-plans-route #planos { display: block; }
@@ -45,20 +45,24 @@
 <main class="container">
 <div id="home">
 <div class="hero" id="inicio"><img class="sc-editorial-photo" src="/assets/images/secret-company-hero.webp" width="760" height="1140" fetchpriority="high" alt=""><div><h1>Encontros, companhia e <em>experiências exclusivas.</em></h1><p>Encontre acompanhantes verificados na sua região.</p><div class="actions"><a class="btn" href="#explorar">Buscar acompanhantes</a><a class="btn outline" href="#ao-vivo">Conhecer salas ao vivo</a></div></div></div>
-<div class="features"><div class="feature"><span>◇</span> Perfis verificados</div><div class="feature"><span>♢</span> Privacidade e segurança</div><div class="feature"><span>♛</span> Acesso Premium</div><div class="feature"><span>◉</span> Salas ao vivo</div></div>
+<section id="scHomeOnline" aria-labelledby="scHomeOnlineTitle">
+ <h2 id="scHomeOnlineTitle">Perfis online agora</h2>
+ <div id="scHomeOnlineList"><p>Consultando perfis online…</p></div>
+</section>
+<div id="scHomeSearch"></div>
 <section id="scLegacyShowcase" class="hidden"><div class="section-head"><div><div class="eyebrow">Seleção exclusiva</div><h2>Destaques Premium (15–20)</h2><p>Posições publicitárias identificadas. Os níveis 15–20 têm recursos reservados a assinantes.</p></div></div><div class="filters"><input id="search" type="search" placeholder="Buscar por nome ou cidade" aria-label="Buscar perfis"><select id="city" aria-label="Filtrar cidade"><option value="">Todas as cidades</option><option>São Paulo</option><option>Curitiba</option><option>Rio de Janeiro</option></select><select id="tier" aria-label="Filtrar categoria"><option value="">Todos os destaques</option><option value="alto">Destaques 15–20</option><option value="regular">Destaques 1–14</option></select></div><div class="grid" id="featured"></div><div class="section-head" style="margin-top:45px"><div><h2>Outros Perfis (1–14)</h2><p>Conheça mais acompanhantes no catálogo demonstrativo.</p></div></div><div class="grid" id="others"></div><p id="empty" class="muted hidden">Nenhum perfil encontrado para os filtros escolhidos.</p></section>
 
 <section id="scHomeFeatured" class="sc-real-section" aria-labelledby="scHomeFeaturedTitle" hidden>
 <div class="sc-explore-heading"><h2 id="scHomeFeaturedTitle">Perfis em Destaque</h2></div>
 <div class="sc-real-grid" id="scHomeFeaturedProfiles"></div>
 </section>
-<div id="scHomeSearch"></div>
 <section id="scExplorePreview" class="sc-real-section" aria-labelledby="scHomeProfilesTitle">
 <div class="sc-explore-heading"><h2 id="scHomeProfilesTitle">Perfis Verificados</h2></div>
 <div class="sc-real-grid" id="scHomeProfiles"></div>
 <p id="scHomeProfilesStatus" role="status"></p>
 <button id="scHomeMore" class="btn outline" type="button" hidden>Carregar mais perfis</button>
 </section>
+<div class="features"><div class="feature"><span>◇</span> Perfis verificados</div><div class="feature"><span>♢</span> Privacidade e segurança</div><div class="feature"><span>♛</span> Acesso Premium</div><div class="feature"><span>◉</span> Salas ao vivo</div></div>
 <div class="note"><strong>Protótipo demonstrativo 18+.</strong> Perfis, idades, disponibilidades, verificações e imagens são fictícios. Sem cadastro, pagamentos, mensagens ou transmissões reais. Antes da operação serão necessários verificação de maioridade e identidade, consentimento, moderação e revisão jurídica.</div>
 </div>
 <section id="planos" class="sc-real-section sc-plans" aria-labelledby="scPlansTitle">
@@ -98,7 +102,7 @@
 <div id="staffMediaPane" class="account-interest"><div id="staffMedia" class="draft-grid"></div></div>
 </section><p class="auth-note">Conteúdo adulto, recursos Premium e publicação de anúncios permanecem indisponíveis até verificação de idade, identidade e aprovação.</p></section><p class="auth-note">O cadastro e o login utilizam Supabase Auth. A declaração de 18 anos não substitui a verificação de idade; perfis de acompanhantes e recursos adultos permanecem bloqueados até validação e aprovação.</p></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.min.js"></script><script defer src="/assets/js/password-reset-feedback.js?v=1"></script><script defer src="/assets/js/app.js?v=plans-live-timer-1"></script>
 
-<script defer src="/assets/js/catalog.js?v=profile-search-row-1"></script>
+<script defer src="/assets/js/catalog.js?v=home-online-order-1"></script>
 <link rel="stylesheet" href="/assets/css/live.css?v=live-compact-1">
 <script defer src="/assets/js/live.js?v=live-compact-1"></script>
 <script defer src="/assets/js/workspaces.js?v=nav-actions-1"></script><script defer src="/assets/js/routes.js?v=access-retry-1"></script></body></html>
