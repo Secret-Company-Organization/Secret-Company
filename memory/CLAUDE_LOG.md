@@ -64,6 +64,18 @@ Branch: dev/claude-backend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - PR ou SHA: sem alteração de código, só este registro. SHA no comentário da issue #6.
 - Status: PRONTO PARA REVISÃO DE MAX — proposta revisada entregue, nenhuma correção implementada, aguardando autorização final.
 
+## 20/12/2026 — #6/#7 — decisões de Max e abertura da issue #7 (11 tabelas)
+- Agente / branch: Claude Code, dev/claude-backend. Decisões de Max sobre a proposta revisada da #6: (1) profile_category recebe o mesmo nível de proteção/consentimento de race_color, por precaução; (2) body_type fica como atributo opcional, sujeito a avaliação futura de necessidade/privacidade (sem mudança de grant por ora); (3) abrir issue P0 separada para o achado adicional das 11 tabelas (item 6 da #6) — autorizado só diagnóstico em leitura, não implementação.
+- Resultado: criada a issue #7 (https://github.com/Secret-Company-Organization/Secret-Company/issues/7) com o escopo pedido por Max (auditoria de anon/authenticated/PUBLIC, todos os 7 verbos, pg_default_acl e papéis proprietários, RLS/SECURITY DEFINER/views/acessos indiretos, priorização de identidade/staff, proposta de menor privilégio por tabela, testes negativos e rollback seguro sem reabrir grant excessivo). Diagnóstico inicial já postado como comentário na #7 (reaproveitando evidência da #1/#6 + 3 verificações novas: nenhum grant para PUBLIC nas 11 tabelas; todas de propriedade de postgres; funções SECURITY DEFINER que tocam essas tabelas são as já revisadas na auditoria #1, sem view envolvida).
+  - Tabela de privilégio mínimo proposto por tabela registrada na issue #7 (não implementada): sc_identity_reviews e sc_staff → só SELECT para authenticated, nada para anon (escrita só via função já existente); sc_conversation_* e sc_subscriber_* → só os verbos que a RLS de fato usa hoje (INSERT/SELECT/DELETE ou SELECT/UPDATE conforme a tabela, nunca TRUNCATE/REFERENCES/TRIGGER).
+  - Rollback para a #7: conforme instrução de Max, NÃO reabrir o grant excessivo original; se algo quebrar, adicionar grant mínimo específico faltante, nunca grant all.
+  - Dependência registrada (não implica ação minha): filtro client-side em assets/js/catalog.js (race_color/body_type/profile_category) depende de coordenação futura com Codex — não toquei na issue #5 nem em arquivos do Codex.
+- Validação realizada e resultado: só leitura (information_schema.table_privileges com grantee=PUBLIC, pg_class para owner, pg_proc/pg_get_functiondef para funções SECURITY DEFINER que referenciam as 11 tabelas) no projeto correto (mqtzyuusvninahljvvwf).
+- Não testado / limitações: testes negativos de autorização da #7 não executados (exigem aplicar a correção); proposta de menor privilégio ainda não tem o SQL completo redigido (fica para quando Max autorizar a implementação); decisão sobre quando/como coordenar com Codex o filtro de catalog.js não é minha.
+- Dependências / próximo passo: autorização de Max para implementar a correção da #6 (com profile_category protegido como race_color, body_type sem mudança) e, separadamente, para investigar/implementar a #7.
+- PR ou SHA: sem alteração de código, só este registro. SHA no comentário desta entrada.
+- Status: ISSUE #7 CRIADA, DIAGNÓSTICO INICIAL ENTREGUE — aguardando autorização de Max para qualquer implementação (#6 e #7).
+
 ## Modelo para cada tarefa
 - Data / issue / tarefa:
 - Agente / branch:
