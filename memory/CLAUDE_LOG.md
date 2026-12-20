@@ -126,6 +126,15 @@ Branch: dev/claude-backend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - PR ou SHA: commit do rename + aplicação nesta branch; SHA no comentário da issue #7. Nenhum PR aberto, sem merge, sem deploy.
 - Status: CONCLUÍDO (aplicação ao banco) — testes de privilégio efetivo 77/77 conformes; aguardando aceite final de Max.
 
+## 20/12/2026 — #6/#7 — PR aberto para dev/v2-experiencia
+- Agente / branch: Claude Code, dev/claude-backend. Max aceitou as correções das issues #6 e #7 e autorizou explicitamente "abrir o PR para dev/v2-experiencia".
+- Resultado e arquivos: PR #8 aberto (`dev/claude-backend` → `dev/v2-experiencia`): https://github.com/Secret-Company-Organization/Secret-Company/pull/8. Descrição cobre as três issues trabalhadas nesta branch (achado 3 da #1, #6 e #7), lista as 3 migrations incluídas (uma delas, da #1, só como arquivo — não aplicada a nenhum banco), resume validação e limitações conhecidas (sem teste funcional fim a fim com sessão real; dependência pendente de frontend para os filtros de `race_color`/`profile_category` em `assets/js/catalog.js`, a coordenar futuramente com o Codex).
+- Validação realizada e resultado: nenhuma validação nova nesta etapa — reaproveitei os resultados já registrados nas entradas anteriores (#1/#6/#7).
+- Não testado / limitações: as mesmas já registradas nas entradas de #1/#6/#7; nada novo introduzido por esta etapa.
+- Dependências / próximo passo: aguardar revisão/decisão do integrador sobre o PR #8. Nenhuma ação de merge ou deploy foi ou será feita por mim.
+- PR ou SHA: PR #8 (https://github.com/Secret-Company-Organization/Secret-Company/pull/8), sem merge.
+- Status: PR ABERTO — aguardando revisão do integrador. Sem merge, sem deploy.
+
 ## Modelo para cada tarefa
 - Data / issue / tarefa:
 - Agente / branch:
