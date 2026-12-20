@@ -90,6 +90,15 @@ Branch: dev/claude-backend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - PR ou SHA: commit nesta branch; SHA no comentário da issue #6.
 - Status: PRONTO PARA INTEGRAÇÃO (arquivo) — implementação escrita e revisada estaticamente; aplicação ao banco aguarda autorização separada.
 
+## 20/12/2026 — #6 — migration aplicada ao Supabase do Secret Company
+- Agente / branch: Claude Code, dev/claude-backend. Max autorizou explicitamente "a aplicação da migration no Supabase do Secret Company" (autorização separada da implementação/escrita do arquivo). Projeto confirmado de novo antes de aplicar (get_project: mqtzyuusvninahljvvwf, ACTIVE_HEALTHY) e aplicado via apply_migration.
+- Resultado: migration aplicada com sucesso (apply_migration retornou success=true). Supabase atribuiu a versão `20261220223010` (diferente do timestamp do arquivo local, `20261220230500`) — renomeei o arquivo local (`git mv`) para `20261220223010_protect_sensitive_catalog_attributes.sql` para não repetir a divergência repo-vs-banco já apontada na auditoria original.
+- Validação realizada e resultado (testes de permissão efetiva, prometidos na proposta, executados agora via `has_column_privilege`/`has_function_privilege`/`has_table_privilege`): `anon` e `authenticated` perderam SELECT direto em `race_color`/`profile_category` (ambos false, antes true); `anon` perdeu SELECT em `cover_storage_path` (false, antes true); `body_type` e `city` continuam SELECT para `anon`/`authenticated` (true, sem regressão nos campos públicos normais); `anon` não pode executar `sc_public_listing_sensitive_attributes` (false) mas `authenticated` pode (true); `authenticated` pode ler a própria linha de `sc_sensitive_attribute_consent` (true) e `anon` não tem nenhum acesso à tabela (false). Todos os resultados bateram exatamente com o esperado na proposta.
+- Não testado / limitações: não simulei uma sessão real de usuário (JWT) chamando `sc_set_sensitive_attribute_consent`/`sc_set_advertiser_sensitive_attribute`/`sc_public_listing_sensitive_attributes` fim a fim — os testes acima são de privilégio efetivo (grant-level), não de comportamento funcional completo; não criei nem alterei nenhuma linha/dado real para não escrever dado pessoal de teste. Não há ainda UI/rota de frontend chamando essas funções (dependência registrada para Codex, fora do meu escopo, sem tocar na #5). Achado adicional do item 6 da proposta original (11 tabelas) segue como issue #7 separada, não implementado.
+- Dependências / próximo passo: nenhuma ação minha pendente para a #6 além de aguardar aceite de Max; próximo passo real depende de Max/integrador decidir sobre a #7 (11 tabelas) e sobre quando coordenar com Codex o filtro de catalog.js que ficou sem fonte de dado direta para race_color/profile_category.
+- PR ou SHA: commit do rename nesta branch (sem mudança de conteúdo SQL); SHA no comentário da issue #6. Nenhum PR aberto, sem merge, sem deploy.
+- Status: CONCLUÍDO (aplicação ao banco) — aguardando aceite final de Max; implementação de frontend e a issue #7 seguem pendentes, não fazem parte desta entrega.
+
 ## Modelo para cada tarefa
 - Data / issue / tarefa:
 - Agente / branch:
