@@ -108,6 +108,15 @@ Branch: dev/claude-backend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - PR ou SHA: sem alteração de código nesta rodada; SHA deste commit (apenas atualização de memória) a ser informado no comentário da issue #7.
 - Status: PROPOSTA REGISTRADA PARA PLANEJAMENTO — aguardando autorização de Max para implementação e aplicação.
 
+## 20/12/2026 — #7 — implementação da correção (arquivo, não aplicada ao banco)
+- Agente / branch: Claude Code, dev/claude-backend. Max autorizou "a implementação da correção da Issue #7" — interpretado, pelo mesmo padrão já confirmado na #6, como escrever/commitar o arquivo de migration sem aplicar ao Supabase; aplicação depende de autorização separada.
+- Resultado e arquivos: nova migration `supabase/migrations/20261220234500_least_privilege_default_tables.sql` (arquivo, não aplicada a nenhum banco). Implementa exatamente o SQL já publicado na proposta da issue #7 (comentário https://github.com/Secret-Company-Organization/Secret-Company/issues/7#issuecomment-7895934405): para cada uma das 11 tabelas, `revoke all ... from anon, authenticated;` seguido de `grant <verbos mínimos> ... to authenticated;` — `anon` sem nenhum privilégio nas 11 tabelas. Nenhum outro arquivo alterado.
+- Validação realizada e resultado: revisão estática do SQL (nomes de tabela/verbos conferidos contra a matriz já auditada na issue #7; sem erros de sintaxe óbvios — parênteses e vírgulas revisados). Sem execução em banco local ou remoto — não autorizado nesta tarefa.
+- Não testado / limitações: não aplicada a nenhum ambiente; os testes de `has_table_privilege`/funcionais descritos na proposta ainda não foram executados (dependem da aplicação); não há `supabase db lint`/dry-run disponível neste checkout.
+- Dependências / próximo passo: aguardar autorização de Max para "aplicação da migration no Supabase do Secret Company", igual ao padrão da #6; depois disso, rodar os testes de privilégio efetivo já descritos na proposta e reportar o resultado.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue #7. Nenhum PR aberto, sem merge, sem deploy.
+- Status: PRONTO PARA APLICAÇÃO — arquivo de migration revisado estaticamente; aguardando autorização expressa de Max para aplicar ao banco.
+
 ## Modelo para cada tarefa
 - Data / issue / tarefa:
 - Agente / branch:
