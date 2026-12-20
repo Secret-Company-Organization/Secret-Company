@@ -13,3 +13,10 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - Dependências / próximo passo:
 - PR ou SHA (registrar SHA no comentário da issue após commit):
 - Status:
+
+
+## 20/12/2026 — #3 — Codex em dev/codex-frontend
+- assets/css/base.css e memory/CODEX_LOG.md. Quebra de mensagens longas e foco visível nos diálogos de autenticação e recuperação.
+- Conferência estática dos seletores, campos, botões e regiões de status com aria-live nos dois diálogos. git diff --check sem erros.
+- Chromium indisponível no ambiente e navegador remoto sem conexão local. Pendente validar foco por teclado, erro, carregamento e sessão expirada em 320, 375 e 1280 px. Sem autenticação real ou banco.
+- Aguardando revisão e teste visual pelo integrador. SHA no comentário da issue. Sem merge ou deploy.
