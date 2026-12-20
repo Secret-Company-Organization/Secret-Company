@@ -27,3 +27,12 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - Simulação tipográfica Qt offline com DejaVu Sans 16 px e quebra de palavras longas. As 18 combinações de carregamento, sessão expirada e erro com 120 caracteres consecutivos couberam nas larguras estimadas dos dois diálogos em 320, 375 e 1280 px.
 - Pendente validação visual em navegador e navegação por Tab. Ambiente bloqueou sockets locais para iniciar a sessão gráfica. A simulação não testa a cascata CSS nem o fluxo real.
 - PR #4 segue em rascunho para revisão e validação. SHA no comentário da issue. Sem merge ou deploy.
+
+## 20/12/2026 — #5 — responsividade e acessibilidade em painéis genéricos
+- Agente / branch: ChatGPT/Codex, dev/codex-frontend. Ordem expressa de Max na conversa; reserva e início registrados na issue #5.
+- Resultado e arquivos: alteração CSS localizada em assets/css/routes.css. Regras de min-width:0 e quebra de conteúdo longo em cabeçalhos, cartões, listas e mensagens dos painéis; controles de navegação e ações com área mínima de 44px, quebra de texto e foco visível de 3px; ajustes responsivos em até 520px para margens, botões e métricas. Não houve alteração de lógica, autenticação, contratos, dados, outro agente ou proteção.
+- Validação realizada: conferência estática dos seletores com o CSS preexistente, escopo do diff e ausência de whitespace final nas novas regras; revisão de especificidade e das larguras 320, 375 e 1280px como alvos de homologação. Nenhuma evidência de testes visuais reais é reivindicada.
+- Não testado / limitações: browser real e navegação Tab/Shift+Tab com leitor de tela não executados nesta sessão; 320, 375 e 1280px ainda exigem revisão visual do integrador. CSS não assegura acessibilidade total sem teste com DOM/browser.
+- Dependências / próximo passo: integrar somente após homologação do integrador; PR #4 (mesma branch) ainda rascunho e contém mudanças anteriores da #3. Não fazer merge/deploy.
+- SHA/PR: SHA no comentário da issue #5; revisar PR #4 atualizado pela mesma branch sem confundir escopos.
+- Status: PRONTO PARA REVISÃO / HOMOLOGAÇÃO VISUAL PENDENTE.
