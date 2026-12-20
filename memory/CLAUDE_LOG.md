@@ -76,6 +76,20 @@ Branch: dev/claude-backend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - PR ou SHA: sem alteração de código, só este registro. SHA no comentário desta entrada.
 - Status: ISSUE #7 CRIADA, DIAGNÓSTICO INICIAL ENTREGUE — aguardando autorização de Max para qualquer implementação (#6 e #7).
 
+## 20/12/2026 — #6 — implementação da correção (arquivo, não aplicada ao banco)
+- Agente / branch: Claude Code, dev/claude-backend. Max autorizou "a implementação da correção da Issue #6". Interpretação, consistente com o padrão já usado no item 3 da #1 (commit 4131931): implementar = escrever/commitar a migration nesta branch; aplicar ao banco é um passo à parte que não foi autorizado explicitamente nesta mensagem ("aplicação de migration" foi sempre tratada como autorização separada nesta issue). Não executei nenhum SQL no Supabase nesta etapa.
+- Resultado e arquivos: nova migration supabase/migrations/20261220230500_protect_sensitive_catalog_attributes.sql, implementando a proposta revisada aprovada por Max, com as decisões: profile_category recebe o mesmo tratamento de race_color (consentimento); body_type permanece no grant público normal, sem mudança.
+  - `revoke select on sc_public_listings from anon, authenticated` + `grant select` explícito só nas colunas seguras (sem cover_storage_path, race_color, profile_category).
+  - Nova tabela `sc_sensitive_attribute_consent` (user_id, race_color_consented_at, profile_category_consented_at), RLS self-only.
+  - `sc_set_sensitive_attribute_consent(p_field,p_consent)`: self-service, zera o valor armazenado ao revogar.
+  - `sc_set_advertiser_sensitive_attribute(p_field,p_value)`: self-service, só funciona com consentimento já registrado.
+  - `sc_public_listing_sensitive_attributes(p_listing_id)`: substitui o SELECT direto removido; devolve cada campo só se houver consentimento; grant só para `authenticated` por ora (decisão de exposição a `anon` fica para Max/jurídico, conforme já registrado na proposta).
+- Validação realizada e resultado: revisão estática linha a linha (parênteses/$$ balanceados, mesma lista de colunas da proposta aprovada na issue). Sem execução em banco local ou remoto nesta etapa — não autorizado ainda.
+- Não testado / limitações: migration não aplicada a nenhum ambiente; testes de permissão efetiva e testes negativos (já descritos na proposta da issue #6) continuam não executados; não há UI/rota de frontend chamando as novas funções (fora do meu escopo, dependência registrada para Codex).
+- Dependências / próximo passo: autorização separada e explícita de Max para aplicar esta migration ao Supabase do Secret Company (janela exclusiva); depois disso, rodar os testes de permissão efetiva descritos na proposta.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue #6.
+- Status: PRONTO PARA INTEGRAÇÃO (arquivo) — implementação escrita e revisada estaticamente; aplicação ao banco aguarda autorização separada.
+
 ## Modelo para cada tarefa
 - Data / issue / tarefa:
 - Agente / branch:
