@@ -36,3 +36,12 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - Dependências / próximo passo: integrar somente após homologação do integrador; PR #4 (mesma branch) ainda rascunho e contém mudanças anteriores da #3. Não fazer merge/deploy.
 - SHA/PR: SHA no comentário da issue #5; revisar PR #4 atualizado pela mesma branch sem confundir escopos.
 - Status: PRONTO PARA REVISÃO / HOMOLOGAÇÃO VISUAL PENDENTE.
+
+## 20/12/2026 — #9 — proteção de privacidade no catálogo (dependência do PR #8)
+- Agente / branch: ChatGPT/Codex, dev/codex-frontend. Max autorizou a implementação após parecer do integrador; reserva do arquivo compartilhado na issue #9. Log remoto do Claude e PR #8 consultados; a dependência de frontend foi explicitamente deixada ao Codex.
+- Resultado / arquivos: assets/js/catalog.js remove os controles e predicados dos dois atributos protegidos; mensagem neutra explica indisponibilidade temporária. Não usa RPC de atributos protegidos, não restaura GRANT, não amplia acesso. Preserva os demais parâmetros e controles. Nenhuma alteração de backend/banco/migration.
+- Validação realizada: Node VM compilou o JS completo e executou o script com DOM, geolocalização e fetch simulados, dados sintéticos; verificou ausência dos dois controles e dos campos protegidos em todo o script, aviso de privacidade, e três consultas públicas (normal, paginação com offset 40 e proximidade com limit 500), sem os predicados bloqueados e com parâmetros preexistentes preservados. Todos passaram. Nenhuma consulta remota. Teste local ad hoc, sem dependências novas.
+- Limitações: Chromium instalado apenas como wrapper sem binário; navegador Playwright não instalado. Não houve homologação visual real em 320/375/1280 px nem teste E2E com sessão/banco. As pendências visuais das #3/#5 seguem distintas; nenhuma alegação de homologação completa.
+- Dependência e próxima ação: PR #4 existente inclui esta correção; PR #8 permanece com correções de backend solicitadas pelo integrador. Não fazer merge/deploy nem reativar filtros sem autorização/revisão de privacidade. Integrador verifica somente o diff corretivo e validação visual pendente.
+- Commit do código: 6271e89ed83875bca327f971fef00b4b9ac5511b. SHA final informado na issue #9 e PR #4.
+- Status: PRONTO PARA INTEGRAÇÃO / homologação pendente.
