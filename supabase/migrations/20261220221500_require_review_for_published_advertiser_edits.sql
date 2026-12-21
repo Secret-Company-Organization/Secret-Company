@@ -15,6 +15,12 @@
 -- (optimistic concurrency) so a revision edited after review is never published
 -- unreviewed, and must fail the whole operation atomically -- never leave
 -- review_status='approved' with no matching public listing actually updated.
+--
+-- Revised again 21/12/2026: the approval step only accepted review_status=
+-- 'submitted', but a draft can also sit in 'under_review' (sc_review_draft
+-- already treats submitted/under_review as the same pending-decision state) --
+-- a revision a staff member had already marked under_review could never be
+-- approved/published through this function. Now accepts either.
 
 create or replace function public.sc_save_advertiser_revision(
  p_expected_update timestamptz, p_expected_status text,
@@ -82,7 +88,7 @@ begin
 
  update public.advertiser_drafts
  set review_status='approved'
- where user_id=p_user_id and review_status='submitted' and updated_at=p_expected_draft_updated;
+ where user_id=p_user_id and review_status in ('submitted','under_review') and updated_at=p_expected_draft_updated;
  if not found then
   raise exception 'Revision changed since review. Reload and review again.' using errcode='40001';
  end if;

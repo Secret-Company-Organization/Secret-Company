@@ -32,6 +32,28 @@
 --    function re-checks consent is still active before copying pending to public,
 --    so consent never "substitutes" for staff review and a revoked field can never
 --    be published.
+--
+-- Revised 21/12/2026 per a second round of integrator corrections:
+-- 4. `p_field not in (...)` is false-negative on a NULL p_field in plpgsql (a NULL
+--    comparison makes the whole IF condition NULL, which does not raise) -- all
+--    three functions now check `p_field is null or p_field not in (...)` so a NULL
+--    field is always rejected explicitly instead of silently falling through to
+--    whichever branch `p_field = 'race_color'` happens to evaluate as.
+-- 5. sc_admin_publish_sensitive_attribute copied whatever was in the pending
+--    column at call time, with no check that it is the exact value staff actually
+--    reviewed -- a self-report edited between review and publish could be
+--    published unreviewed. It now takes p_expected_value and only publishes when
+--    the pending column still holds exactly that value, mirroring the draft
+--    version pin added to sc_admin_publish_advertiser_revision for issue #1.
+-- 6. Lock ordering: the revocation path in sc_set_sensitive_attribute_consent
+--    locks the sc_sensitive_attribute_consent row before the sc_public_listings
+--    row (update consent, then update the listing). sc_admin_publish_sensitive_
+--    attribute previously locked sc_public_listings first (via UPDATE ... FROM)
+--    and sc_sensitive_attribute_consent second (the pending-value clear) -- the
+--    reverse order, which can deadlock against a concurrent revocation on the
+--    same advertiser. It now consumes (locks and clears) the pending value on
+--    sc_sensitive_attribute_consent first, then updates sc_public_listings
+--    second, matching the revocation path's order.
 
 alter table public.sc_sensitive_attribute_consent
  add column if not exists race_color_pending_value text,
@@ -43,7 +65,7 @@ language plpgsql security definer set search_path = ''
 as $$
 begin
  if auth.uid() is null then raise exception 'login required' using errcode='42501'; end if;
- if p_field not in ('race_color','profile_category') then raise exception 'invalid field' using errcode='22023'; end if;
+ if p_field is null or p_field not in ('race_color','profile_category') then raise exception 'invalid field' using errcode='22023'; end if;
  if coalesce(length(btrim(p_value)),0) not between 1 and 80 then
   raise exception 'invalid value' using errcode='22023';
  end if;
@@ -71,7 +93,7 @@ language plpgsql security definer set search_path = ''
 as $$
 begin
  if auth.uid() is null then raise exception 'login required' using errcode='42501'; end if;
- if p_field not in ('race_color','profile_category') then raise exception 'invalid field' using errcode='22023'; end if;
+ if p_field is null or p_field not in ('race_color','profile_category') then raise exception 'invalid field' using errcode='22023'; end if;
  if p_consent is null then raise exception 'invalid consent value' using errcode='22023'; end if;
 
  insert into public.sc_sensitive_attribute_consent(user_id) values (auth.uid())
@@ -99,12 +121,18 @@ $$;
 revoke all on function public.sc_set_sensitive_attribute_consent(text,boolean) from public, anon;
 grant execute on function public.sc_set_sensitive_attribute_consent(text,boolean) to authenticated;
 
--- Staff-only: moderates and publishes a pending sensitive attribute. Re-checks
--- consent is still active at the moment of publishing (never trust a stale read
--- from whenever the value was staged) and requires a non-null pending value;
--- clears the pending value once published so the same value is never silently
--- republished twice from a stale pending column.
-create or replace function public.sc_admin_publish_sensitive_attribute(p_user_id uuid, p_field text)
+-- Staff-only: moderates and publishes a pending sensitive attribute.
+-- p_expected_value pins the exact value staff reviewed: it is only published
+-- if the pending column still holds exactly that value at the moment of this
+-- call (never trust a stale read from whenever the value was staged, and never
+-- publish a self-report edited after it was reviewed). Locks/consumes the
+-- sc_sensitive_attribute_consent row first and the sc_public_listings row
+-- second -- the same order sc_set_sensitive_attribute_consent's revocation path
+-- uses -- so a concurrent publish and a concurrent revocation on the same
+-- advertiser cannot deadlock against each other.
+create or replace function public.sc_admin_publish_sensitive_attribute(
+ p_user_id uuid, p_field text, p_expected_value text
+)
 returns void
 language plpgsql security definer set search_path = ''
 as $$
@@ -114,36 +142,41 @@ begin
  if coalesce((select auth.jwt()->>'aal'),'')<>'aal2' or not public.sc_is_staff() then
   raise exception 'not authorized' using errcode='42501';
  end if;
- if p_user_id is null or p_field not in ('race_color','profile_category') then
+ if p_user_id is null or p_field is null or p_field not in ('race_color','profile_category')
+    or p_expected_value is null then
   raise exception 'invalid input' using errcode='22023';
  end if;
 
  if p_field = 'race_color' then
-  update public.sc_public_listings l
-  set race_color = c.race_color_pending_value, updated_at = clock_timestamp()
-  from public.sc_sensitive_attribute_consent c
-  where c.user_id = p_user_id and l.advertiser_id = p_user_id
-   and c.race_color_consented_at is not null and c.race_color_pending_value is not null;
-  get diagnostics v_rows = row_count;
-  if v_rows > 0 then
-   update public.sc_sensitive_attribute_consent set race_color_pending_value = null where user_id = p_user_id;
-  end if;
+  update public.sc_sensitive_attribute_consent
+  set race_color_pending_value = null
+  where user_id = p_user_id
+   and race_color_consented_at is not null
+   and race_color_pending_value = p_expected_value;
  else
-  update public.sc_public_listings l
-  set profile_category = c.profile_category_pending_value, updated_at = clock_timestamp()
-  from public.sc_sensitive_attribute_consent c
-  where c.user_id = p_user_id and l.advertiser_id = p_user_id
-   and c.profile_category_consented_at is not null and c.profile_category_pending_value is not null;
-  get diagnostics v_rows = row_count;
-  if v_rows > 0 then
-   update public.sc_sensitive_attribute_consent set profile_category_pending_value = null where user_id = p_user_id;
-  end if;
+  update public.sc_sensitive_attribute_consent
+  set profile_category_pending_value = null
+  where user_id = p_user_id
+   and profile_category_consented_at is not null
+   and profile_category_pending_value = p_expected_value;
+ end if;
+ get diagnostics v_rows = row_count;
+ if v_rows = 0 then
+  raise exception 'Pending value changed or consent revoked since review; reload and review again' using errcode='40001';
  end if;
 
+ if p_field = 'race_color' then
+  update public.sc_public_listings set race_color = p_expected_value, updated_at = clock_timestamp()
+  where advertiser_id = p_user_id;
+ else
+  update public.sc_public_listings set profile_category = p_expected_value, updated_at = clock_timestamp()
+  where advertiser_id = p_user_id;
+ end if;
+ get diagnostics v_rows = row_count;
  if v_rows = 0 then
-  raise exception 'no consented pending % value to publish for this advertiser', p_field using errcode='P0002';
+  raise exception 'no published listing found for this advertiser' using errcode='P0002';
  end if;
 end;
 $$;
-revoke all on function public.sc_admin_publish_sensitive_attribute(uuid,text) from public, anon;
-grant execute on function public.sc_admin_publish_sensitive_attribute(uuid,text) to authenticated;
+revoke all on function public.sc_admin_publish_sensitive_attribute(uuid,text,text) from public, anon;
+grant execute on function public.sc_admin_publish_sensitive_attribute(uuid,text,text) to authenticated;
