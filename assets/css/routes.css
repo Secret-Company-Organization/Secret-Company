@@ -105,3 +105,53 @@ body.sc-v4-active #home,body.sc-v4-active #profilePage,body.sc-v4-active #scReal
 .sc-gallery-preview audio{width:100%;min-width:0}
 .sc-gallery-actions{display:flex;flex-wrap:wrap;gap:6px}
 .sc-gallery-actions button{width:auto}
+
+
+/* #5 — Responsive, keyboard-accessible generic workspace controls. */
+.sc-v4-header,
+.sc-v4-layout,
+.sc-v4-content,
+.sc-v4-headerlinks,
+.sc-v4-listing,
+.sc-v4-stats > div {
+ min-width: 0;
+}
+.sc-v4-header h1,
+.sc-v4-header p,
+.sc-v4-slot,
+.sc-v4-slot p,
+.sc-v4-listing,
+.sc-v4-stats > div,
+.sc-v4-mfa p,
+.sc-developer-navigation {
+ overflow-wrap: anywhere;
+}
+.sc-v4-headerlinks :is(a, button),
+.sc-v4-sidebar button,
+.sc-v4-action,
+.sc-v4-mfa button,
+.sc-profile-form-actions button {
+ max-width: 100%;
+ min-height: 44px;
+ white-space: normal;
+ overflow-wrap: anywhere;
+}
+.sc-v4-panel :is(a, button, input, textarea, select):focus-visible,
+.sc-developer-navigation :is(a, button):focus-visible {
+ outline: 3px solid #f6cf82;
+ outline-offset: 2px;
+}
+.sc-v4-slot :is(input, textarea, select),
+.sc-v4-mfa input {
+ max-width: 100%;
+ min-width: 0;
+}
+@media (max-width: 520px) {
+ .sc-v4-panel { padding-inline: 12px; }
+ .sc-v4-header { gap: 12px; }
+ .sc-v4-headerlinks { min-width: 0; }
+ .sc-v4-headerlinks :is(a, button) { flex: 1 1 130px; }
+ .sc-v4-content { padding: 12px; }
+ .sc-v4-stats { grid-template-columns: 1fr; }
+ .sc-developer-navigation { width: calc(100% - 24px); }
+}

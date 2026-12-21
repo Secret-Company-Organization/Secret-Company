@@ -247,3 +247,14 @@ section{padding:25px 0}.section-head{margin-bottom:12px}.section-head h2{font-si
 .sc-admin-link{color:#c2b5a6;font-size:13px!important;text-decoration:underline;text-underline-offset:3px}
 #authRoleTabs{flex-wrap:wrap;align-items:center}
 #authRoleTabs .sc-admin-link{display:inline-flex;align-items:center;min-height:44px;padding-inline:5px}
+
+
+/* Autenticação e recuperação de senha */
+.auth-dialog [role="status"] {
+  overflow-wrap: anywhere;
+}
+
+.auth-dialog :is(input, button, a):focus-visible {
+  outline: 3px solid #f6cf82;
+  outline-offset: 2px;
+}
