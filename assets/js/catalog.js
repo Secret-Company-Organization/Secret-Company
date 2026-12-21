@@ -84,8 +84,7 @@ function catalogDistanceLabel(km){
   return select;
  }
  const bodyType=category('Tipo de corpo',['Magro','Atlético','Musculoso','Mediano','Corpulento']);
- const race=category('Raça/cor',['Branca','Preta','Parda','Amarela','Indígena']);
- const audience=category('Categoria',['Homens','Mulheres','Pessoas trans']);
+ // Protected attributes remain unavailable in public search until a reviewed consent flow exists (#9).
  const button=catalogNode('button','btn','Buscar');button.type='submit';form.append(button);
  const refresh=catalogNode('button','sc-nav-action','Atualizar');refresh.type='button';
  refresh.setAttribute('aria-label','Atualizar resultados da busca');
@@ -103,7 +102,7 @@ function catalogDistanceLabel(km){
  radius.value='50';radiusLabel.hidden=true;radiusLabel.append(radius);
  const guidance=catalogNode('p','sc-nearby-guidance');guidance.setAttribute('role','status');
  nearbyControls.append(nearby,radiusLabel,refresh,guidance);
- section.append(form,nearbyControls,catalogNode('h2','','Explorar perfis'),status,results,more);
+ section.append(form,catalogNode('p','sc-catalog-status','Alguns filtros estão temporariamente indisponíveis por privacidade.'),nearbyControls,catalogNode('h2','','Explorar perfis'),status,results,more);
  host.append(section);
  const option=(name,value)=>new Option(name,value);
  const reset=(select,label,disabled=false)=>{select.replaceChildren(option(label,''));select.disabled=disabled};
@@ -317,8 +316,6 @@ function catalogDistanceLabel(km){
    const name=nameInput.value.replace(/[^\p{L}\p{N} .'-]/gu,' ').trim();
    if(name)filters.stage_name='ilike.*'+name+'*';
    if(bodyType.value)filters.body_type='eq.'+bodyType.value;
-   if(race.value)filters.race_color='eq.'+race.value;
-   if(audience.value)filters.profile_category='eq.'+audience.value;
    offset=0;presenceRevision++;presenceBadges.clear();groups.clear();results.replaceChildren();more.hidden=true;
   }
   status.textContent='Buscando perfis…';
