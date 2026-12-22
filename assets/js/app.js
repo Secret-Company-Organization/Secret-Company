@@ -119,6 +119,26 @@ function renderAdvertiserApproval(box,userId,inDocuments=false){
  };
  box.append(guidance,...checks.map(({label})=>label),approve,feedback);
 }
+// Staff reviews the exact public snapshot before publishing a revision.
+function renderStaffRevisionApproval(host,draft,button,onApprove){
+ const fields=[['Nome artístico','stage_name'],['Idade exibida','displayed_age'],['Cidade','city'],['UF','state_code'],['Bairro','neighborhood'],['Descrição','bio']];
+ const complete=typeof draft?.updated_at==='string'&&draft.updated_at.length>0&&fields.every(([,key])=>Object.prototype.hasOwnProperty.call(draft,key));
+ button.disabled=true;
+ if(!complete){
+  const warning=document.createElement('p');warning.setAttribute('role','status');warning.textContent='Não foi possível carregar a versão para revisão. Atualize o painel.';host.append(warning,button);return;
+ }
+ const details=document.createElement('details');details.open=true;
+ const summary=document.createElement('summary');summary.textContent='Dados desta revisão para publicação';details.append(summary);
+ for(const [label,key] of fields){
+  const row=document.createElement('p');const name=document.createElement('strong');name.textContent=label+': ';
+  const value=document.createElement('span');value.textContent=draft[key]==null||draft[key]===''?'—':String(draft[key]);value.style.whiteSpace='pre-wrap';value.style.overflowWrap='anywhere';row.append(name,value);details.append(row);
+ }
+ const label=document.createElement('label');label.style.display='block';
+ const check=document.createElement('input');check.type='checkbox';label.append(check,document.createTextNode(' Revisei os dados acima desta versão.'));
+ check.onchange=()=>{button.disabled=!check.checked};
+ button.onclick=()=>{if(check.checked&&!button.disabled)onApprove()};
+ host.append(details,label,button);
+}
 async function loadStaffDashboard(){
  const status=document.getElementById('staffStatus'),apps=document.getElementById('staffApplications'),media=document.getElementById('staffMedia');
  apps.replaceChildren();media.replaceChildren();status.textContent='Carregando solicitações…';
@@ -129,7 +149,7 @@ async function loadStaffDashboard(){
  ]);
  if(a.error||d.error||m.error){status.textContent=(a.error||d.error||m.error).message;return}
  const pendingApps=a.data.filter(x=>x.status==='pending').length;
- const approvedDrafts=await scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status,updated_at').in('review_status',['submitted','under_review']).limit(60);
+ const approvedDrafts=await scClient.from('advertiser_drafts').select('user_id,stage_name,displayed_age,city,state_code,neighborhood,bio,review_status,updated_at').in('review_status',['submitted','under_review']).limit(60);
  const submittedIds=(approvedDrafts.data||[]).map(x=>x.user_id);
  const readyApps=submittedIds.length?await scClient.from('advertiser_applications').select('user_id,status').eq('status','approved').in('user_id',submittedIds):{data:[]};
  const publishedListings=submittedIds.length?await scClient.from('sc_public_listings').select('advertiser_id,published').eq('published',true).in('advertiser_id',submittedIds):{data:[]};
@@ -142,7 +162,7 @@ async function loadStaffDashboard(){
   const draft=approvedDrafts.data.find(x=>x.user_id===app.user_id)||d.data.find(x=>x.user_id===app.user_id),published=publishedListings.data?.some(x=>x.advertiser_id===app.user_id),box=document.createElement('div');box.className='account-interest';
   const title=document.createElement('h4');title.textContent=(draft?.stage_name||'Acompanhante sem rascunho')+' · '+(draft?.city||'Cidade não informada');box.append(title);const detail=document.createElement('p');detail.textContent='Cadastro: '+({approved:'Aprovado',pending:'Pendente',rejected:'Rejeitado'}[app.status]||app.status)+' · Perfil: '+({approved:'Aprovado',draft:'Rascunho',submitted:'Enviado',under_review:'Em análise',rejected:'Rejeitado'}[draft?.review_status]||'Não criado');box.append(detail);
   if(app.status!=='approved')renderAdvertiserApproval(box,app.user_id);
-  if(app.status==='approved'&&draft&&['submitted','under_review'].includes(draft.review_status)){const approveDraft=document.createElement('button');approveDraft.type='button';approveDraft.className='auth-role';approveDraft.textContent=published?'Aprovar atualização':'Aprovar perfil';approveDraft.onclick=()=>staffAction(published?'sc_admin_publish_advertiser_revision':'sc_review_draft',published?{p_user_id:app.user_id,p_expected_draft_updated:draft.updated_at}:{p_user_id:app.user_id,p_decision:'approved'},detail);box.append(approveDraft)}
+  if(app.status==='approved'&&draft&&['submitted','under_review'].includes(draft.review_status)){const approveDraft=document.createElement('button');approveDraft.type='button';approveDraft.className='auth-role';approveDraft.textContent=published?'Aprovar atualização':'Aprovar perfil';if(published){renderStaffRevisionApproval(box,draft,approveDraft,()=>staffAction('sc_admin_publish_advertiser_revision',{p_user_id:app.user_id,p_expected_draft_updated:draft.updated_at},detail))}else{approveDraft.onclick=()=>staffAction('sc_review_draft',{p_user_id:app.user_id,p_decision:'approved'},detail);box.append(approveDraft)}}
   const reject=document.createElement('button');reject.type='button';reject.className='auth-role';reject.textContent=app.status==='approved'?'Rejeitar perfil':'Rejeitar cadastro';reject.onclick=()=>{if(window.confirm('Confirmar a rejeição?'))staffAction(app.status==='approved'?'sc_review_draft':'sc_review_advertiser',{p_user_id:app.user_id,p_decision:'rejected'})};box.append(reject);apps.append(box)
  }
  for(const item of m.data){
@@ -189,7 +209,7 @@ async function scLoadAdminListings(){
  const ids=apps.data.map(row=>row.user_id);
  if(!ids.length){host.textContent='Nenhum perfil aprovado encontrado.';return}
  const [drafts,identities,media,listings]=await Promise.all([
-   scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status,updated_at').in('user_id',ids),
+   scClient.from('advertiser_drafts').select('user_id,stage_name,displayed_age,city,state_code,neighborhood,bio,review_status,updated_at').in('user_id',ids),
   scClient.from('sc_identity_reviews').select('user_id,age_verified,identity_verified,verified_at').in('user_id',ids),
   scClient.from('advertiser_media').select('user_id').eq('review_status','approved').in('user_id',ids),
   scClient.from('sc_public_listings').select('advertiser_id,published').in('advertiser_id',ids)
@@ -221,10 +241,9 @@ async function scLoadAdminListings(){
    if(listing?.published&&draft&&['submitted','under_review'].includes(draft.review_status)){
    const publishRevision=document.createElement('button');
    publishRevision.type='button';publishRevision.className='auth-role';publishRevision.textContent='Atualizar publicação';
-   publishRevision.onclick=()=>{
+   renderStaffRevisionApproval(card,draft,publishRevision,()=>{
      if(confirm('Aplicar ao anúncio público a versão revisada e aprovada?'))staffAction('sc_admin_publish_advertiser_revision',{p_user_id:id,p_expected_draft_updated:draft.updated_at});
-   };
-   card.append(publishRevision);
+   });
   }
   card.append(revoke);host.append(card);
  }

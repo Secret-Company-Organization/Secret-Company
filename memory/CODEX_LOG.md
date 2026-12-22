@@ -82,3 +82,8 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - Dependências / próximo passo: revisar e integrar o commit desta branch no PR #4 conforme decisão do integrador; não aplicar SQL nem fazer deploy. O PR #4 foi comentado com o escopo, a reserva e a necessidade de revisão do novo fluxo.
 - PR ou SHA: será informado após o commit/push no comentário do PR #4.
 - Status: PRONTO PARA INTEGRAÇÃO FINAL, sem impedimento de código conhecido no escopo frontend.
+
+## 22/12/2026 — PR #14 — revisão focal do snapshot administrativo
+- Escopo autorizado por Max: integração final; reserva de `assets/js/app.js` e `memory/CODEX_LOG.md` registrada no PR #14. O novo caminho de publicação já vinculava `updated_at` mas não mostrava todos os campos públicos atualizados pelo contrato. Correção focal: os dois caminhos de revisão para anúncio publicado exibem os seis campos do snapshot, exigem confirmação de leitura e bloqueiam a ação se o snapshot/versão estiver incompleto. A RPC continua recebendo a versão exata carregada, sem alteração de assinatura.
+- Testes: `node --check` do arquivo completo e VM com DOM sintético: seis campos, texto literal, bloqueio até confirmação e quando faltam dados, desmarcação, ambos os caminhos e versão esperada — aprovados. Sem dados reais, JWT/PostgREST, navegador, alteração de CSS, catálogo, backend, permissões ou banco. Evidências anteriores preservadas.
+- Próximo passo: aceite do integrador e integração em `dev/v2-experiencia`. A liberação produtiva depende das migrations pendentes e da validação final. SHA no comentário do PR #14.
