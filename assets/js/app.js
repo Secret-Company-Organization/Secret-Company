@@ -119,7 +119,33 @@ function renderAdvertiserApproval(box,userId,inDocuments=false){
  };
  box.append(guidance,...checks.map(({label})=>label),approve,feedback);
 }
-async function loadStaffDashboard(){const status=document.getElementById('staffStatus'),apps=document.getElementById('staffApplications'),media=document.getElementById('staffMedia');apps.replaceChildren();media.replaceChildren();status.textContent='Carregando solicitações…';const [a,d,m]=await Promise.all([scClient.from('advertiser_applications').select('user_id,status,submitted_at').eq('status','pending').order('submitted_at',{ascending:true}).limit(60),scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status').limit(1000),scClient.from('advertiser_media').select('id,user_id,storage_path,review_status,media_type').eq('review_status','pending').order('created_at',{ascending:true}).limit(60)]);if(a.error||d.error||m.error){status.textContent=(a.error||d.error||m.error).message;return}const pendingApps=a.data.filter(x=>x.status==='pending').length;const approvedDrafts=await scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status').in('review_status',['submitted','under_review']).limit(60);const submittedIds=(approvedDrafts.data||[]).map(x=>x.user_id);const readyApps=submittedIds.length?await scClient.from('advertiser_applications').select('user_id,status').eq('status','approved').in('user_id',submittedIds):{data:[]};if(approvedDrafts.error||readyApps.error){status.textContent='Não foi possível consultar os perfis enviados.';return}const queue=[...a.data,...readyApps.data];status.textContent=queue.length?'Pendências de cadastro e perfil carregadas.':'Nenhum cadastro ou perfil para revisar.';let metrics=document.getElementById('scAdminMetrics');if(!metrics){metrics=document.createElement('div');metrics.id='scAdminMetrics';metrics.className='sc-metrics';status.after(metrics)}metrics.replaceChildren();for(const [label,value] of [['Cadastros pendentes',pendingApps],['Mídias para revisar',m.data.length],['Perfis para revisar',readyApps.data.length]]){const item=document.createElement('div');item.className='sc-metric';const num=document.createElement('strong');num.textContent=String(value);const caption=document.createElement('span');caption.textContent=label;item.append(num,caption);metrics.append(item)}if(!queue.length)apps.textContent='Nenhum cadastro ou perfil para revisar.';if(!m.data.length){const empty=document.createElement('p');empty.className='account-subtitle';empty.textContent='Nenhum arquivo aguardando análise.';media.append(empty)}for(const app of queue){const draft=approvedDrafts.data.find(x=>x.user_id===app.user_id)||d.data.find(x=>x.user_id===app.user_id),box=document.createElement('div');box.className='account-interest';const title=document.createElement('h4');title.textContent=(draft?.stage_name||'Acompanhante sem rascunho')+' · '+(draft?.city||'Cidade não informada');box.append(title);const detail=document.createElement('p');detail.textContent='Cadastro: '+({approved:'Aprovado',pending:'Pendente',rejected:'Rejeitado'}[app.status]||app.status)+' · Perfil: '+({approved:'Aprovado',draft:'Rascunho',submitted:'Enviado',under_review:'Em análise',rejected:'Rejeitado'}[draft?.review_status]||'Não criado');box.append(detail);if(app.status!=='approved')renderAdvertiserApproval(box,app.user_id);if(app.status==='approved'&&draft&&['submitted','under_review'].includes(draft.review_status)){const approveDraft=document.createElement('button');approveDraft.type='button';approveDraft.className='auth-role';approveDraft.textContent='Aprovar perfil';approveDraft.onclick=()=>staffAction('sc_review_draft',{p_user_id:app.user_id,p_decision:'approved'});box.append(approveDraft)}const reject=document.createElement('button');reject.type='button';reject.className='auth-role';reject.textContent=app.status==='approved'?'Rejeitar perfil':'Rejeitar cadastro';reject.onclick=()=>{if(window.confirm('Confirmar a rejeição?'))staffAction(app.status==='approved'?'sc_review_draft':'sc_review_advertiser',{p_user_id:app.user_id,p_decision:'rejected'})};box.append(reject);apps.append(box)}for(const item of m.data){
+async function loadStaffDashboard(){
+ const status=document.getElementById('staffStatus'),apps=document.getElementById('staffApplications'),media=document.getElementById('staffMedia');
+ apps.replaceChildren();media.replaceChildren();status.textContent='Carregando solicitações…';
+ const [a,d,m]=await Promise.all([
+  scClient.from('advertiser_applications').select('user_id,status,submitted_at').eq('status','pending').order('submitted_at',{ascending:true}).limit(60),
+  scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status').limit(1000),
+  scClient.from('advertiser_media').select('id,user_id,storage_path,review_status,media_type').eq('review_status','pending').order('created_at',{ascending:true}).limit(60)
+ ]);
+ if(a.error||d.error||m.error){status.textContent=(a.error||d.error||m.error).message;return}
+ const pendingApps=a.data.filter(x=>x.status==='pending').length;
+ const approvedDrafts=await scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status,updated_at').in('review_status',['submitted','under_review']).limit(60);
+ const submittedIds=(approvedDrafts.data||[]).map(x=>x.user_id);
+ const readyApps=submittedIds.length?await scClient.from('advertiser_applications').select('user_id,status').eq('status','approved').in('user_id',submittedIds):{data:[]};
+ const publishedListings=submittedIds.length?await scClient.from('sc_public_listings').select('advertiser_id,published').eq('published',true).in('advertiser_id',submittedIds):{data:[]};
+ if(approvedDrafts.error||readyApps.error||publishedListings.error){status.textContent='Não foi possível consultar os perfis enviados.';return}
+ const queue=[...a.data,...readyApps.data];status.textContent=queue.length?'Pendências de cadastro e perfil carregadas.':'Nenhum cadastro ou perfil para revisar.';
+ let metrics=document.getElementById('scAdminMetrics');if(!metrics){metrics=document.createElement('div');metrics.id='scAdminMetrics';metrics.className='sc-metrics';status.after(metrics)}metrics.replaceChildren();
+ for(const [label,value] of [['Cadastros pendentes',pendingApps],['Mídias para revisar',m.data.length],['Perfis para revisar',readyApps.data.length]]){const item=document.createElement('div');item.className='sc-metric';const num=document.createElement('strong');num.textContent=String(value);const caption=document.createElement('span');caption.textContent=label;item.append(num,caption);metrics.append(item)}
+ if(!queue.length)apps.textContent='Nenhum cadastro ou perfil para revisar.';if(!m.data.length){const empty=document.createElement('p');empty.className='account-subtitle';empty.textContent='Nenhum arquivo aguardando análise.';media.append(empty)}
+ for(const app of queue){
+  const draft=approvedDrafts.data.find(x=>x.user_id===app.user_id)||d.data.find(x=>x.user_id===app.user_id),published=publishedListings.data?.some(x=>x.advertiser_id===app.user_id),box=document.createElement('div');box.className='account-interest';
+  const title=document.createElement('h4');title.textContent=(draft?.stage_name||'Acompanhante sem rascunho')+' · '+(draft?.city||'Cidade não informada');box.append(title);const detail=document.createElement('p');detail.textContent='Cadastro: '+({approved:'Aprovado',pending:'Pendente',rejected:'Rejeitado'}[app.status]||app.status)+' · Perfil: '+({approved:'Aprovado',draft:'Rascunho',submitted:'Enviado',under_review:'Em análise',rejected:'Rejeitado'}[draft?.review_status]||'Não criado');box.append(detail);
+  if(app.status!=='approved')renderAdvertiserApproval(box,app.user_id);
+  if(app.status==='approved'&&draft&&['submitted','under_review'].includes(draft.review_status)){const approveDraft=document.createElement('button');approveDraft.type='button';approveDraft.className='auth-role';approveDraft.textContent=published?'Aprovar atualização':'Aprovar perfil';approveDraft.onclick=()=>staffAction(published?'sc_admin_publish_advertiser_revision':'sc_review_draft',published?{p_user_id:app.user_id,p_expected_draft_updated:draft.updated_at}:{p_user_id:app.user_id,p_decision:'approved'},detail);box.append(approveDraft)}
+  const reject=document.createElement('button');reject.type='button';reject.className='auth-role';reject.textContent=app.status==='approved'?'Rejeitar perfil':'Rejeitar cadastro';reject.onclick=()=>{if(window.confirm('Confirmar a rejeição?'))staffAction(app.status==='approved'?'sc_review_draft':'sc_review_advertiser',{p_user_id:app.user_id,p_decision:'rejected'})};box.append(reject);apps.append(box)
+ }
+ for(const item of m.data){
  const box=document.createElement('div');box.className='account-interest';
  const title=document.createElement('p');
  title.textContent=galleryLabels[item.media_type]+' · '+(d.data.find(row=>row.user_id===item.user_id)?.stage_name||'Sem nome artístico');
@@ -163,7 +189,7 @@ async function scLoadAdminListings(){
  const ids=apps.data.map(row=>row.user_id);
  if(!ids.length){host.textContent='Nenhum perfil aprovado encontrado.';return}
  const [drafts,identities,media,listings]=await Promise.all([
-  scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status').in('user_id',ids),
+   scClient.from('advertiser_drafts').select('user_id,stage_name,city,review_status,updated_at').in('user_id',ids),
   scClient.from('sc_identity_reviews').select('user_id,age_verified,identity_verified,verified_at').in('user_id',ids),
   scClient.from('advertiser_media').select('user_id').eq('review_status','approved').in('user_id',ids),
   scClient.from('sc_public_listings').select('advertiser_id,published').in('advertiser_id',ids)
@@ -192,11 +218,11 @@ async function scLoadAdminListings(){
    host.prepend(document.createTextNode('Aprovação revogada. '));
   };
   card.append(button);
-  if(listing?.published&&ready){
+   if(listing?.published&&draft&&['submitted','under_review'].includes(draft.review_status)){
    const publishRevision=document.createElement('button');
    publishRevision.type='button';publishRevision.className='auth-role';publishRevision.textContent='Atualizar publicação';
    publishRevision.onclick=()=>{
-    if(confirm('Aplicar os dados aprovados ao anúncio público?'))staffAction('sc_admin_set_listing',{p_user_id:id,p_publish:true});
+     if(confirm('Aplicar ao anúncio público a versão revisada e aprovada?'))staffAction('sc_admin_publish_advertiser_revision',{p_user_id:id,p_expected_draft_updated:draft.updated_at});
    };
    card.append(publishRevision);
   }
@@ -403,7 +429,7 @@ async function saveAdvertiserDraft(event){
    if(error)throw error;
   }
   await loadAdvertiserDraft(user.id,{force:true});
-  if(loadedDraft?.review_status==='approved')message.textContent='Alterações do perfil salvas.';
+   if(loadedDraft?.review_status==='submitted'||loadedDraft?.review_status==='under_review')message.textContent='Alterações salvas e enviadas para nova análise. A publicação depende da aprovação da equipe.';
   window.dispatchEvent(new Event('sc:companion-status-changed'));
  }catch(error){message.textContent=error.message||'Não foi possível salvar o perfil.'}
  finally{
