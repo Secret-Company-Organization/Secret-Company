@@ -59,6 +59,10 @@ function addMfaPanel(){
  const input=document.createElement('input');input.id='scMfaCode';input.type='text';input.inputMode='numeric';input.pattern='[0-9]{6}';input.maxLength=6;input.autocomplete='one-time-code';
  const verify=document.createElement('button');verify.type='button';verify.textContent='Verificar código';const result=document.createElement('p');result.id='scMfaStatus';result.setAttribute('role','status');
  let factorId=null;
+ function resetMfa(){
+  factorId=null;input.value='';qr.replaceChildren();result.textContent='';
+ }
+ window.addEventListener('sc:session-ended',resetMfa);
  start.onclick=async()=>{
   start.disabled=true;result.textContent='Preparando autenticador…';
   try{
@@ -82,6 +86,7 @@ function addMfaPanel(){
    if(challengeError)throw challengeError;
    const {error}=await client.auth.mfa.verify({factorId:id,challengeId:challenge.id,code:input.value});
    if(error)throw error;
+   resetMfa();
    result.textContent='Segundo fator validado. Abrindo painel…';
    window.dispatchEvent(new Event('sc:mfa-verified'));
   }catch(e){result.textContent=e.message||'Código inválido.'}
@@ -369,7 +374,7 @@ function init(){
  }
  document.getElementById('staffProfileSearchForm')?.addEventListener('submit',event=>{
   event.preventDefault();
-  scLoadAdminListings().catch(console.error);
+  scLoadAdminListings().catch(()=>{document.getElementById('staffListings').textContent='Não foi possível buscar os perfis. Tente novamente.'});
  });
  // Existing verification, media and moderation functions remain attached to their original DOM elements.
  const advertiser=document.getElementById('scPanel-anunciante');
