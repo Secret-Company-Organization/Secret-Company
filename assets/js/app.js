@@ -120,7 +120,7 @@ function renderAdvertiserApproval(box,userId,inDocuments=false){
  };
  box.append(guidance,...checks.map(({label})=>label),approve,feedback);
 }
-async function scReviewActor(){
+async function scRequireReviewAccess(){
  const {data,error}=await scClient.auth.getUser();
  const id=data?.user?.id;
  if(error||!id)throw {code:'42501'};
@@ -128,28 +128,28 @@ async function scReviewActor(){
  if(mfa.error||mfa.data?.currentLevel!=='aal2')throw {code:'42501'};
  const staff=await scClient.from('sc_staff').select('role').eq('user_id',id).maybeSingle();
  if(staff.error||(!staff.data&&await window.scGetDeveloperAccess?.()!==true))throw {code:'42501'};
- return id;
 }
 function scReviewError(error){
  return ({
   '42501':'Acesso negado. Verifique a permissão administrativa e confirme o segundo fator.',
   '40001':'Os dados mudaram ou o consentimento foi retirado. Atualize o painel e revise novamente.',
+  PGRST202:'Função administrativa indisponível. Tente novamente mais tarde.',
   P0002:'Anúncio indisponível para publicação. Atualize o painel.',
   '22023':'Dados inválidos. Recarregue a revisão.'
  })[error?.code]||'Não foi possível confirmar a operação. Atualize o painel antes de tentar novamente.';
 }
 const scReviewsInProgress=new Set();
-async function scReviewDecision(button,feedback,fn,args,success){
+async function scReviewDecision(button,feedback,fn,args,success,alternative){
  const id=args.p_user_id;
  const pane=button.closest('#staffProfilesPane, #staffQueuePane');
  if(button.disabled||scReviewsInProgress.has(id))return;
  scReviewsInProgress.add(id);
  button.disabled=true;
+ if(alternative)alternative.disabled=true;
  feedback.setAttribute('role','status');
  feedback.textContent='Processando decisão…';
  try{
-  const actor=await scReviewActor();
-  if(fn==='sc_admin_publish_sensitive_attribute'&&actor===id)throw {code:'42501'};
+  await scRequireReviewAccess();
   if(!button.isConnected)return;
   const {error}=await scClient.rpc(fn,args);
   if(error)throw error;
@@ -183,31 +183,36 @@ function scSensitiveReview(card,id){
   open.disabled=true;panel.replaceChildren();
   const status=scReviewMessage(panel);status.textContent='Consultando pendências…';
   try{
-   const actor=await scReviewActor();
-   if(actor===id)throw {code:'42501'};
-   // RLS may hide the row. Never infer a pending value from the public listing.
-   const {data,error}=await scClient.from('sc_sensitive_attribute_consent')
-    .select('user_id,race_color_pending_value,profile_category_pending_value,race_color_consented_at,profile_category_consented_at')
-    .eq('user_id',id).maybeSingle();
+   await scRequireReviewAccess();
+   const {data:rows,error}=await scClient.rpc('sc_admin_pending_sensitive_attributes',{p_user_id:id});
    if(error)throw error;
    if(!panel.isConnected)return;
-   if(!data||data.user_id!==id){
-    status.textContent='Sem dados de revisão visíveis para esta conta. Publicação de atributos indisponível.';return;
+   if(!Array.isArray(rows)||rows.length>1||(rows.length===1&&rows[0]?.user_id!==id)){
+    status.textContent='Não foi possível validar os dados da revisão. Consulte novamente.';return;
    }
    status.textContent='Nenhum atributo pendente com consentimento.';
+   const [data]=rows;
+   if(!data)return;
    for(const [field,label] of [['race_color','Raça/cor'],['profile_category','Categoria do perfil']]){
     const value=data[field+'_pending_value'];
     if(typeof value!=='string'||!value.trim()||!data[field+'_consented_at'])continue;
-    status.textContent='Revise cada valor antes de autorizar a publicação.';
+    status.textContent='Revise cada valor antes de aprovar ou rejeitar.';
     const row=document.createElement('p');row.style.whiteSpace='pre-wrap';row.style.overflowWrap='anywhere';
     row.textContent=label+': '+value;
     const publish=document.createElement('button');
     publish.type='button';publish.className='auth-role';publish.textContent='Aprovar e publicar · '+label;
-    panel.append(row,publish);
+    const reject=document.createElement('button');
+    reject.type='button';reject.className='auth-role';reject.textContent='Rejeitar · '+label;
+    panel.append(row,publish,reject);
     const feedback=scReviewMessage(panel);
+    const args={p_user_id:id,p_field:field,p_expected_value:value};
     publish.onclick=()=>{
      if(confirm('Publicar o valor revisado de '+label+'?'))return scReviewDecision(publish,feedback,
-      'sc_admin_publish_sensitive_attribute',{p_user_id:id,p_field:field,p_expected_value:value},'Atributo aprovado e publicado.');
+      'sc_admin_publish_sensitive_attribute',args,'Atributo aprovado e publicado.',reject);
+    };
+    reject.onclick=()=>{
+     if(confirm('Rejeitar o valor pendente de '+label+'? O valor publicado será mantido.'))return scReviewDecision(reject,feedback,
+      'sc_admin_reject_sensitive_attribute',args,'Valor pendente de '+label+' rejeitado. O valor publicado foi mantido.',publish);
     };
    }
   }catch(error){status.textContent=scReviewError(error)}
