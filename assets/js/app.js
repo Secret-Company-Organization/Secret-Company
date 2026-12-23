@@ -104,6 +104,7 @@ function renderAdvertiserApproval(box,userId,inDocuments=false){
  approve.className='auth-role';
  approve.textContent=inDocuments?'Aprovar documentos':'Aprovar acompanhante';
  const feedback=document.createElement('p');
+ pane?.querySelector('.sc-review-result')?.remove();
  feedback.setAttribute('role','status');
  approve.onclick=async()=>{
   if(checks.some(({input})=>!input.checked)){
@@ -118,6 +119,100 @@ function renderAdvertiserApproval(box,userId,inDocuments=false){
   }finally{approve.disabled=false}
  };
  box.append(guidance,...checks.map(({label})=>label),approve,feedback);
+}
+async function scReviewActor(){
+ const {data,error}=await scClient.auth.getUser();
+ const id=data?.user?.id;
+ if(error||!id)throw {code:'42501'};
+ const mfa=await scClient.auth.mfa.getAuthenticatorAssuranceLevel();
+ if(mfa.error||mfa.data?.currentLevel!=='aal2')throw {code:'42501'};
+ const staff=await scClient.from('sc_staff').select('role').eq('user_id',id).maybeSingle();
+ if(staff.error||(!staff.data&&await window.scGetDeveloperAccess?.()!==true))throw {code:'42501'};
+ return id;
+}
+function scReviewError(error){
+ return ({
+  '42501':'Acesso negado. Verifique a permissão administrativa e confirme o segundo fator.',
+  '40001':'Os dados mudaram ou o consentimento foi retirado. Atualize o painel e revise novamente.',
+  P0002:'Anúncio indisponível para publicação. Atualize o painel.',
+  '22023':'Dados inválidos. Recarregue a revisão.'
+ })[error?.code]||'Não foi possível confirmar a operação. Atualize o painel antes de tentar novamente.';
+}
+const scReviewsInProgress=new Set();
+async function scReviewDecision(button,feedback,fn,args,success){
+ const id=args.p_user_id;
+ const pane=button.closest('#staffProfilesPane, #staffQueuePane');
+ if(button.disabled||scReviewsInProgress.has(id))return;
+ scReviewsInProgress.add(id);
+ button.disabled=true;
+ feedback.setAttribute('role','status');
+ feedback.textContent='Processando decisão…';
+ try{
+  const actor=await scReviewActor();
+  if(fn==='sc_admin_publish_sensitive_attribute'&&actor===id)throw {code:'42501'};
+  if(!button.isConnected)return;
+  const {error}=await scClient.rpc(fn,args);
+  if(error)throw error;
+  feedback.textContent=success;
+  let result=success;
+  try{await loadStaffDashboard()}
+  catch{result+=' Não foi possível atualizar as filas. Recarregue o painel.'}
+  if(pane){
+   let message=pane.querySelector('.sc-review-result');
+   if(!message){
+    message=document.createElement('p');message.className='sc-review-result';
+    message.setAttribute('role','status');pane.prepend(message);
+   }
+   message.textContent=result;
+  }else{document.getElementById('staffStatus').textContent=result}
+ }catch(error){
+  feedback.textContent=scReviewError(error);
+ }finally{scReviewsInProgress.delete(id)}
+}
+function scReviewMessage(host){
+ const message=document.createElement('p');
+ message.setAttribute('role','status');host.append(message);
+ return message;
+}
+function scSensitiveReview(card,id){
+ const open=document.createElement('button');
+ open.type='button';open.className='auth-role';open.textContent='Consultar atributos para revisão';
+ const panel=document.createElement('div');
+ card.append(open,panel);
+ open.onclick=async()=>{
+  open.disabled=true;panel.replaceChildren();
+  const status=scReviewMessage(panel);status.textContent='Consultando pendências…';
+  try{
+   const actor=await scReviewActor();
+   if(actor===id)throw {code:'42501'};
+   // RLS may hide the row. Never infer a pending value from the public listing.
+   const {data,error}=await scClient.from('sc_sensitive_attribute_consent')
+    .select('user_id,race_color_pending_value,profile_category_pending_value,race_color_consented_at,profile_category_consented_at')
+    .eq('user_id',id).maybeSingle();
+   if(error)throw error;
+   if(!panel.isConnected)return;
+   if(!data||data.user_id!==id){
+    status.textContent='Sem dados de revisão visíveis para esta conta. Publicação de atributos indisponível.';return;
+   }
+   status.textContent='Nenhum atributo pendente com consentimento.';
+   for(const [field,label] of [['race_color','Raça/cor'],['profile_category','Categoria do perfil']]){
+    const value=data[field+'_pending_value'];
+    if(typeof value!=='string'||!value.trim()||!data[field+'_consented_at'])continue;
+    status.textContent='Revise cada valor antes de autorizar a publicação.';
+    const row=document.createElement('p');row.style.whiteSpace='pre-wrap';row.style.overflowWrap='anywhere';
+    row.textContent=label+': '+value;
+    const publish=document.createElement('button');
+    publish.type='button';publish.className='auth-role';publish.textContent='Aprovar e publicar · '+label;
+    panel.append(row,publish);
+    const feedback=scReviewMessage(panel);
+    publish.onclick=()=>{
+     if(confirm('Publicar o valor revisado de '+label+'?'))return scReviewDecision(publish,feedback,
+      'sc_admin_publish_sensitive_attribute',{p_user_id:id,p_field:field,p_expected_value:value},'Atributo aprovado e publicado.');
+    };
+   }
+  }catch(error){status.textContent=scReviewError(error)}
+  finally{open.disabled=false}
+ };
 }
 // Staff reviews the exact public snapshot before publishing a revision.
 function renderStaffRevisionApproval(host,draft,button,onApprove){
@@ -136,7 +231,7 @@ function renderStaffRevisionApproval(host,draft,button,onApprove){
  const label=document.createElement('label');label.style.display='block';
  const check=document.createElement('input');check.type='checkbox';label.append(check,document.createTextNode(' Revisei os dados acima desta versão.'));
  check.onchange=()=>{button.disabled=!check.checked};
- button.onclick=()=>{if(check.checked&&!button.disabled)onApprove()};
+ button.onclick=()=>{if(check.checked&&!button.disabled){onApprove();if(button.disabled)check.disabled=true}};
  host.append(details,label,button);
 }
 async function loadStaffDashboard(){
@@ -162,8 +257,31 @@ async function loadStaffDashboard(){
   const draft=approvedDrafts.data.find(x=>x.user_id===app.user_id)||d.data.find(x=>x.user_id===app.user_id),published=publishedListings.data?.some(x=>x.advertiser_id===app.user_id),box=document.createElement('div');box.className='account-interest';
   const title=document.createElement('h4');title.textContent=(draft?.stage_name||'Acompanhante sem rascunho')+' · '+(draft?.city||'Cidade não informada');box.append(title);const detail=document.createElement('p');detail.textContent='Cadastro: '+({approved:'Aprovado',pending:'Pendente',rejected:'Rejeitado'}[app.status]||app.status)+' · Perfil: '+({approved:'Aprovado',draft:'Rascunho',submitted:'Enviado',under_review:'Em análise',rejected:'Rejeitado'}[draft?.review_status]||'Não criado');box.append(detail);
   if(app.status!=='approved')renderAdvertiserApproval(box,app.user_id);
-  if(app.status==='approved'&&draft&&['submitted','under_review'].includes(draft.review_status)){const approveDraft=document.createElement('button');approveDraft.type='button';approveDraft.className='auth-role';approveDraft.textContent=published?'Aprovar atualização':'Aprovar perfil';if(published){renderStaffRevisionApproval(box,draft,approveDraft,()=>staffAction('sc_admin_publish_advertiser_revision',{p_user_id:app.user_id,p_expected_draft_updated:draft.updated_at},detail))}else{approveDraft.onclick=()=>staffAction('sc_review_draft',{p_user_id:app.user_id,p_decision:'approved'},detail);box.append(approveDraft)}}
-  const reject=document.createElement('button');reject.type='button';reject.className='auth-role';reject.textContent=app.status==='approved'?'Rejeitar perfil':'Rejeitar cadastro';reject.onclick=()=>{if(window.confirm('Confirmar a rejeição?'))staffAction(app.status==='approved'?'sc_review_draft':'sc_review_advertiser',{p_user_id:app.user_id,p_decision:'rejected'})};box.append(reject);apps.append(box)
+  const feedback=scReviewMessage(box);
+  if(app.status==='approved'&&draft&&['submitted','under_review'].includes(draft.review_status)){
+   const approve=document.createElement('button');
+   approve.type='button';approve.className='auth-role';
+   approve.textContent=published?'Aprovar e publicar atualização':'Aprovar perfil';
+   if(published){
+    renderStaffRevisionApproval(box,draft,approve,()=>scReviewDecision(approve,feedback,
+     'sc_admin_publish_advertiser_revision',{p_user_id:app.user_id,p_expected_draft_updated:draft.updated_at},
+     'Atualização aprovada e publicada.'));
+   }else{
+    approve.onclick=()=>scReviewDecision(approve,feedback,'sc_review_draft',
+     {p_user_id:app.user_id,p_decision:'approved'},'Perfil aprovado. Publicação pendente.');
+    box.append(approve);
+   }
+  }
+  const reject=document.createElement('button');
+  reject.type='button';reject.className='auth-role';
+  reject.textContent=app.status==='approved'?'Rejeitar perfil':'Rejeitar cadastro';
+  reject.onclick=()=>{
+   if(!window.confirm('Confirmar a rejeição?'))return;
+   const args={p_user_id:app.user_id,p_decision:'rejected'};
+   if(app.status==='approved')return scReviewDecision(reject,feedback,'sc_review_draft',args,'Perfil rejeitado.');
+   staffAction('sc_review_advertiser',args);
+  };
+  box.append(reject);apps.append(box)
  }
  for(const item of m.data){
  const box=document.createElement('div');box.className='account-interest';
@@ -224,7 +342,7 @@ async function scLoadAdminListings(){
   const ready=okApp&&okDraft&&okId&&okPhoto;
   const card=document.createElement('div');card.className='account-interest';const h=document.createElement('h4');h.textContent=(draft?.stage_name||'Cadastro sem nome')+' · '+(draft?.city||'Cidade não informada');card.append(h);
   const status=document.createElement('p');status.textContent='Publicação: '+(listing?.published?'PUBLICADO':'não publicado');card.append(status);
-  const checklist=document.createElement('p');checklist.textContent=[['Cadastro',okApp],['Identidade 18+',okId],['Perfil',okDraft],['Fotografia',okPhoto]].map(([label,ok])=>label+': '+(ok?'aprovado':'pendente')).join(' · ');card.append(checklist);
+  const checklist=document.createElement('p');checklist.textContent='Perfil: '+({approved:'aprovado',rejected:'rejeitado',submitted:'enviado',under_review:'em análise',draft:'rascunho'}[draft?.review_status]||'pendente')+' · '+[['Cadastro',okApp],['Identidade 18+',okId],['Fotografia',okPhoto]].map(([label,ok])=>label+': '+(ok?'aprovado':'pendente')).join(' · ');card.append(checklist);
   const button=document.createElement('button');button.type='button';button.className='auth-role';button.textContent=listing?.published?'Retirar anúncio':'Publicar anúncio';button.disabled=!listing?.published&&!ready;
   button.addEventListener('click',async()=>{const publishing=!listing?.published;if(!confirm(publishing?'Publicar este anúncio após confirmar a revisão?':'Retirar este anúncio do catálogo público?'))return;button.disabled=true;status.textContent='Registrando decisão…';try{const {error}=await scClient.rpc('sc_admin_set_listing',{p_user_id:id,p_publish:publishing});if(error)throw error;await loadStaffDashboard()}catch(e){status.textContent='Falha: '+e.message;button.disabled=false}});
   const revoke=document.createElement('button');
@@ -241,10 +359,12 @@ async function scLoadAdminListings(){
    if(listing?.published&&draft&&['submitted','under_review'].includes(draft.review_status)){
    const publishRevision=document.createElement('button');
    publishRevision.type='button';publishRevision.className='auth-role';publishRevision.textContent='Atualizar publicação';
+   const feedback=scReviewMessage(card);
    renderStaffRevisionApproval(card,draft,publishRevision,()=>{
-     if(confirm('Aplicar ao anúncio público a versão revisada e aprovada?'))staffAction('sc_admin_publish_advertiser_revision',{p_user_id:id,p_expected_draft_updated:draft.updated_at});
+     if(confirm('Aplicar ao anúncio público a versão revisada e aprovada?'))return scReviewDecision(publishRevision,feedback,'sc_admin_publish_advertiser_revision',{p_user_id:id,p_expected_draft_updated:draft.updated_at},'Atualização aprovada e publicada.');
    });
   }
+  if(listing?.published)scSensitiveReview(card,id);
   card.append(revoke);host.append(card);
  }
 }
