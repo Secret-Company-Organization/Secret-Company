@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const specs={
- assinante:{title:'Painel do assinante',subtitle:'Sua experiência e privacidade',sections:[['inicio','Visão geral'],['conta','Dados pessoais'],['favoritos','Favoritos'],['busca','Explorar acompanhantes'],['mensagens','Mensagens'],['live','Secret Live'],['avisos','Notificações'],['privacidade','Privacidade e segurança'],['suporte','Central de ajuda']]},
+ assinante:{title:'Painel do assinante',subtitle:'Sua experiência e privacidade',sections:[['inicio','Visão geral'],['conta','Dados pessoais'],['verificacao','Verificação de identidade e maioridade'],['favoritos','Favoritos'],['busca','Explorar acompanhantes'],['mensagens','Mensagens'],['live','Secret Live'],['avisos','Notificações'],['privacidade','Privacidade e segurança'],['suporte','Central de ajuda']]},
  anunciante:{title:'Painel do acompanhante',subtitle:'Meu Estúdio · Perfil e publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotos, vídeos e áudios'],['verificacao','Verificação e documentos'],['live','Secret Live Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade e bloqueios'],['avisos','Notificações'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
  admin:{title:'Central administrativa',subtitle:'Cadastros e moderação',sections:[['inicio','Visão geral'],['anuncios','Fila de aprovação'],['aprovados','Perfis aprovados'],['identidade','Documentos para revisar'],['midias','Mídias em análise'],['denuncias','Denúncias e recursos']]}
 };
@@ -42,6 +42,10 @@ function select(role,id){
  if(role==='anunciante'){
   if(id==='live')window.scLoadLiveStudio?.();
   else window.scCloseLiveStudio?.();
+ }
+ if(id==='verificacao'){
+  move('scVerificationPanel',role,id);
+  loadVerificationStatus();
  }
  const slot=root.querySelector('[data-slot="'+id+'"]');
  if(slot&&!slot.hasChildNodes()){const text=document.createElement('p');text.textContent=notes[id]||'Esta seção está preparada para integração com dados e operações reais.';slot.append(text)}
@@ -377,6 +381,7 @@ function init(){
  move('advertiserAppeal','anunciante','revisoes');
  addMfaPanel();
  move('accountPanel','assinante','conta');
+ move('scVerificationPanel','assinante','verificacao');
  move('advertiserWorkspace','anunciante','perfil');
  move('scSecretLiveStudio','anunciante','live');
  const profileTitle=document.querySelector('#scPanel-anunciante .sc-v4-section[data-section="perfil"] > h2');
@@ -397,8 +402,12 @@ function init(){
  const advertiser=document.getElementById('scPanel-anunciante');
  const media=document.getElementById('galleryFile')?.closest('.account-interest');
  if(media)advertiser?.querySelector('[data-slot="galeria"]')?.append(media);
- const verification=document.getElementById('verificationRequestButton')?.closest('.account-interest');
- if(verification)advertiser?.querySelector('[data-slot="verificacao"]')?.append(verification);
+ const accountSlot=document.querySelector('#scPanel-assinante [data-slot="conta"]');
+ action(accountSlot,'Verificação de identidade e maioridade',()=>{
+  select('assinante','verificacao');
+  const title=document.querySelector('#scPanel-assinante [data-section="verificacao"] h2');
+  title.tabIndex=-1;title.focus();
+ });
  // Preserve the original account controls and their event handlers.
  const personal=document.getElementById('sc-view-conta');
  if(personal)personal.hidden=false;
@@ -410,6 +419,7 @@ function init(){
  const ad=document.querySelector('#scPanel-anunciante [data-slot="inicio"]');if(ad){const a=document.createElement('p');a.textContent='Consulte seu cadastro e o andamento da análise.';ad.replaceChildren(a)}
 }
 function show(role){
+ resetVerification();
  for(const key of Object.keys(specs))document.getElementById('scPanel-'+key)?.classList.toggle('auth-hidden',key!==role);
  document.body.classList.toggle('sc-v4-active',!!role);
  if(role==='assinante')subscriberFeatures();

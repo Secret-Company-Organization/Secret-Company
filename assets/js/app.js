@@ -93,7 +93,7 @@ async function refreshAccountPanel(){
  const logged=!!user&&!error;
  scUpdateHeader(logged);
  if(!logged)document.getElementById('staffDashboard').classList.add('auth-hidden');
- document.getElementById('accountPanel').classList.toggle('auth-hidden',!logged);document.getElementById('authForm').classList.toggle('auth-hidden',logged);document.getElementById('authRoleTabs').classList.toggle('auth-hidden',logged);document.getElementById('authTitle').textContent=logged?'Minha conta':authMode==='cadastro'?'Criar conta':'Acessar conta';document.getElementById('authSubtitle').textContent=logged?'Área pessoal · Secret Company':authRole==='anunciante'?'Área do acompanhante':'Área do assinante';if(!logged)return;document.getElementById('accountEmail').textContent=user.email||'';const {data:profile,error:profileError}=await scClient.from('member_profiles').select('display_name,account_type,advertiser_status').eq('user_id',user.id).maybeSingle();document.getElementById('accountRole').textContent=profileError?'Perfil temporariamente indisponível':profile?.account_type==='advertiser'?'Acompanhante: '+profile.advertiser_status:'Assinante · conta ativa';document.getElementById('accountDisplayName').value=profile?.display_name||'';const {data:application}=await scClient.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle();const hasApplication=!!application;document.getElementById('advertiserApply').classList.toggle('auth-hidden',hasApplication);document.getElementById('advertiserStatus').textContent=hasApplication?('Solicitação de acompanhante: '+({pending:'em análise',approved:'aprovada',rejected:'não aprovada'}[application.status]||application.status)):'Solicite análise para criar seu perfil de acompanhante. A solicitação não libera anúncios nem conteúdo adulto.';document.getElementById('advertiserWorkspace').classList.toggle('auth-hidden',!hasApplication);document.getElementById('advertiserAppeal').classList.toggle('auth-hidden',application?.status!=='rejected');if(application?.status==='rejected')scLoadOwnAppeals();if(hasApplication&&!/^#\/admin(?:\/|$)/.test(location.hash)){await loadAdvertiserDraft(user.id);await Promise.all([loadPrivateGallery(user.id),loadVerificationStatus(user.id)])}
+ document.getElementById('accountPanel').classList.toggle('auth-hidden',!logged);document.getElementById('authForm').classList.toggle('auth-hidden',logged);document.getElementById('authRoleTabs').classList.toggle('auth-hidden',logged);document.getElementById('authTitle').textContent=logged?'Minha conta':authMode==='cadastro'?'Criar conta':'Acessar conta';document.getElementById('authSubtitle').textContent=logged?'Área pessoal · Secret Company':authRole==='anunciante'?'Área do acompanhante':'Área do assinante';if(!logged)return;document.getElementById('accountEmail').textContent=user.email||'';const {data:profile,error:profileError}=await scClient.from('member_profiles').select('display_name,account_type,advertiser_status').eq('user_id',user.id).maybeSingle();document.getElementById('accountRole').textContent=profileError?'Perfil temporariamente indisponível':profile?.account_type==='advertiser'?'Acompanhante: '+profile.advertiser_status:'Assinante · conta ativa';document.getElementById('accountDisplayName').value=profile?.display_name||'';const {data:application}=await scClient.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle();const hasApplication=!!application;document.getElementById('advertiserApply').classList.toggle('auth-hidden',hasApplication);document.getElementById('advertiserStatus').textContent=hasApplication?('Solicitação de acompanhante: '+({pending:'em análise',approved:'aprovada',rejected:'não aprovada'}[application.status]||application.status)):'Solicite análise para criar seu perfil de acompanhante. A solicitação não libera anúncios nem conteúdo adulto.';document.getElementById('advertiserWorkspace').classList.toggle('auth-hidden',!hasApplication);document.getElementById('advertiserAppeal').classList.toggle('auth-hidden',application?.status!=='rejected');if(application?.status==='rejected')scLoadOwnAppeals();if(hasApplication&&!/^#\/admin(?:\/|$)/.test(location.hash)){await loadAdvertiserDraft(user.id);await loadPrivateGallery(user.id)}
  const dashboard=document.getElementById('staffDashboard');
  dashboard.classList.add('auth-hidden');
  if(!/^#\/admin(?:\/|$)/.test(location.hash))return;
@@ -109,7 +109,7 @@ async function refreshAccountPanel(){
  dashboard.classList.remove('auth-hidden');
  await loadStaffDashboard();
 }
-function renderAdvertiserApproval(box,userId,inDocuments=false){
+function renderAdvertiserApproval(box,userId,inDocuments=false,subscriber=false){
  const guidance=document.createElement('p');
  guidance.textContent=inDocuments?'Confira a frente e o verso do documento e confirme os dois itens abaixo.':'Revise a frente e o verso em Documentos para revisar. Depois, confirme os dois itens abaixo.';
  const checks=[
@@ -126,7 +126,7 @@ function renderAdvertiserApproval(box,userId,inDocuments=false){
  const approve=document.createElement('button');
  approve.type='button';
  approve.className='auth-role';
- approve.textContent=inDocuments?'Aprovar documentos':'Aprovar acompanhante';
+ approve.textContent=subscriber?'Aprovar verificação':inDocuments?'Aprovar documentos':'Aprovar acompanhante';
  const feedback=document.createElement('p');
  feedback.setAttribute('role','status');
  approve.onclick=async()=>{
@@ -137,7 +137,8 @@ function renderAdvertiserApproval(box,userId,inDocuments=false){
   approve.disabled=true;
   try{
    const args={p_user_id:userId,...Object.fromEntries(checks.map(({key,input})=>[key,input.checked]))};
-   if(inDocuments)await staffAction('sc_admin_approve_documents',args,feedback);
+   if(subscriber)await staffAction('sc_admin_decide_identity_verification',{...args,p_decision:'approved'},feedback);
+   else if(inDocuments)await staffAction('sc_admin_approve_documents',args,feedback);
    else await staffAction('sc_review_advertiser',{...args,p_decision:'approved'},feedback);
   }finally{approve.disabled=false}
  };
@@ -160,6 +161,16 @@ function scReviewError(error){
   P0002:'Anúncio indisponível para publicação. Atualize o painel.',
   '22023':'Dados inválidos. Recarregue a revisão.'
  })[error?.code]||'Não foi possível confirmar a operação. Atualize o painel antes de tentar novamente.';
+}
+function scVerificationError(error){
+ return ({
+  'advertiser review required':'Esta conta já tem um cadastro de acompanhante em andamento. Revise pela fila de documentos de acompanhante.',
+  'submitted verification required':'O assinante ainda precisa concluir o envio dos documentos no próprio painel.',
+  'age and identity confirmation required':'Confirme a idade e a identidade depois de conferir os documentos.',
+  'front and back required':'A frente e o verso do documento precisam estar disponíveis para aprovação.',
+  'invalid decision':'Decisão inválida. Atualize o painel e tente novamente.',
+  'not authorized':'Confirme o segundo fator no painel administrativo e tente de novo.'
+ })[error?.message]||(error?.code==='42501'?'Acesso negado. Verifique a permissão administrativa e confirme o segundo fator.':'Não foi possível confirmar a operação. Atualize o painel antes de tentar novamente.');
 }
 const scReviewsInProgress=new Set();
 async function scReviewDecision(button,feedback,fn,args,success,alternative){
@@ -423,13 +434,24 @@ async function scSubmitAppeal(){
  }catch(e){output.textContent=e.message;button.disabled=false}
 }
 async function scLoadIdentityDocuments(){
- const host=document.getElementById('staffIdentityDocuments');if(!host)return;host.replaceChildren();
- const requests=await scClient.rpc('sc_admin_document_queue');
- if(requests.error){host.textContent='Não foi possível consultar as verificações pendentes.';return}
+ const root=document.getElementById('staffIdentityDocuments');
+ root.replaceChildren();
+ await Promise.all([false,true].map(async subscriber=>{
+  const heading=document.createElement('h3'),host=document.createElement('div');
+  heading.textContent=subscriber?'Assinantes · identidade e maioridade':'Acompanhantes · documentos';
+  host.textContent='Consultando documentos…';root.append(heading,host);
+  try{await scDocumentQueue(host,subscriber)}
+  catch{host.textContent='Falha na consulta. Atualize as filas na visão geral.'}
+ }));
+}
+async function scDocumentQueue(host,subscriber){
+ const requests=await scClient.rpc(subscriber?'sc_admin_identity_verification_queue':'sc_admin_document_queue');
+ if(requests.error){host.textContent=scVerificationError(requests.error);return}
  if(!requests.data.length){host.textContent='Nenhum documento aguardando revisão.';return}
  const {data,error}=await scClient.from('sc_identity_documents').select('user_id,document_side,storage_path,created_at').in('user_id',requests.data.map(row=>row.user_id)).order('created_at',{ascending:false}).limit(100);
  if(error){host.textContent='Documentos indisponíveis: '+error.message;return}
  if(!data.length){host.textContent='Nenhum documento recebido.';return}
+ host.replaceChildren();
  const grouped=new Map();for(const doc of data){if(!grouped.has(doc.user_id))grouped.set(doc.user_id,[]);grouped.get(doc.user_id).push(doc)}
  for(const [id,docs] of grouped){
   const card=document.createElement('div');card.className='account-interest';
@@ -439,8 +461,20 @@ async function scLoadIdentityDocuments(){
    button.addEventListener('click',async()=>{const tab=window.open('about:blank','_blank');if(tab)tab.opener=null;button.disabled=true;try{const {data:link,error:linkError}=await scClient.storage.from('secret-identity-documents').createSignedUrl(doc.storage_path,60);if(linkError||!link?.signedUrl)throw linkError||Error('Link indisponível');if(tab)tab.location.replace(link.signedUrl);else{const anchor=document.createElement('a');anchor.href=link.signedUrl;anchor.target='_blank';anchor.rel='noopener noreferrer';anchor.click()}}catch(e){if(tab)tab.close();alert(e.message)}finally{button.disabled=false}});
    card.append(button);
   }
-  if(docs.some(doc=>doc.document_side==='front')&&docs.some(doc=>doc.document_side==='back'))renderAdvertiserApproval(card,id,true);
+  if(docs.some(doc=>doc.document_side==='front')&&docs.some(doc=>doc.document_side==='back'))renderAdvertiserApproval(card,id,true,subscriber);
   else card.append(Object.assign(document.createElement('p'),{textContent:'A frente e o verso precisam estar disponíveis para aprovação.'}));
+  if(subscriber){
+   const reject=document.createElement('button');
+   reject.type='button';reject.className='auth-role';reject.textContent='Rejeitar verificação';
+   card.append(reject);
+   const feedback=scReviewMessage(card);
+   reject.onclick=async()=>{
+    if(!confirm('Rejeitar esta verificação? O assinante poderá reenviar os documentos.'))return;
+    await staffAction('sc_admin_decide_identity_verification',{
+     p_user_id:id,p_decision:'rejected',p_age_verified:false,p_identity_verified:false
+    },feedback);
+   };
+  }
   host.append(card);
  }
 }
@@ -514,17 +548,25 @@ function loadStaffDashboard(){
 }
 async function staffAction(fn,args,feedback=document.getElementById('staffStatus')){
  const pane=feedback.closest('.sc-v4-section');
+ const standalone=fn==='sc_admin_decide_identity_verification';
+ const controls=standalone?[...feedback.closest('.account-interest').querySelectorAll('button:not(:disabled)')]:[];
+ controls.forEach(button=>button.disabled=true);
  pane?.querySelector('.sc-review-result')?.remove();
  feedback.textContent='Processando decisão…';
  try{
+  if(standalone){
+   await scRequireReviewAccess();
+   if(!feedback.isConnected)return;
+  }
   const {error}=await scClient.rpc(fn,args);
   if(error)throw error;
   await loadStaffDashboard();
   if(pane){
    const result=scReviewMessage(pane);result.className='sc-review-result';
-   result.textContent='Decisão registrada.';pane.querySelector('h2')?.after(result);
+   result.textContent=standalone?(args.p_decision==='approved'?'Verificação aprovada.':'Verificação rejeitada.'):'Decisão registrada.';pane.querySelector('h2')?.after(result);
   }
  }catch(error){
+  if(standalone){feedback.textContent=scVerificationError(error);return}
   const approvalMessages={
    'age and identity confirmation required':'Confirme a idade e a identidade depois de conferir os documentos.',
    'submitted verification required':'O acompanhante ainda precisa concluir o envio da verificação de idade e identidade no próprio painel.',
@@ -533,7 +575,7 @@ async function staffAction(fn,args,feedback=document.getElementById('staffStatus
   };
   feedback.textContent=['sc_review_advertiser','sc_admin_approve_documents'].includes(fn)&&approvalMessages[error.message]
    ?approvalMessages[error.message]:'Não foi possível concluir: '+error.message;
- }
+ }finally{controls.forEach(button=>button.disabled=false)}
 }
 const draftFields={draftStageName:'stage_name',draftAge:'displayed_age',draftCity:'city',draftState:'state_code',draftNeighborhood:'neighborhood',draftBio:'bio',draftAvailability:'availability',draftContact:'contact_preference'};
 let persistedDraft=null;
@@ -761,7 +803,38 @@ async function removeAdvertiserMedia(item){
   message.textContent=storageError?'Arquivo removido da galeria. A limpeza no armazenamento ficou pendente.':'Arquivo removido.';
  }catch(error){message.textContent=error.message}
 }
-async function loadVerificationStatus(userId){const el=document.getElementById('verificationStatus'),button=document.getElementById('verificationRequestButton');const {data,error}=await scClient.from('identity_verification_requests').select('status').eq('user_id',userId).maybeSingle();if(error){el.textContent=error.message;return}button.disabled=!!data;document.getElementById('scDocumentUpload').classList.toggle('auth-hidden',!data||data.status!=='pending');if(data?.status==='pending')await scLoadPendingDocuments(userId);el.textContent=data?'Solicitação de verificação: '+({pending:'recebida, aguardando fluxo documental',under_review:'em análise',approved:'aprovada',rejected:'não aprovada'}[data.status]||data.status):'Nenhuma solicitação de verificação registrada.'}
+async function loadVerificationStatus(userId){
+ const el=document.getElementById('verificationStatus'),button=document.getElementById('verificationRequestButton'),resubmit=document.getElementById('verificationResubmitButton');
+ if(!userId){const {data:{user},error:authError}=await scClient.auth.getUser();if(authError||!user){el.textContent='Entre novamente.';return}userId=user.id}
+ const {data,error}=await scClient.from('identity_verification_requests').select('status').eq('user_id',userId).maybeSingle();
+ if(error){el.textContent=error.message;return}
+ button.disabled=!!data;
+ resubmit?.classList.toggle('auth-hidden',data?.status!=='rejected');
+ document.getElementById('scDocumentUpload').classList.toggle('auth-hidden',!data||data.status!=='pending');
+ if(data?.status==='pending')await scLoadPendingDocuments(userId);
+ el.textContent=data?'Solicitação de verificação: '+({pending:'recebida, aguardando fluxo documental',under_review:'em análise',approved:'aprovada',rejected:'não aprovada — reenvie os documentos para nova análise'}[data.status]||data.status):'Nenhuma solicitação de verificação registrada.';
+}
+function resetVerification(){
+ const button=document.getElementById('verificationRequestButton');if(button)button.disabled=false;
+ document.getElementById('verificationResubmitButton')?.classList.add('auth-hidden');
+ const status=document.getElementById('verificationStatus');if(status)status.textContent='';
+ document.getElementById('scDocumentUpload')?.classList.add('auth-hidden');
+ const front=document.getElementById('scDocumentFront'),back=document.getElementById('scDocumentBack');
+ if(front)front.value='';
+ if(back)back.value='';
+ const docStatus=document.getElementById('scDocumentStatus');if(docStatus)docStatus.textContent='';
+ document.getElementById('scDocumentExisting')?.replaceChildren();
+}
+async function resubmitIdentityVerification(){
+ const button=document.getElementById('verificationResubmitButton'),el=document.getElementById('verificationStatus');
+ button.disabled=true;
+ try{
+  const {error}=await scClient.rpc('sc_resubmit_identity_verification');
+  if(error)throw error;
+  await loadVerificationStatus();
+ }catch(err){el.textContent=err.message}
+ finally{button.disabled=false}
+}
 async function scLoadPendingDocuments(userId){
  const host=document.getElementById('scDocumentExisting');if(!host)return;host.replaceChildren();
  const {data,error}=await scClient.from('sc_identity_documents').select('id,document_side,storage_path').eq('user_id',userId);
@@ -838,6 +911,7 @@ if(scClient){
   if(event==='PASSWORD_RECOVERY'){scShowPasswordRecovery();return}
   if(event==='SIGNED_OUT'){
    document.getElementById('scPanel-admin')?.classList.add('auth-hidden');
+   resetVerification();
    scClearStaffQueues();
    staffRefresh?.then(scClearStaffQueues);
    window.dispatchEvent(new Event('sc:session-ended'));
