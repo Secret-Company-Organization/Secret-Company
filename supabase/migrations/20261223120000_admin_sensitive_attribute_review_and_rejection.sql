@@ -20,11 +20,14 @@
 -- (p_expected_value) so a self-report edited between review and rejection
 -- cannot silently invalidate the decision.
 --
--- Both functions add an explicit self-review guard (auth.uid() = p_user_id)
--- in the backend itself, not only in the frontend's own check -- staff can
--- never query or reject their own pending attributes through these two
--- functions. This does not change sc_admin_publish_sensitive_attribute,
--- which is already applied and out of scope for this task.
+-- Corrected 23/12/2026 per Max: the project keeps a single administrative
+-- profile, with no admin hierarchy or extra administrative restriction
+-- beyond what was approved. The self-review guard first added here is
+-- removed from both functions -- it was not part of the approved
+-- requirements. MFA/AAL2, the staff-only gate, consent and the existing
+-- data protections are all unchanged; only that extra check is gone. This
+-- does not change sc_admin_publish_sensitive_attribute (already applied,
+-- out of scope), which never had such a guard either.
 
 -- Staff-only, read-only: the exact pending-review fields for one advertiser.
 -- Grants no new table-level access -- sc_sensitive_attribute_consent's own
@@ -46,7 +49,6 @@ begin
   raise exception 'not authorized' using errcode='42501';
  end if;
  if p_user_id is null then raise exception 'invalid input' using errcode='22023'; end if;
- if auth.uid() = p_user_id then raise exception 'not authorized' using errcode='42501'; end if;
 
  return query
  select c.user_id, c.race_color_pending_value, c.profile_category_pending_value,
@@ -79,7 +81,6 @@ begin
     or p_expected_value is null then
   raise exception 'invalid input' using errcode='22023';
  end if;
- if auth.uid() = p_user_id then raise exception 'not authorized' using errcode='42501'; end if;
 
  if p_field = 'race_color' then
   update public.sc_sensitive_attribute_consent

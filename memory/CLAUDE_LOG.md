@@ -330,6 +330,26 @@ Branch: dev/claude-backend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - PR ou SHA: commit deste arquivo+log nesta branch; SHA informado no comentário da issue #6.
 - Status: **MIGRATION COMPLEMENTAR PRONTA EM ARQUIVO, TESTADA COM DADOS SINTÉTICOS EM AMBIENTE ISOLADO — NÃO APLICADA.** Nenhum SQL remoto executado, nenhuma alteração de frontend, nenhum merge ou deploy.
 
+## 23/12/2026 — #6 — correção: remove a restrição de autorrevisão da migration complementar ainda não aplicada
+- Agente / branch: Claude Code, dev/claude-backend. Despacho direto de Max, corrigindo a entrega anterior (commit `00d6a61`): "manter um único perfil administrativo, sem criar hierarquias ou novas restrições administrativas" — o bloqueio de autorrevisão (`auth.uid() = p_user_id`) que eu havia adicionado não fazia parte dos requisitos aprovados. Preservar MFA/AAL2, permissão administrativa, consentimento e proteção dos dados; validar só a alteração feita; não aplicar SQL remoto, sem merge/deploy.
+- **Alteração:** editado `supabase/migrations/20261223120000_admin_sensitive_attribute_review_and_rejection.sql` (arquivo ainda não aplicado a nenhum banco — corrigido no próprio arquivo, sem criar uma segunda migration) — removida a linha `if auth.uid() = p_user_id then raise exception 'not authorized' using errcode='42501'; end if;` de dentro das duas funções (`sc_admin_pending_sensitive_attributes` e `sc_admin_reject_sensitive_attribute`). Nada mais foi tocado: o guard `aal2` + `sc_is_staff()`, a validação de entrada, a trava otimista (`p_expected_value`) e a regra de nunca escrever em `sc_public_listings` continuam exatamente como estavam. Comentário de cabeçalho do arquivo atualizado para registrar a correção e o motivo.
+- **Validação realizada (só da alteração, nada repetido do resto já aprovado):** reconstruí o ambiente isolado (mesmo padrão das tarefas anteriores desta semana — `migration fetch` de leitura + container Docker descartável com stubs de `auth.uid()`/`auth.jwt()`, dados 100% sintéticos) e rodei 9 cenários focados na mudança:
+  1. Staff `aal2` lê pendência de terceiro → sucesso, inalterado.
+  2. Staff `aal1` (sem MFA) → `42501`, inalterado.
+  3. Não-staff → `42501`, inalterado.
+  4. **Staff lê a própria pendência → agora sucesso** (antes bloqueava; confirma a remoção da restrição).
+  5. Rejeição com valor errado → `40001`, inalterado.
+  6. **Staff rejeita a própria pendência → agora sucesso**; verificado que o próprio anúncio publicado do staff permanece com `race_color` inalterado (`null`, nunca chegou a ser publicado).
+  7. Rejeição de pendência de terceiro com valor correto → sucesso, inalterado; verificado que o valor já publicado do terceiro (`race_color='Amarela'`) permanece **inalterado**.
+  8. Não-staff rejeitando → `42501`, inalterado.
+  9. Campo inválido → `22023`, inalterado.
+  Todos os 9 com o resultado esperado — a única mudança de comportamento é exatamente a pretendida (autorrevisão agora permitida), nada mais regrediu.
+- Validação realizada e resultado: leitura/escrita só no container Docker descartável (removido ao final); nenhuma leitura/escrita no Supabase remoto além de um `migration fetch` adicional (leitura). Migration continua não aplicada a nenhum banco real.
+- Não testado / limitações: as mesmas desta semana (sem teste real de API/PostgREST com JWT real; frontend do Codex não alterado); esta tarefa testou só a diferença entre as duas versões do arquivo, não repetiu os 12 cenários completos da entrega anterior além dos que mudam de resultado.
+- Dependências / próximo passo: nenhuma. Quando Max/integrador autorizar uma janela de aplicação desta migration complementar, o contrato das duas funções para o Codex (já documentado no comentário anterior da issue #6) continua válido sem nenhuma mudança de assinatura — só o comportamento de autorrevisão mudou.
+- PR ou SHA: commit desta correção nesta branch; SHA informado no comentário da issue #6.
+- Status: **CORREÇÃO APLICADA NO ARQUIVO E VALIDADA — MIGRATION AINDA NÃO APLICADA A NENHUM BANCO.** Nenhum SQL remoto, nenhuma alteração de frontend, nenhum merge ou deploy.
+
 ## Modelo para cada tarefa
 - Data / issue / tarefa:
 - Agente / branch:
