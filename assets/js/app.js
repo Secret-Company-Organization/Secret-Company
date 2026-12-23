@@ -93,7 +93,22 @@ async function refreshAccountPanel(){
  const logged=!!user&&!error;
  scUpdateHeader(logged);
  if(!logged)document.getElementById('staffDashboard').classList.add('auth-hidden');
- document.getElementById('accountPanel').classList.toggle('auth-hidden',!logged);document.getElementById('authForm').classList.toggle('auth-hidden',logged);document.getElementById('authRoleTabs').classList.toggle('auth-hidden',logged);document.getElementById('authTitle').textContent=logged?'Minha conta':authMode==='cadastro'?'Criar conta':'Acessar conta';document.getElementById('authSubtitle').textContent=logged?'Área pessoal · Secret Company':authRole==='anunciante'?'Área do acompanhante':'Área do assinante';if(!logged)return;document.getElementById('accountEmail').textContent=user.email||'';const {data:profile,error:profileError}=await scClient.from('member_profiles').select('display_name,account_type,advertiser_status').eq('user_id',user.id).maybeSingle();document.getElementById('accountRole').textContent=profileError?'Perfil temporariamente indisponível':profile?.account_type==='advertiser'?'Acompanhante: '+profile.advertiser_status:'Assinante · conta ativa';document.getElementById('accountDisplayName').value=profile?.display_name||'';const {data:application}=await scClient.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle();const hasApplication=!!application;document.getElementById('advertiserApply').classList.toggle('auth-hidden',hasApplication);document.getElementById('advertiserStatus').textContent=hasApplication?('Solicitação de acompanhante: '+({pending:'em análise',approved:'aprovada',rejected:'não aprovada'}[application.status]||application.status)):'Solicite análise para criar seu perfil de acompanhante. A solicitação não libera anúncios nem conteúdo adulto.';document.getElementById('advertiserWorkspace').classList.toggle('auth-hidden',!hasApplication);document.getElementById('advertiserAppeal').classList.toggle('auth-hidden',application?.status!=='rejected');if(application?.status==='rejected')scLoadOwnAppeals();if(hasApplication&&!/^#\/admin(?:\/|$)/.test(location.hash)){await loadAdvertiserDraft(user.id);await Promise.all([loadPrivateGallery(user.id),loadVerificationStatus(user.id)])}const {data:staff}=await scClient.from('sc_staff').select('role').eq('user_id',user.id).maybeSingle();const onAdmin=/^#\/admin(?:\/|$)/.test(location.hash);const canOpenAdmin=onAdmin&&(staff||await window.scGetDeveloperAccess?.());const assurance=canOpenAdmin?await scClient.auth.mfa.getAuthenticatorAssuranceLevel():null;const adminReady=!assurance?.error&&assurance?.data?.currentLevel==='aal2'&&/^#\/admin(?:\/|$)/.test(location.hash);document.getElementById('staffDashboard').classList.toggle('auth-hidden',!adminReady);if(adminReady)await loadStaffDashboard()}
+ document.getElementById('accountPanel').classList.toggle('auth-hidden',!logged);document.getElementById('authForm').classList.toggle('auth-hidden',logged);document.getElementById('authRoleTabs').classList.toggle('auth-hidden',logged);document.getElementById('authTitle').textContent=logged?'Minha conta':authMode==='cadastro'?'Criar conta':'Acessar conta';document.getElementById('authSubtitle').textContent=logged?'Área pessoal · Secret Company':authRole==='anunciante'?'Área do acompanhante':'Área do assinante';if(!logged)return;document.getElementById('accountEmail').textContent=user.email||'';const {data:profile,error:profileError}=await scClient.from('member_profiles').select('display_name,account_type,advertiser_status').eq('user_id',user.id).maybeSingle();document.getElementById('accountRole').textContent=profileError?'Perfil temporariamente indisponível':profile?.account_type==='advertiser'?'Acompanhante: '+profile.advertiser_status:'Assinante · conta ativa';document.getElementById('accountDisplayName').value=profile?.display_name||'';const {data:application}=await scClient.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle();const hasApplication=!!application;document.getElementById('advertiserApply').classList.toggle('auth-hidden',hasApplication);document.getElementById('advertiserStatus').textContent=hasApplication?('Solicitação de acompanhante: '+({pending:'em análise',approved:'aprovada',rejected:'não aprovada'}[application.status]||application.status)):'Solicite análise para criar seu perfil de acompanhante. A solicitação não libera anúncios nem conteúdo adulto.';document.getElementById('advertiserWorkspace').classList.toggle('auth-hidden',!hasApplication);document.getElementById('advertiserAppeal').classList.toggle('auth-hidden',application?.status!=='rejected');if(application?.status==='rejected')scLoadOwnAppeals();if(hasApplication&&!/^#\/admin(?:\/|$)/.test(location.hash)){await loadAdvertiserDraft(user.id);await Promise.all([loadPrivateGallery(user.id),loadVerificationStatus(user.id)])}
+ const dashboard=document.getElementById('staffDashboard');
+ dashboard.classList.add('auth-hidden');
+ if(!/^#\/admin(?:\/|$)/.test(location.hash))return;
+ const staff=await scClient.rpc('sc_is_staff');
+ const assurance=await scClient.auth.mfa.getAuthenticatorAssuranceLevel();
+ if(!/^#\/admin(?:\/|$)/.test(location.hash))return;
+ if(staff.error||staff.data!==true||assurance.error||assurance.data?.currentLevel!=='aal2'){
+  scClearStaffQueues();
+  window.scV4Show?.(null);
+  document.getElementById('scWorkspaceStatus').textContent='Não foi possível confirmar o acesso administrativo. Recarregue a página.';
+  return;
+ }
+ dashboard.classList.remove('auth-hidden');
+ await loadStaffDashboard();
+}
 function renderAdvertiserApproval(box,userId,inDocuments=false){
  const guidance=document.createElement('p');
  guidance.textContent=inDocuments?'Confira a frente e o verso do documento e confirme os dois itens abaixo.':'Revise a frente e o verso em Documentos para revisar. Depois, confirme os dois itens abaixo.';
@@ -134,8 +149,8 @@ async function scRequireReviewAccess(){
  if(error||!id)throw {code:'42501'};
  const mfa=await scClient.auth.mfa.getAuthenticatorAssuranceLevel();
  if(mfa.error||mfa.data?.currentLevel!=='aal2')throw {code:'42501'};
- const staff=await scClient.from('sc_staff').select('role').eq('user_id',id).maybeSingle();
- if(staff.error||(!staff.data&&await window.scGetDeveloperAccess?.()!==true))throw {code:'42501'};
+ const staff=await scClient.rpc('sc_is_staff');
+ if(staff.error||staff.data!==true)throw {code:'42501'};
 }
 function scReviewError(error){
  return ({
@@ -394,7 +409,8 @@ async function scLoadAdminListings(){
 async function scLoadOwnAppeals(){
  const output=document.getElementById('appealStatus');if(!output)return;
  const {data:{user}}=await scClient.auth.getUser();if(!user)return;const {data,error}=await scClient.from('sc_advertiser_appeals').select('status,decision_note,created_at').eq('advertiser_id',user.id).order('created_at',{ascending:false}).limit(3);
- output.textContent=error?'Não foi possível consultar recursos.':data.length?data.map(x=>'Recurso '+new Date(x.created_at).toLocaleDateString('pt-BR')+': '+x.status+(x.decision_note?' · '+x.decision_note:'')).join(' | '):'Nenhuma contestação registrada.';
+ const labels={submitted:'em análise',accepted:'aceito para nova análise',denied:'negado'};
+ output.textContent=error?'Não foi possível consultar recursos.':data.length?data.map(x=>'Recurso '+new Date(x.created_at).toLocaleDateString('pt-BR')+': '+(labels[x.status]||'status indisponível')+(x.decision_note?' · '+x.decision_note:'')).join(' | '):'Nenhuma contestação registrada.';
  document.getElementById('appealSubmit').disabled=!!data?.some(x=>x.status==='submitted');
 }
 async function scSubmitAppeal(){
@@ -573,8 +589,9 @@ async function loadAdvertiserDraft(userId,{force=false}={}){
  const statuses={submitted:'enviado para análise',under_review:'em análise',approved:'aprovado',rejected:'rejeitado'};
  message.textContent=error?'Não foi possível carregar o perfil. Recarregue a página e tente novamente.':
   !data?'Clique em Editar, preencha os dados e salve seu perfil.':
-  data.review_status==='draft'?'Perfil salvo. Envie para a primeira aprovação.':
-  data.review_status==='approved'?'Perfil aprovado. Você pode editar e salvar seus dados a qualquer momento.':
+  data.review_status==='draft'?'Rascunho salvo. Envie o perfil para análise.':
+  data.review_status==='approved'?'Perfil aprovado. A publicação de alterações depende de nova análise e aprovação.':
+  data.review_status==='rejected'?'Perfil rejeitado. Edite os dados, salve e envie novamente para análise.':
   'Perfil '+(statuses[data.review_status]||'com status indisponível')+'.';
 }
 async function scSubmitAdvertiserDraft(){
@@ -586,7 +603,7 @@ async function scSubmitAdvertiserDraft(){
   if(authError||!user)throw Error('Sessão expirada. Entre novamente.');
   const {error}=await scClient.rpc('sc_submit_advertiser_draft');if(error)throw error;
   await loadAdvertiserDraft(user.id,{force:true});
-  message.textContent='Perfil enviado para análise. A publicação depende de aprovação.';
+  if(['submitted','under_review'].includes(loadedDraft?.review_status))message.textContent='Perfil enviado para análise. A publicação depende de aprovação.';
   window.dispatchEvent(new Event('sc:companion-status-changed'));
  }catch(e){message.textContent='Não foi possível enviar: '+e.message}
  finally{draftBusy=false;edit.disabled=!draftLoaded;setDraftEditing(editingDraft)}
@@ -678,10 +695,10 @@ async function loadPrivateGallery(userId){
  const {data,error}=await scClient.from('advertiser_media')
   .select('id,storage_path,media_type,review_status,display_order,is_cover')
   .eq('user_id',userId).order('display_order').order('created_at',{ascending:false});
- if(error){message.textContent='Galeria indisponível: '+error.message;return}
  list.replaceChildren();
+ if(error){message.textContent='Galeria indisponível: '+error.message;return}
  message.textContent=data.length?data.length+' arquivo(s) na galeria privada.':'Nenhum arquivo enviado.';
- for(const item of data){
+ for(const [index,item] of data.entries()){
   const card=document.createElement('article');card.className='sc-gallery-item';
   const title=document.createElement('p');title.textContent=galleryLabels[item.media_type]+' · '+galleryStatuses[item.review_status];
   card.append(title);
@@ -691,7 +708,10 @@ async function loadPrivateGallery(userId){
    const cover=galleryAction(item.is_cover?'Foto principal ✓':'Definir principal',()=>setGalleryCover(item.id));
    cover.disabled=!!item.is_cover;controls.append(cover);
   }
-  controls.append(galleryAction('Subir',()=>moveGalleryPhoto(item.id,-1)),galleryAction('Descer',()=>moveGalleryPhoto(item.id,1)));
+  const up=galleryAction('Subir',()=>moveGalleryPhoto(item.id,-1));
+  const down=galleryAction('Descer',()=>moveGalleryPhoto(item.id,1));
+  up.disabled=index===0;down.disabled=index===data.length-1;
+  controls.append(up,down);
   controls.append(galleryAction('Excluir',()=>removeAdvertiserMedia(item)));
   card.append(controls);list.append(card);
  }
@@ -786,7 +806,7 @@ async function scUploadIdentityDocuments(){
   output.textContent='Frente e verso recebidos. Solicitação encaminhada para revisão administrativa.';
   document.getElementById('scDocumentFront').value='';document.getElementById('scDocumentBack').value='';
   await loadVerificationStatus(user.id);
- }catch(e){output.textContent='Não foi possível concluir: '+e.message+'. Se houve envio parcial, tente novamente com os mesmos documentos.'}
+ }catch(e){output.textContent='Não foi possível concluir: '+e.message.replace(/\.$/,'')+'. Se houve envio parcial, tente novamente com os mesmos documentos.'}
  finally{button.disabled=false}
 }
 async function requestIdentityVerification(){const button=document.getElementById('verificationRequestButton'),el=document.getElementById('verificationStatus');button.disabled=true;try{const {data:{user},error:authError}=await scClient.auth.getUser();if(authError||!user)throw Error('Entre novamente.');const {error}=await scClient.from('identity_verification_requests').insert({user_id:user.id});if(error)throw error;await loadVerificationStatus(user.id);window.dispatchEvent(new Event('sc:companion-status-changed'))}catch(err){el.textContent=err.message;button.disabled=false}}

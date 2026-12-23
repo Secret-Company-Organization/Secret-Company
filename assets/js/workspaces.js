@@ -109,8 +109,8 @@ async function loadNotifications(client,user,pref){
 
 async function loadSupport(client,user,ticketSlot){
 ticketSlot.replaceChildren();line(ticketSlot,'Envie uma solicitação à equipe. Não inclua documentos, senhas ou informações financeiras.');
- const subject=document.createElement('input');subject.placeholder='Assunto (3 a 120 caracteres)';subject.maxLength=120;subject.className='sc-v4-field';
- const message=document.createElement('textarea');message.placeholder='Descreva sua solicitação (10 a 3000 caracteres)';message.maxLength=3000;message.rows=5;message.className='sc-v4-field';ticketSlot.append(subject,message);
+ const subject=document.createElement('input');subject.setAttribute('aria-label','Assunto da solicitação');subject.placeholder='Assunto (3 a 120 caracteres)';subject.maxLength=120;subject.className='sc-v4-field';
+ const message=document.createElement('textarea');message.setAttribute('aria-label','Descrição da solicitação');message.placeholder='Descreva sua solicitação (10 a 3000 caracteres)';message.maxLength=3000;message.rows=5;message.className='sc-v4-field';ticketSlot.append(subject,message);
  const ticketFeedback=line(ticketSlot,'');
  ticketFeedback.setAttribute('role','status');
  const submit=action(ticketSlot,'Enviar solicitação',async()=>{const sub=subject.value.trim(),msg=message.value.trim();if(sub.length<3||msg.length<10){ticketFeedback.textContent='Informe assunto e mensagem válidos.';return}submit.disabled=true;const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:sub,message:msg});submit.disabled=false;ticketFeedback.textContent=error?'Falha ao enviar solicitação.':'Solicitação registrada.';if(!error){await loadSupport(client,user,ticketSlot);line(ticketSlot,'Solicitação registrada.')}});
@@ -180,7 +180,7 @@ async function loadConversation(client,user,conversation,counterpart,role,host){
   host.append(input);
   const send=action(host,'Enviar mensagem',async()=>{
    const body=input.value.trim();
-   if(!body)return;
+   if(!body){feedback.textContent='Digite uma mensagem antes de enviar.';input.focus();return}
    send.disabled=true;
    const {error}=await client.from('sc_conversation_messages').insert({conversation_id:conversation.id,sender_id:user.id,body});
    if(!error)return reload();
@@ -202,7 +202,8 @@ async function loadConversation(client,user,conversation,counterpart,role,host){
  });
  action(host,'Denunciar conversa',async()=>{
   const reason=prompt('Descreva o motivo da denúncia (mínimo de 10 caracteres):')?.trim();
-  if(!reason||reason.length<10)return;
+  if(reason===undefined)return;
+  if(reason.length<10){feedback.textContent='Informe pelo menos 10 caracteres para denunciar.';return}
   const {error}=await client.from('sc_conversation_reports').insert({conversation_id:conversation.id,reporter_id:user.id,reason:reason.slice(0,1000)});
   feedback.textContent=error?'Não foi possível registrar a denúncia.':'Denúncia registrada.';
  });
@@ -230,7 +231,8 @@ async function loadSubscriberFeatures(){
   const ids=favorites.data.map(x=>x.listing_id);
   const {data:listings,error}=await client.from('sc_public_listings').select('id,stage_name,city').eq('published',true).in('id',ids);
   if(error)line(fav,'Não foi possível carregar os anúncios favoritos.');
-  else for(const item of listings||[]){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Remover',async()=>{const {error}=await client.from('sc_subscriber_favorites').delete().eq('user_id',user.id).eq('listing_id',item.id);if(!error)subscriberFeatures()});fav.append(card)}
+  else if(!listings?.length)line(fav,'Nenhum favorito disponível no catálogo.');
+  else for(const item of listings){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Remover',async()=>{const {error}=await client.from('sc_subscriber_favorites').delete().eq('user_id',user.id).eq('listing_id',item.id);if(error)line(card,'Não foi possível remover o favorito.').setAttribute('role','alert');else subscriberFeatures()});fav.append(card)}
  }
  const search=slot('busca');search.replaceChildren();
  const geography=document.createElement('a');geography.href='#explorar';geography.className='sc-v4-action';geography.textContent='Filtrar por estado, cidade e bairro';search.append(geography);
@@ -239,11 +241,16 @@ async function loadSubscriberFeatures(){
  const {data:published,error:publishedError}=await client.from('sc_public_listings').select('id,stage_name,city,bio,advertiser_id').eq('published',true).order('published_at',{ascending:false}).limit(100);
  const render=()=>{results.replaceChildren();if(publishedError){line(results,'Não foi possível consultar o catálogo.');return}const q=input.value.trim().toLocaleLowerCase('pt-BR');const rows=(published||[]).filter(x=>(x.stage_name+' '+x.city).toLocaleLowerCase('pt-BR').includes(q));if(!rows.length)line(results,'Nenhum anúncio encontrado.');for(const item of rows){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Mensagem',async()=>{const {data:existing,error:lookupError}=await client.from('sc_conversations').select('id').eq('subscriber_id',user.id).eq('listing_id',item.id).maybeSingle();if(lookupError){alert('Não foi possível abrir conversa.');return}if(!existing){const {error}=await client.from('sc_conversations').insert({subscriber_id:user.id,advertiser_id:item.advertiser_id,listing_id:item.id});if(error){alert('Não foi possível iniciar conversa.');return}}await subscriberFeatures();window.scV4Select?.('assinante','mensagens')});action(card,'Favoritar',async()=>{const {error}=await client.from('sc_subscriber_favorites').upsert({user_id:user.id,listing_id:item.id},{onConflict:'user_id,listing_id',ignoreDuplicates:true});if(error)alert('Não foi possível favoritar.');else subscriberFeatures()});results.append(card)}};input.addEventListener('input',render);render();
  const pref=slot('avisos');pref.replaceChildren();const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=!!preferences.data?.notifications_enabled;const label=document.createElement('label');label.append(checkbox,document.createTextNode(' Receber notificações quando disponíveis'));pref.append(label);const feedback=line(pref,'Preferência armazenada na sua conta; o envio de notificações ainda não está ativo.');
- action(pref,'Salvar preferência',async()=>{const {error}=await client.from('sc_subscriber_preferences').upsert({user_id:user.id,notifications_enabled:checkbox.checked,updated_at:new Date().toISOString()},{onConflict:'user_id'});feedback.textContent=error?'Não foi possível salvar.':'Preferência salva com sucesso.'});
+ feedback.setAttribute('role','status');
+ if(preferences.error){
+  checkbox.disabled=true;
+  feedback.textContent='Não foi possível carregar a preferência. Atualize a visão geral.';
+ }
+ action(pref,'Salvar preferência',async()=>{const {error}=await client.from('sc_subscriber_preferences').upsert({user_id:user.id,notifications_enabled:checkbox.checked,updated_at:new Date().toISOString()},{onConflict:'user_id'});feedback.textContent=error?'Não foi possível salvar.':'Preferência salva com sucesso.'}).disabled=!!preferences.error;
  const saved=await client.from('sc_subscriber_saved_searches').select('id,query').eq('user_id',user.id).order('created_at',{ascending:false}).limit(30);
  const savedBox=document.createElement('div');search.append(savedBox);const savedTitle=document.createElement('h3');savedTitle.textContent='Buscas salvas';savedBox.append(savedTitle);
  if(saved.error)line(savedBox,'Não foi possível carregar buscas salvas.');
- else for(const item of saved.data||[]){const card=document.createElement('div');card.className='sc-v4-listing';action(card,item.query,()=>{input.value=item.query;render();input.focus()});action(card,'Excluir',async()=>{const {error}=await client.from('sc_subscriber_saved_searches').delete().eq('user_id',user.id).eq('id',item.id);if(!error)subscriberFeatures()});savedBox.append(card)}
+ else for(const item of saved.data||[]){const card=document.createElement('div');card.className='sc-v4-listing';action(card,item.query,()=>{input.value=item.query;render();input.focus()});action(card,'Excluir',async()=>{const {error}=await client.from('sc_subscriber_saved_searches').delete().eq('user_id',user.id).eq('id',item.id);if(error)line(card,'Não foi possível excluir a busca.').setAttribute('role','alert');else subscriberFeatures()});savedBox.append(card)}
  action(search,'Salvar esta busca',async()=>{const query=input.value.trim();if(!query||query.length>120){alert('Digite uma busca de até 120 caracteres.');return}const {error}=await client.from('sc_subscriber_saved_searches').insert({user_id:user.id,query});if(error)alert('Não foi possível salvar.');else subscriberFeatures()});
  await Promise.all([loadNotifications(client,user,pref),loadSupport(client,user,slot('suporte'))]);
  const privacy=slot('privacidade');privacy.replaceChildren();line(privacy,'Sua sessão é protegida pelo sistema de autenticação.');action(privacy,'Alterar senha por e-mail',()=>{location.href='/recuperar-senha.html'});action(privacy,'Encerrar sessão',()=>window.logoutSecretCompany?.());
@@ -350,10 +357,20 @@ function companionPrivacy(){
  const b=document.createElement('button');b.type='button';b.className='sc-v4-action';b.textContent=label;b.onclick=fn;slot.append(b);
  }
 }
+function syncCompanionSections(){
+ const workspace=document.getElementById('advertiserWorkspace');
+ const allowed=!!workspace&&!workspace.classList.contains('auth-hidden');
+ for(const id of ['galeria','verificacao']){
+  document.querySelector('#scPanel-anunciante [data-slot="'+id+'"]')?.classList.toggle('auth-hidden',!allowed);
+ }
+}
 function init(){
  window.addEventListener('sc:account-refreshed',()=>{
   const panel=document.getElementById('scPanel-anunciante');
-  if(panel&&!panel.classList.contains('auth-hidden'))refreshCompanionOverview().catch(console.error);
+  if(panel&&!panel.classList.contains('auth-hidden')){
+   syncCompanionSections();
+   refreshCompanionOverview().catch(console.error);
+  }
  });
  for(const role of Object.keys(specs))make(role);
  companionPrivacy();
@@ -405,7 +422,7 @@ function show(role){
   }
   root?.querySelector('[data-review-summary]')?.remove();
  }
- if(role==='anunciante'){const workspace=document.getElementById('advertiserWorkspace');const allowed=!!workspace&&!workspace.classList.contains('auth-hidden');for(const id of ['galeria','verificacao']){const slot=document.querySelector('#scPanel-anunciante [data-slot="'+id+'"]');if(slot)slot.classList.toggle('auth-hidden',!allowed)}}
+ if(role==='anunciante')syncCompanionSections();
 }
 window.scV4Show=role=>show(role==='acompanhante'?'anunciante':role);window.scV4Select=select;
 window.addEventListener('sc:account-refreshed',()=>{if(location.hash.startsWith('#/assinante'))subscriberFeatures()});

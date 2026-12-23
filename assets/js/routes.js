@@ -96,12 +96,12 @@ async function resolveAccess(n,route,admin){
  if(n!==seq)return;
  if(error||!user){renderDeveloperNavigation(false);window.scV4Show?.(null);status('Entre na sua conta para continuar.');const dialog=document.getElementById('authDialog');if(dialog&&!dialog.open)window.openAuth(route==='anunciante'?'anunciante':'assinante','login');return}
  const [staffResult,applicationResult,isDeveloper]=await Promise.all([
- client.from('sc_staff').select('role').eq('user_id',user.id).maybeSingle(),
+ route==='admin'?client.rpc('sc_is_staff'):null,
  client.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle(),
  window.scGetDeveloperAccess()
  ]);
  if(n!==seq)return;
- if(staffResult.error||applicationResult.error){window.scV4Show?.(null);status('Não foi possível verificar as permissões. Tente novamente.');return}
+ if(staffResult?.error||applicationResult.error){window.scV4Show?.(null);status('Não foi possível verificar as permissões. Tente novamente.');return}
  if(route==='entrar'){
   const destination=isDeveloper&&!window.scHasLoginPanelChoice?.()?'desenvolvimento':window.scGetLoginPanel?.()||'assinante';
   location.replace('#/'+destination);
@@ -116,10 +116,9 @@ async function resolveAccess(n,route,admin){
   status('Selecione um painel para começar.');
   return;
  }
- const isAdmin=!!staffResult.data||isDeveloper;
+ const isAdmin=staffResult?.data===true;
  const isAdvertiser=!!applicationResult.data;
  // A staff member can open their own subscriber workspace, but never sees staff controls there.
- if(route==='admin'&&!isAdmin){window.scV4Show?.(null);status('Acesso administrativo restrito à equipe autorizada.');return}
  if(route==='anunciante'&&!isAdvertiser){
   window.scV4Show?.(null);
   status('Solicite o cadastro de acompanhante para acessar esta área.');
@@ -142,7 +141,19 @@ async function resolveAccess(n,route,admin){
  if(route==='admin'){
   const assurance=await client.auth.mfa.getAuthenticatorAssuranceLevel();
   if(n!==seq)return;
-  if(assurance.error||assurance.data?.currentLevel!=='aal2'){
+  if(assurance.error){window.scV4Show?.(null);status('Não foi possível verificar o segundo fator. Recarregue a página.');return}
+  // The central account only qualifies as staff after MFA. Allow the challenge alone.
+  if(!isAdmin&&assurance.data?.currentLevel!=='aal2'){
+   const master=await client.rpc('sc_is_master_developer');
+   if(n!==seq)return;
+   if(!master.error&&master.data===true){
+    window.scV4ShowMfa?.();
+    status('Confirme o segundo fator para acessar a administração.');
+    return;
+   }
+  }
+  if(!isAdmin){window.scV4Show?.(null);status('Acesso administrativo restrito à equipe autorizada.');return}
+  if(assurance.data?.currentLevel!=='aal2'){
    window.scV4ShowMfa?.();
    status('Confirme o segundo fator para acessar a administração.');
    return;
