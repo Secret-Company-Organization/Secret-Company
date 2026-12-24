@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { AccessToken, RoomServiceClient, TrackSource, TwirpError } from 'livekit-server-sdk';
 
@@ -31,10 +32,199 @@ async function body(req) {
  for await (const chunk of req) { s += chunk; if (s.length > 4096) throw new Error('Payload too large'); }
  return JSON.parse(s || '{}');
 }
+async function rawBody(req) {
+ let s = '';
+ for await (const chunk of req) { s += chunk; if (s.length > 16384) throw new Error('Payload too large'); }
+ return s;
+}
 const uuid = x => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
 const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET } = process.env;
 const mediaEnabled = Boolean(LIVEKIT_URL?.startsWith('wss://') && LIVEKIT_API_KEY && LIVEKIT_API_SECRET);
 const provider = mediaEnabled ? new RoomServiceClient(LIVEKIT_URL.replace(/^wss:/,'https:'),LIVEKIT_API_KEY,LIVEKIT_API_SECRET) : null;
+
+// --- ProntoID verification (issue #28) -------------------------------------------------------
+// Off by default. Feature flag AND sandbox flag are both required so a stray env change cannot
+// trigger real (billed) provider calls on its own — enabling real calls is a separate, later
+// authorization, not part of this delivery. Neither flag nor the credentials below are used by
+// verified()/advertiserEligible(): this pipeline does not feed any existing access gate yet.
+const {
+ PRONTOID_FEATURE_ENABLED, PRONTOID_SANDBOX,
+ PRONTOID_AGE_API_URL, PRONTOID_AGE_API_KEY, PRONTOID_AGE_API_SECRET, PRONTOID_AGE_WEBHOOK_SECRET,
+ PRONTOID_KYC_API_URL, PRONTOID_KYC_API_KEY, PRONTOID_KYC_API_SECRET, PRONTOID_KYC_WEBHOOK_SECRET,
+ PRONTOID_KYC_SIGNATURE_CONFIRMED,
+} = process.env;
+const prontoidEnabled = PRONTOID_FEATURE_ENABLED === 'true' && PRONTOID_SANDBOX === 'true';
+const looksLikeLiveKycKey = key => typeof key === 'string' && /^(pk|sk)_live_/.test(key);
+if (prontoidEnabled && (looksLikeLiveKycKey(PRONTOID_KYC_API_KEY) || looksLikeLiveKycKey(PRONTOID_KYC_API_SECRET))) {
+ throw new Error('PRONTOID_SANDBOX=true requires test-mode KYC credentials (pk_test_/sk_test_), not live keys');
+}
+function verifyProntoSignature(secret, rawBodyText, signatureHeader) {
+ if (!secret || !signatureHeader || typeof signatureHeader !== 'string') return false;
+ const expected = crypto.createHmac('sha256', secret).update(rawBodyText, 'utf8').digest('hex');
+ const expectedBuf = Buffer.from(expected, 'utf8');
+ const givenBuf = Buffer.from(signatureHeader, 'utf8');
+ if (expectedBuf.length !== givenBuf.length) return false;
+ return crypto.timingSafeEqual(expectedBuf, givenBuf);
+}
+async function prontoidCreateAgeSession(clientReference, state) {
+ const res = await fetch(PRONTOID_AGE_API_URL, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'X-API-Key': PRONTOID_AGE_API_KEY, 'X-API-Secret': PRONTOID_AGE_API_SECRET },
+  body: JSON.stringify({ client_reference: clientReference, state }),
+ });
+ const data = await res.json().catch(() => ({}));
+ if (!res.ok || !data.success) throw Object.assign(new Error('ProntoID age session creation failed'), { status: res.status });
+ return data;
+}
+async function prontoidCreateKycSession(clientReference, state) {
+ const res = await fetch(PRONTOID_KYC_API_URL, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'X-API-Key': PRONTOID_KYC_API_KEY, 'X-API-Secret': PRONTOID_KYC_API_SECRET },
+  body: JSON.stringify({ client_reference: clientReference, state }),
+ });
+ const data = await res.json().catch(() => ({}));
+ if (!res.ok || !data.success) throw Object.assign(new Error('ProntoID KYC session creation failed'), { status: res.status });
+ return data;
+}
+async function createProntoidSession(res, user, kind) {
+ const { data, error } = await db.rpc('sc_create_prontoid_session', { p_kind: kind });
+ if (error) {
+  if (error.message?.includes('session already pending')) return fail(res, 409, 'Já existe uma verificação em andamento.');
+  if (error.message?.includes('already verified')) return fail(res, 409, 'Verificação já concluída.');
+  if (error.code === '42501') return fail(res, 403, 'Not authorized');
+  throw error;
+ }
+ const session = data[0];
+ let providerResult;
+ try {
+  providerResult = kind === 'subscriber_age'
+   ? await prontoidCreateAgeSession(session.client_reference, session.state)
+   : await prontoidCreateKycSession(session.client_reference, session.state);
+ } catch (providerError) {
+  // Roll the reserved attempt back so it does not block a retry as a false "duplicate attempt".
+  await db.from('sc_prontoid_verifications').update({ status: 'expired', updated_at: new Date().toISOString() }).eq('id', session.id).eq('status', 'pending');
+  console.error('ProntoID session creation failure', providerError.status || providerError.message);
+  return fail(res, 502, 'Falha ao iniciar a verificação com o provedor.');
+ }
+ const providerToken = kind === 'subscriber_age' ? providerResult.verification_token : providerResult.request_id;
+ const { error: updateError } = await db.from('sc_prontoid_verifications').update({ provider_token: providerToken }).eq('id', session.id).eq('status', 'pending');
+ if (updateError) throw updateError;
+ return send(res, 201, {
+  id: session.id,
+  kind,
+  expiresAt: session.expires_at,
+  // Age API docs are inconsistent about whether verification_url is returned; built here from
+  // the documented redirect pattern as a fallback. Unconfirmed against a real sandbox response —
+  // verify before wiring the frontend (see PR/issue notes).
+  verificationUrl: providerResult.verification_url
+   ?? (kind === 'subscriber_age' ? `https://verify.prontoid.com/api/open_platform_session.php?verification_token=${encodeURIComponent(providerResult.verification_token)}` : null),
+ });
+}
+async function handleProntoidAgeWebhook(req, res) {
+ if (!prontoidEnabled) return fail(res, 404, 'Not found');
+ const raw = await rawBody(req);
+ if (!verifyProntoSignature(PRONTOID_AGE_WEBHOOK_SECRET, raw, req.headers['x-pronto-signature'])) return fail(res, 401, 'Invalid signature');
+ let payload;
+ try { payload = JSON.parse(raw); } catch { return fail(res, 400, 'Invalid JSON'); }
+ const obj = payload?.data?.object;
+ const eventId = payload?.id;
+ if (!eventId || !obj?.verification_token || !obj?.state) return fail(res, 400, 'Malformed payload');
+ const { data: row, error } = await db.from('sc_prontoid_verifications')
+  .select('id,status,state,expires_at')
+  .eq('provider_token', obj.verification_token)
+  .eq('kind', 'subscriber_age')
+  .maybeSingle();
+ if (error) throw error;
+ // Unknown token or state mismatch: acknowledge without revealing which, never apply anything.
+ if (!row || row.state !== obj.state) return send(res, 200, { ok: true });
+ if (row.status !== 'pending') return send(res, 200, { ok: true });
+ if (Date.parse(row.expires_at) <= Date.now()) {
+  await db.from('sc_prontoid_verifications').update({ status: 'expired', updated_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'pending');
+  return send(res, 200, { ok: true });
+ }
+ let nextStatus = 'inconclusive';
+ const authenticityPassed = obj.is_authentic === true;
+ if (payload.type === 'age_verification.succeeded' && obj.verification_status === 'complete' && obj.is_adult === true && authenticityPassed) nextStatus = 'approved';
+ else if (payload.type === 'age_verification.failed' || obj.is_adult === false) nextStatus = 'rejected';
+ const { error: applyError } = await db.from('sc_prontoid_verifications')
+  .update({
+   status: nextStatus,
+   age_verified: nextStatus === 'approved',
+   authenticity_passed: authenticityPassed,
+   age_value: Number.isInteger(obj.age) ? obj.age : null,
+   provider_event_id: eventId,
+   completed_at: new Date().toISOString(),
+   updated_at: new Date().toISOString(),
+  })
+  .eq('id', row.id).eq('status', 'pending');
+ if (applyError) {
+  if (applyError.code === '23505') return send(res, 200, { ok: true }); // same event applied concurrently
+  throw applyError;
+ }
+ return send(res, 200, { ok: true });
+}
+async function handleProntoidKycWebhook(req, res) {
+ if (!prontoidEnabled) return fail(res, 404, 'Not found');
+ // ProntoID's KYC docs do not document how the webhook signature is computed (unlike age
+ // verification's documented X-Pronto-Signature scheme). Per the issue, never accept an
+ // unauthenticated callback: this path stays hard-disabled until the scheme is confirmed with
+ // the provider and that confirmation is recorded by setting this flag explicitly.
+ if (PRONTOID_KYC_SIGNATURE_CONFIRMED !== 'true') return fail(res, 503, 'KYC webhook signature scheme not confirmed with provider yet.');
+ const raw = await rawBody(req);
+ if (!verifyProntoSignature(PRONTOID_KYC_WEBHOOK_SECRET, raw, req.headers['x-pronto-signature'])) return fail(res, 401, 'Invalid signature');
+ let payload;
+ try { payload = JSON.parse(raw); } catch { return fail(res, 400, 'Invalid JSON'); }
+ const requestId = payload?.request_id;
+ const state = payload?.state;
+ if (!requestId || !state || !payload?.status) return fail(res, 400, 'Malformed payload');
+ const { data: row, error } = await db.from('sc_prontoid_verifications')
+  .select('id,status,state,expires_at')
+  .eq('provider_token', requestId)
+  .eq('kind', 'companion_kyc')
+  .maybeSingle();
+ if (error) throw error;
+ if (!row || row.state !== state) return send(res, 200, { ok: true });
+ if (row.status !== 'pending') return send(res, 200, { ok: true }); // terminal already — idempotent no-op, incl. provider retries
+ if (payload.status === 'pending_review') return send(res, 200, { ok: true }); // not terminal; wait for a later delivery
+ if (Date.parse(row.expires_at) <= Date.now()) {
+  await db.from('sc_prontoid_verifications').update({ status: 'expired', updated_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'pending');
+  return send(res, 200, { ok: true });
+ }
+ const checks = payload.checks && typeof payload.checks === 'object' ? payload.checks : {};
+ const allPresentChecksPassed = Object.values(checks).every(value => value === 'passed');
+ const identityVerified = checks.identity_verification === 'passed';
+ const ageVerified = 'age_verification' in checks ? checks.age_verification === 'passed' : null;
+ const livenessPassed = 'liveness_check' in checks ? checks.liveness_check === 'passed' : null;
+ const faceMatchPassed = 'face_match' in checks ? checks.face_match === 'passed' : null;
+ let nextStatus = 'inconclusive';
+ if (payload.status === 'approved' && identityVerified && allPresentChecksPassed) nextStatus = 'approved';
+ else if (payload.status === 'rejected') nextStatus = 'rejected';
+ const { error: applyError } = await db.from('sc_prontoid_verifications')
+  .update({
+   status: nextStatus,
+   identity_verified: identityVerified,
+   age_verified: ageVerified,
+   liveness_passed: livenessPassed,
+   face_match_passed: faceMatchPassed,
+   completed_at: new Date().toISOString(),
+   updated_at: new Date().toISOString(),
+  })
+  .eq('id', row.id).eq('status', 'pending');
+ if (applyError) throw applyError;
+ return send(res, 200, { ok: true });
+}
+async function handleProntoid(req, res, user) {
+ if (!prontoidEnabled) return fail(res, 503, 'Verificação ProntoID não habilitada.');
+ if (req.url === '/v1/verification/prontoid/age/session' && req.method === 'POST') return await createProntoidSession(res, user, 'subscriber_age');
+ if (req.url === '/v1/verification/prontoid/kyc/session' && req.method === 'POST') return await createProntoidSession(res, user, 'companion_kyc');
+ if (req.url === '/v1/verification/prontoid/status' && req.method === 'GET') {
+  const { data, error } = await db.rpc('sc_my_prontoid_status');
+  if (error) throw error;
+  return send(res, 200, { statuses: data });
+ }
+ return fail(res, 404, 'Not found');
+}
+// --- end ProntoID verification ----------------------------------------------------------------
 const roomFields='id,advertiser_id,mode,status,provider_room_name,media_expires_at';
 const activeRoomStates=['draft','scheduled','live'];
 const withMediaRoom=async(id)=>{
@@ -219,9 +409,13 @@ http.createServer(async (req,res) => {
    const rooms=mediaEnabled?await publicLiveRooms():[];
    return send(res,200,{listingIds:rooms.map(room=>room.listingId)});
   }
+  // Webhooks are authenticated by provider signature, never by a Bearer session.
+  if (req.url === '/v1/verification/prontoid/age/webhook' && req.method === 'POST') return await handleProntoidAgeWebhook(req,res);
+  if (req.url === '/v1/verification/prontoid/kyc/webhook' && req.method === 'POST') return await handleProntoidKycWebhook(req,res);
   const user = await userFrom(req);
   if (!user) return fail(res,401,'Authentication required');
   if(req.url.startsWith('/v1/live/media/'))return await handleMedia(req,res,user);
+  if(req.url.startsWith('/v1/verification/prontoid/'))return await handleProntoid(req,res,user);
   if (req.url === '/v1/live/eligibility' && req.method === 'GET') {
    return send(res,200,{identityVerified:await verified(user.id),canHost:await advertiserEligible(user.id),mediaEnabled});
   }
