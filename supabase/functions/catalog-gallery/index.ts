@@ -3,13 +3,26 @@ import { createClient } from 'npm:@supabase/supabase-js@2.57.0';
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
  auth: { persistSession: false, autoRefreshToken: false }
 });
-const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-const unavailable = () => new Response('Gallery item unavailable', { status: 404, headers });
+// Only the site's own origin may read this JSON over fetch(); media bytes (img/video src)
+// render cross-origin regardless, same as catalog-cover today, so they need no CORS header.
+const allowedOrigins = new Set(['https://secret-company-web-preview-1b8fc3ac.up.railway.app']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const maxBytes = (mediaType: string) => (mediaType === 'video' ? 100 * 1024 * 1024 : 5 * 1024 * 1024);
 
 Deno.serve(async (request) => {
- if (request.method !== 'GET') return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET' } });
+ const origin = request.headers.get('Origin');
+ const allowOrigin = origin && allowedOrigins.has(origin) ? origin : undefined;
+ const headers: Record<string, string> = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin' };
+ if (allowOrigin) headers['Access-Control-Allow-Origin'] = allowOrigin;
+ const unavailable = () => new Response('Gallery item unavailable', { status: 404, headers });
+
+ if (request.method === 'OPTIONS') {
+  return new Response(null, {
+   status: 204,
+   headers: { ...headers, 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' }
+  });
+ }
+ if (request.method !== 'GET') return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, OPTIONS' } });
  const params = new URL(request.url).searchParams;
  const listing = params.get('listing');
  if (!listing || !uuid.test(listing)) return unavailable();
