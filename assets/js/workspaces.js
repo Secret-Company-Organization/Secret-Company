@@ -45,6 +45,7 @@ function select(role,id){
  }
  if(id==='verificacao'){
   move('scVerificationPanel',role,id);
+  scProntoPanel(role);
   loadVerificationStatus();
  }
  const slot=root.querySelector('[data-slot="'+id+'"]');
@@ -418,8 +419,21 @@ function init(){
  if(subscriber){const a=document.createElement('p');a.textContent='Bem-vindo à sua área pessoal. Consulte seus dados, descubra acompanhantes e gerencie sua privacidade.';subscriber.replaceChildren(a)}
  const ad=document.querySelector('#scPanel-anunciante [data-slot="inicio"]');if(ad){const a=document.createElement('p');a.textContent='Consulte seu cadastro e o andamento da análise.';ad.replaceChildren(a)}
 }
+async function resumeVerification(role){
+ try{
+  const marker=JSON.parse(sessionStorage.getItem('scProntoReturn'));
+  if(!marker||marker.role!==role)return;
+  sessionStorage.removeItem('scProntoReturn');
+  const {data:{session}}=await window.scClient.auth.getSession();
+  const root=document.getElementById('scPanel-'+role);
+  if(marker.owner===session?.user.id&&marker.until>Date.now()&&!root.classList.contains('auth-hidden')){
+   select(role,'verificacao');
+  }
+ }catch{/* O painel continua acessível sem armazenamento local. */}
+}
 function show(role){
  resetVerification();
+ if(role==='assinante'||role==='anunciante')resumeVerification(role);
  for(const key of Object.keys(specs))document.getElementById('scPanel-'+key)?.classList.toggle('auth-hidden',key!==role);
  document.body.classList.toggle('sc-v4-active',!!role);
  if(role==='assinante')subscriberFeatures();

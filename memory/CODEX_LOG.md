@@ -135,3 +135,10 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - Dependências / próximo passo: aplicação remota da migration da #23 (`20261223140000`) continua dependendo de autorização e janela exclusiva de Max, sem relação com este PR de frontend. Nenhuma ativação de recurso restrito, nenhuma conta/hierarquia nova, nenhuma alteração em CSS, backend ou infraestrutura.
 - PR ou SHA: commit desta conclusão nesta branch; SHA informado nos comentários das issues #23 e #24; PR para `dev/v2-experiencia` aberto na sequência.
 - Status: **PRONTO PARA ACEITE/INTEGRAÇÃO — implementação da #24 concluída sobre o trabalho já reservado pelo Codex, nenhuma alteração descartada, 32 verificações essenciais aprovadas. Sem merge/deploy, sem aplicação de migration, sem nova hierarquia/conta administrativa.**
+
+## 23/12/2026 — Codex — #29 — ProntoID
+- Ordem de Max, worktree frontend dev/codex-frontend em 982d6f2 (já integrado, referência remota ausente). Reserva #issuecomment-8016518840. Contrato #28 em 6edb38f.
+- assets/js/app.js e assets/js/workspaces.js. Maioridade por selfie e identidade por documento e selfie separadas, consulta autenticada no painel e na volta ao mesmo perfil, sem aprovação local. Central por UUID e perfil dentro da área administrativa existente. Sem mudanças nos controles de acesso ou na decisão manual.
+- Chrome isolado com CSS local, funções extraídas, sessão/API/RPC sintéticas e navegação interceptada. 28 verificações em cada largura (390 e 1366 px), incluindo estados, clique duplicado, destino inválido, retorno, troca de conta, limpeza e filtros. node --check em ambos e git diff --check OK. Sem E2E de login, AAL2 ou provedor.
+- Dependências para homologação: PR #30 desligado por padrão, confirmar URLs HTTPS ProntoID e retorno ao painel, assinatura KYC, permissões e fluxo manual autenticado. RPC individual sem lista, nome ou data de criação. Usa código e conclusão ou validade. Sem fallback documental automático ou sinal específico de cota. Sem chamadas reais, merge ou deploy.
+- PRONTO PARA ACEITE/INTEGRAÇÃO do frontend. SHA na issue.
