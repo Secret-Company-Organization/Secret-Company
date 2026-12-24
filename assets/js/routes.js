@@ -187,3 +187,22 @@ window.addEventListener('DOMContentLoaded',()=>{
 });
 
 })();
+
+(function(){
+ const page=document.getElementById('anunciar');
+ function sync(){
+  const open=location.hash==='#anunciar';
+  const leaving=!page.classList.contains('hidden');
+  page.classList.toggle('hidden',!open);
+  if(open){
+   for(const id of ['home','profilePage'])document.getElementById(id)?.classList.add('hidden');
+   document.title='Anunciar | Secret Company';
+   document.getElementById('adTitle').focus({preventScroll:true});
+   window.scrollTo(0,0);
+  }else if(leaving&&['','#inicio','#planos'].includes(location.hash))window.showHome();
+ }
+ document.getElementById('adCreate').onclick=()=>openAuth('anunciante','cadastro');
+ document.getElementById('adLogin').onclick=()=>openAuth('anunciante','login');
+ window.addEventListener('hashchange',sync);
+ sync();
+})();
