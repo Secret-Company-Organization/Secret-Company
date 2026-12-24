@@ -433,9 +433,128 @@ async function scSubmitAppeal(){
  input.value='';await scLoadOwnAppeals();
  }catch(e){output.textContent=e.message;button.disabled=false}
 }
+const prontoApi='https://secret-live-api-preview.up.railway.app/v1/verification/prontoid/';
+const prontoBusy=new Set();
+const prontoUnavailable='Verificação automática indisponível. Tente atualizar mais tarde. A análise documental manual continua disponível.';
+function prontoResult(row,age){
+ if(!row)return 'Nenhuma verificação automática registrada.';
+ const expiry=Date.parse(row.expires_at??row.expiresAt);
+ if(row.status==='pending'&&expiry<=Date.now())return 'Sessão expirada.';
+ if(row.status==='approved'){
+  if(row.age_verified!==true||row.liveness_passed!==true)return 'Resultado inconclusivo.';
+  if(age)return 'Maioridade confirmada. A identidade civil não foi verificada por esta selfie.';
+  return row.identity_verified===true&&row.face_match_passed===true?'Identidade e maioridade confirmadas.':'Resultado inconclusivo.';
+ }
+ return ({pending:'Verificação pendente. Atualize o resultado após concluir.',rejected:'Verificação não aprovada.',expired:'Sessão expirada.',inconclusive:'Resultado inconclusivo.'})[row.status]||'Resultado indisponível.';
+}
+function prontoElement(parent,tag,text){
+ const node=document.createElement(tag);
+ node.textContent=text;
+ if(tag==='button'){node.type='button';node.className='auth-role'}
+ if(tag==='output')node.setAttribute('role','status');
+ parent.append(node);
+ return node;
+}
+function scProntoPanel(role){
+ const panel=document.getElementById('scVerificationPanel');
+ const age=role==='assinante',kind=age?'subscriber_age':'companion_kyc';
+ document.getElementById('scPronto')?.remove();
+ const box=document.createElement('div');
+ box.id='scPronto';panel.prepend(box);
+ prontoElement(box,'h4',age?'Maioridade pelo ProntoID':'Identidade pelo ProntoID');
+ prontoElement(box,'p',age?'Use uma selfie com prova de vida para verificar se você tem 18 anos ou mais.':'Use documento e selfie com prova de vida. A verificação não aprova o anúncio.');
+ const start=prontoElement(box,'button',age?'Verificar maioridade':'Verificar identidade');
+ const refresh=prontoElement(box,'button','Atualizar resultado');
+ const status=prontoElement(prontoElement(box,'p',''),'output','');
+ prontoElement(box,'hr','');
+ let owner;
+ async function request(create){
+  if(!box.isConnected||refresh.disabled||(create&&start.disabled))return;
+  refresh.disabled=start.disabled=true;
+  status.textContent=create?'Preparando verificação…':'Consultando resultado…';
+  let lock;
+  try{
+   const {data:{session}}=await scClient.auth.getSession();
+   if(!session||!box.isConnected)throw Error();
+   owner??=session.user.id;
+   if(owner!==session.user.id)throw Error();
+   const key=owner+'/'+kind;
+   if(prontoBusy.has(key)){status.textContent='Solicitação em andamento. Atualize o resultado.';return}
+   if(create){lock=key;prontoBusy.add(key)}
+   const response=await fetch(prontoApi+(create?(age?'age':'kyc')+'/session':'status'),{
+    method:create?'POST':'GET',headers:{Authorization:'Bearer '+session.access_token},
+    cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)
+   });
+   if(create&&response.status===409){
+    status.textContent='Já existe uma verificação. Atualize o resultado.';return;
+   }
+   if(response.status!==(create?201:200))throw Error();
+   const data=await response.json();
+   const current=await scClient.auth.getSession();
+   if(!box.isConnected||current.data.session?.user.id!==owner)return;
+   if(create){
+    const url=new URL(data.verificationUrl);
+    if(data.kind!==kind||!data.id||!(Date.parse(data.expiresAt)>Date.now())||
+       url.protocol!=='https:'||url.username||url.password||url.port||
+       !/(^|\.)prontoid\.com$/i.test(url.hostname))throw Error();
+    status.textContent='Abrindo ProntoID…';
+    try{sessionStorage.setItem('scProntoReturn',JSON.stringify({owner,role,until:Date.parse(data.expiresAt)}))}catch{}
+    location.assign(url.href);
+    return;
+   }
+   const row=data.statuses.find(item=>item.kind===kind);
+   status.textContent=prontoResult(row,age);
+   if(!row||['expired','rejected','inconclusive'].includes(row.status)||
+      (row.status==='pending'&&Date.parse(row.expires_at??row.expiresAt)<=Date.now())){
+    start.disabled=false;
+    if(row)start.textContent=age?'Verificar maioridade novamente':'Verificar identidade novamente';
+   }
+  }catch{status.textContent=prontoUnavailable}
+  finally{if(lock)prontoBusy.delete(lock);refresh.disabled=false}
+ }
+ start.onclick=()=>request(true);
+ refresh.onclick=()=>request(false);
+ request(false);
+}
+window.addEventListener('pageshow',event=>{
+ if(event.persisted)document.querySelector('#scPronto button:last-of-type')?.click();
+});
+function scProntoAdmin(root){
+ const box=prontoElement(root,'section','');
+ box.className='account-interest';
+ prontoElement(box,'h3','Central de verificações');
+ const filter=prontoElement(prontoElement(box,'label','Filtrar por perfil '),'select','');
+ prontoElement(filter,'option','Assinantes').value='subscriber_age';
+ prontoElement(filter,'option','Acompanhantes').value='companion_kyc';
+ const code=prontoElement(prontoElement(box,'label','Código completo da conta (UUID) '),'input','');
+ code.style.maxWidth='100%';
+ const consult=prontoElement(box,'button','Consultar verificação');
+ const result=prontoElement(prontoElement(box,'p',''),'output','');
+ code.oninput=filter.onchange=()=>{result.textContent=''};
+ consult.onclick=async()=>{
+  const id=code.value.trim(),kind=filter.value,age=kind==='subscriber_age';
+  if(!/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)){
+   result.textContent='Informe o código completo da conta.';return;
+  }
+  consult.disabled=code.disabled=filter.disabled=true;
+  result.textContent='Consultando…';
+  try{
+   const {data,error}=await scClient.rpc('sc_admin_prontoid_status',{p_user_id:id});
+   if(error)throw error;
+   const row=data.find(item=>item.kind===kind);
+   const completed=row?.completed_at??row?.completedAt;
+   const expiry=row?.expires_at??row?.expiresAt;
+   const date=completed||expiry;
+   const when=date?(completed?'Conclusão em ':'Validade até ')+new Date(date).toLocaleString('pt-BR'):'';
+   result.textContent=[id.slice(0,8),age?'Maioridade por selfie e prova de vida':'Identidade por documento e selfie',when,prontoResult(row,age)].filter(Boolean).join(' · ');
+  }catch{result.textContent='Consulta indisponível. Confira a autenticação administrativa e tente novamente.'}
+  finally{consult.disabled=code.disabled=filter.disabled=false}
+ };
+}
 async function scLoadIdentityDocuments(){
  const root=document.getElementById('staffIdentityDocuments');
  root.replaceChildren();
+ scProntoAdmin(root);
  await Promise.all([false,true].map(async subscriber=>{
   const heading=document.createElement('h3'),host=document.createElement('div');
   heading.textContent=subscriber?'Assinantes · identidade e maioridade':'Acompanhantes · documentos';
@@ -815,6 +934,7 @@ async function loadVerificationStatus(userId){
  el.textContent=data?'Solicitação de verificação: '+({pending:'recebida, aguardando fluxo documental',under_review:'em análise',approved:'aprovada',rejected:'não aprovada — reenvie os documentos para nova análise'}[data.status]||data.status):'Nenhuma solicitação de verificação registrada.';
 }
 function resetVerification(){
+ document.getElementById('scPronto')?.remove();
  const button=document.getElementById('verificationRequestButton');if(button)button.disabled=false;
  document.getElementById('verificationResubmitButton')?.classList.add('auth-hidden');
  const status=document.getElementById('verificationStatus');if(status)status.textContent='';
@@ -910,6 +1030,7 @@ if(scClient){
  scClient.auth.onAuthStateChange((event,session)=>{
   if(event==='PASSWORD_RECOVERY'){scShowPasswordRecovery();return}
   if(event==='SIGNED_OUT'){
+   try{sessionStorage.removeItem('scProntoReturn')}catch{}
    document.getElementById('scPanel-admin')?.classList.add('auth-hidden');
    resetVerification();
    scClearStaffQueues();
