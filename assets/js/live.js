@@ -210,7 +210,7 @@ function mountRoomChat(container,room,sdk,composerSlot){
 
 const explorer=el('section','sc-live-panel');explorer.id='scLiveExplorer';
 const es=el('p','sc-live-status','');es.setAttribute('role','status');
-const publicRooms=el('div','sc-live-directory'),recentRooms=el('div','sc-live-directory'),privateRooms=el('div');
+const publicRooms=el('div','sc-live-directory'),recentRooms=el('div','sc-live-directory'),privateRooms=el('div','sc-private-list');
 const directoryStatus=el('p','sc-live-status');directoryStatus.setAttribute('role','status');
 const endedFormatter=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
 let directoryRun=0;
@@ -226,8 +226,8 @@ function renderDirectory(target,items,active){
   imageFrame.href='#/perfil/'+encodeURIComponent(item.listingId);
   imageFrame.setAttribute('aria-label','Ver perfil de '+item.name);
   const photo=el('img');photo.src=coverUrl(item.listingId);photo.alt='Foto de '+item.name;
-  photo.width=96;photo.height=120;photo.loading='lazy';photo.decoding='async';
-  photo.addEventListener('error',()=>photo.remove(),{once:true});
+  photo.width=480;photo.height=600;photo.loading='lazy';photo.decoding='async';
+  photo.addEventListener('error',()=>imageFrame.replaceChildren(el('span','','Foto indisponível')),{once:true});
   imageFrame.append(photo);
   const info=el('div','sc-live-directory-info');
   const profile=el('a','sc-live-directory-name',item.name);profile.href='#/perfil/'+encodeURIComponent(item.listingId);
@@ -254,7 +254,11 @@ async function refreshDirectory(){
   renderDirectory(publicRooms,directory.active,true);
   renderDirectory(recentRooms,directory.recent,false);
   directoryStatus.textContent='';
- }catch(error){if(run===directoryRun)directoryStatus.textContent='Não foi possível carregar as transmissões. Tente atualizar.'}
+ }catch{
+  if(run!==directoryRun)return;
+  publicRooms.replaceChildren();recentRooms.replaceChildren();
+  directoryStatus.textContent='Não foi possível carregar as transmissões. Tente atualizar.';
+ }
 }
 const viewerStage=el('section','sc-camera-preview sc-live-stage sc-live-viewer');viewerStage.hidden=true;
 const viewerMedia=el('div','sc-live-viewer-media');
@@ -372,12 +376,13 @@ async function loadViewerRooms(promptLogin=false){
   if(request!==roomListRequest)return;
   const requestLabels={requested:'Aguardando resposta',accepted:'Aceita',declined:'Recusada',cancelled:'Cancelada',completed:'Encerrada',expired:'Expirada'};
   for(const request of own.requests){
-   const line=el('p','',requestLabels[request.status]||request.status);
+   const line=el('p','sc-private-request',requestLabels[request.status]||request.status);
    if(request.status==='accepted'){
     line.textContent=request.room_live?'Sala privada ao vivo · ': 'Aceita · aguardando o acompanhante iniciar a transmissão.';
     if(request.room_live&&request.room_id)line.append(attend(request.room_id,'private'));
    }
-   privateRooms.append(line);
+   if(request.status==='accepted'&&request.room_live)privateRooms.prepend(line);
+   else privateRooms.append(line);
   }
   if(!own.requests.length)privateRooms.append(el('p','','Nenhuma solicitação.'));
   es.textContent='';

@@ -639,7 +639,7 @@ async function scLoadModerationCases(){
 let staffRefresh;
 function scClearStaffQueues(){
  approvedSearch++;
- for(const id of ['staffStatus','scAdminMetrics','staffApplications','staffMedia','staffListings','staffModerationCases','staffAppeals','staffIdentityDocuments']){
+ for(const id of ['staffStatus','scAdminMetrics','staffApplications','staffMedia','staffListings','staffModerationCases','staffComments','staffAppeals','staffIdentityDocuments']){
   document.getElementById(id)?.replaceChildren();
  }
  document.querySelectorAll('#scPanel-admin .sc-review-result').forEach(el=>el.remove());
@@ -651,7 +651,7 @@ function loadStaffDashboard(){
  const groups=[
   [scLoadStaffQueues,'staffStatus','staffApplications','staffMedia'],
   [scLoadAdminListings,'staffListings'],[scLoadModerationCases,'staffModerationCases'],
-  [scLoadAdminAppeals,'staffAppeals'],[scLoadIdentityDocuments,'staffIdentityDocuments']
+  [scProfileTools.moderation,'staffComments'],[scLoadAdminAppeals,'staffAppeals'],[scLoadIdentityDocuments,'staffIdentityDocuments']
  ];
  staffRefresh=Promise.all(groups.map(async ([load,...ids])=>{
   try{
@@ -703,6 +703,7 @@ let editingDraft=false;
 let draftBusy=false;
 let draftLoaded=false;
 let draftOwner=null;
+let draftPublished=false;
 let draftLoadVersion=0;
 function readDraftFields(){
  return Object.fromEntries(Object.entries(draftFields).map(([id,key])=>[key,document.getElementById(id).value.trim()]));
@@ -729,6 +730,8 @@ async function loadAdvertiserDraft(userId,{force=false}={}){
  if(!force&&draftOwner===userId&&(editingDraft||draftBusy))return;
  const version=++draftLoadVersion;
  draftOwner=userId;
+ draftPublished=false;
+ document.getElementById('scOwnerTools')?.remove();
  const message=document.getElementById('draftMessage');
  const edit=document.getElementById('draftEdit');
  persistedDraft=null;
@@ -737,18 +740,23 @@ async function loadAdvertiserDraft(userId,{force=false}={}){
  edit.disabled=true;
  setDraftEditing(false);
  const {data,error}=await scClient.from('advertiser_drafts').select('stage_name,displayed_age,city,state_code,neighborhood,bio,availability,contact_preference,review_status,updated_at').eq('user_id',userId).maybeSingle();
+ const listing=data&&!error?await scClient.from('sc_public_listings').select('id').eq('advertiser_id',userId).eq('published',true).maybeSingle():null;
  if(version!==draftLoadVersion)return;
- draftLoaded=!error;
+ draftPublished=!!listing?.data;
+ if(draftPublished)scProfileTools.owner(userId);
+ draftLoaded=!error&&!listing?.error;
  edit.disabled=!draftLoaded||draftBusy;
  loadedDraft=data;
  for(const [id,key] of Object.entries(draftFields)){
   const field=document.getElementById(id);
+  if(id==='draftCity')scProfileTools.cities(data?.state_code||'',data?.city||'');
   field.value=data?.[key]??(key==='contact_preference'?'platform':'');
  }
  if(data&&!error)persistedDraft=readDraftFields();
  syncDraftSubmit();
  const statuses={submitted:'enviado para análise',under_review:'em análise',approved:'aprovado',rejected:'rejeitado'};
- message.textContent=error?'Não foi possível carregar o perfil. Recarregue a página e tente novamente.':
+ message.textContent=error||listing?.error?'Não foi possível carregar o perfil. Recarregue a página e tente novamente.':
+  draftPublished?'Alterações são publicadas ao salvar. Mudar a idade envia toda a edição para análise. Fotos e vídeos sempre precisam de aprovação.':
   !data?'Clique em Editar, preencha os dados e salve seu perfil.':
   data.review_status==='draft'?'Rascunho salvo. Envie o perfil para análise.':
   data.review_status==='approved'?'Perfil aprovado. A publicação de alterações depende de nova análise e aprovação.':
@@ -777,6 +785,7 @@ async function saveAdvertiserDraft(event){
  try{
   const {data:{user},error:authError}=await scClient.auth.getUser();
   if(authError||!user)throw Error('Sessão expirada. Entre novamente.');
+  if(user.id!==draftOwner||!draftLoaded)throw Error('Reabra o painel antes de editar.');
   const fields=readDraftFields();
   if(!Number.isInteger(Number(fields.displayed_age))||Number(fields.displayed_age)<18||Number(fields.displayed_age)>120)throw Error('Informe a idade entre 18 e 120 anos.');
   if(!fields.state_code)throw Error('Selecione o estado.');
@@ -786,7 +795,10 @@ async function saveAdvertiserDraft(event){
    message.textContent='Nenhuma alteração para salvar.';
    return;
   }
-  if(loadedDraft){
+  const direct=draftPublished&&fields.displayed_age===persistedDraft?.displayed_age;
+  if(direct){
+   await scProfileTools.savePublished(fields,persistedDraft,user.id);
+  }else if(loadedDraft){
    const {error}=await scClient.rpc('sc_save_advertiser_revision',{
     p_expected_update:loadedDraft.updated_at,p_expected_status:loadedDraft.review_status,
     p_stage_name:fields.stage_name,p_age:Number(fields.displayed_age),p_city:fields.city,
@@ -800,7 +812,8 @@ async function saveAdvertiserDraft(event){
    if(error)throw error;
   }
   await loadAdvertiserDraft(user.id,{force:true});
-   if(loadedDraft?.review_status==='submitted'||loadedDraft?.review_status==='under_review')message.textContent='Alterações salvas e enviadas para nova análise. A publicação depende da aprovação da equipe.';
+   if(direct&&draftLoaded)message.textContent='Alterações salvas. Fotos e vídeos continuam sujeitos à aprovação.';
+   else if(loadedDraft?.review_status==='submitted'||loadedDraft?.review_status==='under_review')message.textContent='Alterações salvas e enviadas para nova análise. A publicação depende da aprovação da equipe.';
   window.dispatchEvent(new Event('sc:companion-status-changed'));
  }catch(error){message.textContent=error.message||'Não foi possível salvar o perfil.'}
  finally{
@@ -1030,6 +1043,7 @@ if(scClient){
  scClient.auth.onAuthStateChange((event,session)=>{
   if(event==='PASSWORD_RECOVERY'){scShowPasswordRecovery();return}
   if(event==='SIGNED_OUT'){
+   draftLoadVersion++;draftPublished=false;draftOwner=null;draftLoaded=false;
    try{sessionStorage.removeItem('scProntoReturn')}catch{}
    document.getElementById('scPanel-admin')?.classList.add('auth-hidden');
    resetVerification();

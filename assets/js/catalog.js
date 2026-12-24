@@ -85,6 +85,7 @@ function catalogDistanceLabel(km){
  }
  const bodyType=category('Tipo de corpo',['Magro','Atlético','Musculoso','Mediano','Corpulento']);
  // Protected attributes remain unavailable in public search until a reviewed consent flow exists (#9).
+ const specialties=scProfileTools.filter(form);
  const button=catalogNode('button','btn','Buscar');button.type='submit';form.append(button);
  const refresh=catalogNode('button','sc-nav-action','Atualizar');refresh.type='button';
  refresh.setAttribute('aria-label','Atualizar resultados da busca');
@@ -157,6 +158,7 @@ function catalogDistanceLabel(km){
   }
   return municipalityCache.get(code);
  }
+ scProfileTools.location(brazilianStates,municipalities);
  const available=(code,town)=>catalogRequest('rpc/sc_catalog_locations',{p_state:code,...(town?{p_city:town}:{})});
  let locationSequence=0;
  state.addEventListener('change',async()=>{
@@ -339,6 +341,13 @@ function catalogDistanceLabel(km){
   }
   status.textContent='Buscando perfis…';
   try{
+   if(!append&&specialties.size){
+    const {data,error}=await window.scClient.rpc('sc_catalog_specialty_matches',{p_specialty_ids:[...specialties]});
+    if(sequence!==searchSequence)return;
+    if(error)throw error;
+    if(!data.length){status.textContent='Nenhum perfil com essas especialidades.';return}
+    filters.advertiser_id='in.('+data.map(row=>row.advertiser_id).join(',')+')';
+   }
    if(position&&!append){
     const matches=await findNearby(filters,sequence,position);
     if(sequence!==searchSequence)return;
@@ -484,6 +493,7 @@ function catalogDistanceLabel(km){
  const photoPanel=catalogNode('section','sc-profile-about');
  photoPanel.append(catalogNode('h2','','Galeria'));
  function showPhoto(show){
+  if(!show)photoPanel.querySelectorAll('video').forEach(video=>video.pause());
   about.hidden=show;photoPanel.hidden=!show;
   aboutLink.setAttribute('aria-pressed',String(!show));photoLink.setAttribute('aria-pressed',String(show));
  }
@@ -491,7 +501,8 @@ function catalogDistanceLabel(km){
  photoLink.onclick=()=>showPhoto(true);
  function openProfileGallery(){showPhoto(true);photoLink.focus()}
  openGallery.onclick=openProfileGallery;galleryPreviewButton.onclick=openProfileGallery;
- page.append(back,header,actions,feedback,links,about,photoPanel);
+ const extras=scProfileTools.publicProfile(page,about,photoPanel);
+ page.append(back,header,actions,feedback,links,about,photoPanel,extras.comments);
  document.querySelector('main.container')?.append(page);
 
  let activeId,version=0,presenceTimer;
@@ -526,13 +537,13 @@ function catalogDistanceLabel(km){
   finally{if(revision===version)button.disabled=false}
  }
  window.scCloseRealListing=()=>{
-  activeId=null;version++;clearInterval(presenceTimer);
+  extras.clear();activeId=null;version++;clearInterval(presenceTimer);
   page.classList.add('hidden');document.getElementById('home')?.classList.remove('hidden');
   document.getElementById('profilePage')?.classList.add('hidden');document.title='Secret Company | Explorar';
  };
  window.scOpenRealListing=async(id)=>{
   if(!uuid.test(id)||id===activeId)return;
-  activeId=id;const revision=++version;
+  extras.clear();activeId=id;const revision=++version;
   clearInterval(presenceTimer);
   document.getElementById('home')?.classList.add('hidden');document.getElementById('profilePage')?.classList.add('hidden');
   page.classList.remove('hidden');heading.textContent='Carregando perfil…';
@@ -554,7 +565,7 @@ function catalogDistanceLabel(km){
     (!item.home_featured_until||Date.parse(item.home_featured_until)>Date.now());
    highlight.hidden=!featured;
    highlight.textContent=featured?'♛ Destaque '+position:'';
-   portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));
+   portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));extras.load(item);
    galleryPreviewButton.append(catalogPhoto(item));
    identityVerified.hidden=false;
    const bodyType=typeof item.body_type==='string'?item.body_type.trim():'';
