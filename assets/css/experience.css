@@ -73,3 +73,24 @@ button.sc-specialty { cursor:pointer }
 @media(max-width:355px){
  #scLiveExplorer .sc-live-directory { grid-template-columns:minmax(0,1fr) }
 }
+
+/* #53: busca única, alinhada; rolagem restrita ao formulário em telas estreitas. */
+:is(#scHomeSearch,#scPublicListings) .sc-location-filters[aria-label] {
+ display:flex; flex-wrap:nowrap; align-items:flex-end; gap:8px;
+ max-width:100%; min-width:0; overflow-x:auto; box-sizing:border-box;
+ padding:12px; scrollbar-color:#a58a52 #141210;
+}
+:is(#scHomeSearch,#scPublicListings) .sc-location-filters[aria-label] label {
+ flex:1 0 108px; min-width:0; margin:0; white-space:nowrap; color:#fff;
+}
+:is(#scHomeSearch,#scPublicListings) .sc-location-filters[aria-label] label:first-child {flex-basis:155px}
+:is(#scHomeSearch,#scPublicListings) .sc-location-filters[aria-label] .sc-search-specialty {flex-basis:148px}
+:is(#scHomeSearch,#scPublicListings) .sc-location-filters[aria-label] :is(select,input[type=search],button.btn) {
+ box-sizing:border-box; height:44px; min-height:44px; margin:0; font-size:.85rem;
+}
+:is(#scHomeSearch,#scPublicListings) .sc-location-filters[aria-label] :is(select,input[type=search]) {
+ width:100%; min-width:0; color:#fff; border:1px solid #a58a52;
+}
+:is(#scHomeSearch,#scPublicListings) .sc-location-filters[aria-label] button.btn {
+ flex:0 0 auto; width:auto; white-space:nowrap;
+}
