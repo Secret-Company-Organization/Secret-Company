@@ -357,3 +357,36 @@ body main:has(>.sc-recovery-brand) {
  background:linear-gradient(145deg,#553b1b,#2b2010);border-color:#dfb45f;color:#fff;
 }
 #scPublicListings > h2 {color:#fff}
+
+/* #49 — acabamento de Planos: sem mudar benefícios, durações ou ações. */
+#planos .sc-plan-cards {gap:clamp(12px,2vw,22px);align-items:stretch}
+#planos .sc-plan-card {
+ display:flex;flex-direction:column;gap:11px;padding:clamp(17px,2.8vw,29px);
+ border:1px solid #816235;border-radius:16px;
+ background:linear-gradient(155deg,#211a13 0%,#11100e 58%,#0a0908 100%);
+ box-shadow:0 10px 28px #0007,inset 0 1px 0 #e8bd6a23;
+}
+#planos .sc-plan-card h3 {font:500 clamp(24px,2.9vw,33px)/1.15 'Playfair Display',serif;color:#f2d38e;margin:0}
+#planos .sc-plan-card p {color:#f3efe9;line-height:1.6;margin:0}
+#planos .sc-plan-card p strong {color:#fff0cc}
+#planos .sc-plan-card .btn {margin-top:auto;align-self:flex-start;min-height:44px;border-radius:999px;white-space:normal;text-align:center}
+#planos .sc-plan-featured {
+ border-color:#d5ae63;
+ background:radial-gradient(ellipse at 12% 0%,#6345204d,transparent 58%),linear-gradient(155deg,#21180e,#0b0a09 78%);
+ box-shadow:0 12px 35px #0008,0 0 20px #c0923519,inset 0 1px 0 #f8d99452;
+}
+#planos .sc-plan-featured h3 {display:flex;align-items:center;gap:13px}
+#planos .sc-plan-featured h3::before {
+ content:"";display:inline-block;flex:0 0 18px;width:18px;height:18px;
+ transform:rotate(45deg);border:2px solid #efcc7f;border-radius:2px;
+ box-shadow:inset 0 0 0 3px #20160d,inset 0 0 0 4px #c69849,0 0 13px #bc8e3440;
+ margin-left:4px;
+}
+#planos .sc-plan-periods {gap:8px;margin:3px 0;grid-template-columns:repeat(2,minmax(0,1fr))}
+#planos .sc-plan-periods div {border:1px solid #93713c;background:linear-gradient(150deg,#241b10,#100e0b);border-radius:9px;padding:10px 12px}
+#planos .sc-plan-periods dt {color:#e1d7c6}
+#planos .sc-plan-periods dd {color:#fff0c9;font-size:1.06rem}
+@media(max-width:600px){
+ #planos .sc-plan-card .btn {width:100%;align-self:stretch}
+ #planos .sc-plan-card {gap:9px}
+}
