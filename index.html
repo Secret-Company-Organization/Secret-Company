@@ -23,7 +23,7 @@
  syncHeader();
  window.addEventListener('hashchange',syncHeader);
 })();
-</script><link rel="stylesheet" href="/assets/css/brand.css?v=1"><link rel="stylesheet" href="/assets/css/luxury.css?v=1"></head>
+</script><link rel="stylesheet" href="/assets/css/brand.css?v=1"><link rel="stylesheet" href="/assets/css/luxury.css?v=2"></head>
 <body>
 <header id="scSiteHeader"><div class="nav"><a class="brand sc-brand-home" href="#inicio" onclick="showHome()"><img class="sc-brand-logo" src="/assets/images/secret-company-logo.webp" width="1200" height="375" alt="Secret Company"></a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar">Buscar</a><a href="#ao-vivo">Ao Vivo</a><a href="#planos">Planos</a><a href="#/acompanhante">Anunciar</a><a class="btn sc-header-action" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
  <a class="btn sc-mobile-login sc-header-action" href="#/entrar">Entrar</a>
@@ -46,15 +46,22 @@
 <div id="home">
 <div class="hero" id="inicio"><img class="sc-editorial-photo" src="/assets/images/secret-company-hero.webp" width="760" height="1140" fetchpriority="high" alt=""><div><h1>Encontros, companhia e <em>experiências exclusivas.</em></h1><p>Encontre acompanhantes verificados na sua região.</p><div class="actions"><a class="btn" href="#explorar">Buscar acompanhantes</a><a class="btn outline" href="#ao-vivo">Conhecer salas ao vivo</a></div></div></div>
 <section id="scHomeOnline" aria-labelledby="scHomeOnlineTitle">
- <h2 id="scHomeOnlineTitle">Perfis online agora</h2>
- <div id="scHomeOnlineList"><p>Consultando perfis online…</p></div>
+ <div class="sc-home-live-main">
+  <div class="sc-home-live-copy">
+   <span class="sc-home-live-icon" aria-hidden="true"><span class="sc-home-live-camera"></span></span>
+   <div><h2 id="scHomeOnlineTitle">Secret Live</h2><p id="scHomeLiveCount" role="status" aria-live="polite">Consultando câmeras ao vivo…</p></div>
+  </div>
+  <a class="btn sc-home-live-cta" href="#ao-vivo">Ver câmeras ao vivo <span aria-hidden="true">→</span></a>
+ </div>
+ <div class="sc-home-online-secondary" id="scHomeOnlineSecondary" hidden><h3>Perfis online agora</h3><div id="scHomeOnlineList"></div></div>
 </section>
 <div id="scHomeSearch"></div>
 <section id="scLegacyShowcase" class="hidden"><div class="section-head"><div><div class="eyebrow">Seleção exclusiva</div><h2>Destaques Premium (15–20)</h2><p>Posições publicitárias identificadas. Os níveis 15–20 têm recursos reservados a assinantes.</p></div></div><div class="filters"><input id="search" type="search" placeholder="Buscar por nome ou cidade" aria-label="Buscar perfis"><select id="city" aria-label="Filtrar cidade"><option value="">Todas as cidades</option><option>São Paulo</option><option>Curitiba</option><option>Rio de Janeiro</option></select><select id="tier" aria-label="Filtrar categoria"><option value="">Todos os destaques</option><option value="alto">Destaques 15–20</option><option value="regular">Destaques 1–14</option></select></div><div class="grid" id="featured"></div><div class="section-head" style="margin-top:45px"><div><h2>Outros Perfis (1–14)</h2><p>Conheça mais acompanhantes no catálogo demonstrativo.</p></div></div><div class="grid" id="others"></div><p id="empty" class="muted hidden">Nenhum perfil encontrado para os filtros escolhidos.</p></section>
 
-<section id="scHomeFeatured" class="sc-real-section" aria-labelledby="scHomeFeaturedTitle" hidden>
+<section id="scHomeFeatured" class="sc-real-section" aria-labelledby="scHomeFeaturedTitle">
 <div class="sc-explore-heading"><h2 id="scHomeFeaturedTitle">Perfis em Destaque</h2></div>
 <div class="sc-real-grid" id="scHomeFeaturedProfiles"></div>
+<p id="scHomeFeaturedStatus" role="status">Carregando destaques…</p>
 </section>
 <section id="scExplorePreview" class="sc-real-section" aria-labelledby="scHomeProfilesTitle">
 <div class="sc-explore-heading"><h2 id="scHomeProfilesTitle">Perfis Verificados</h2></div>
@@ -102,7 +109,7 @@
 <div id="staffMediaPane" class="account-interest"><div id="staffMedia" class="draft-grid"></div></div>
 </section><p class="auth-note">Conteúdo adulto, recursos Premium e publicação de anúncios permanecem indisponíveis até verificação de idade, identidade e aprovação.</p></section><p class="auth-note">O cadastro e o login utilizam Supabase Auth. A declaração de 18 anos não substitui a verificação de idade; perfis de acompanhantes e recursos adultos permanecem bloqueados até validação e aprovação.</p></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.min.js"></script><script defer src="/assets/js/password-reset-feedback.js?v=1"></script><script defer src="/assets/js/app.js?v=plans-live-timer-1"></script>
 
-<script defer src="/assets/js/catalog.js?v=individual-profile-1"></script>
+<script defer src="/assets/js/catalog.js?v=home-live-2"></script>
 <link rel="stylesheet" href="/assets/css/live.css?v=live-compact-1">
 <script defer src="/assets/js/live.js?v=live-compact-1"></script>
 <script defer src="/assets/js/workspaces.js?v=nav-actions-1"></script><script defer src="/assets/js/routes.js?v=access-retry-1"></script></body></html>
