@@ -5,9 +5,18 @@ import { AccessToken, RoomServiceClient, TrackSource, TwirpError } from 'livekit
 
 // Independent service. Do not deploy without HTTPS, rate limits, and provider review.
 // Media runs only with a configured LiveKit project.
-const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PORT = '8080', CORS_ORIGIN } = process.env;
+const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_PUBLISHABLE_KEY, PORT = '8080', CORS_ORIGIN } = process.env;
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !CORS_ORIGIN) throw new Error('Missing server configuration');
 const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+// Per-request client scoped to the caller's own JWT (not the service role), so that database-side
+// auth.uid()/RLS behave as that user, never as the server. SUPABASE_PUBLISHABLE_KEY is the
+// anon/publishable project key — not a secret, safe to configure (it is already embedded
+// client-side in index.html). Used only by RPCs that are written to run under auth.uid(); every
+// other table operation in this file keeps using the service-role `db` client, same as before.
+function userClient(token) {
+ if (!SUPABASE_PUBLISHABLE_KEY) throw new Error('Missing SUPABASE_PUBLISHABLE_KEY configuration');
+ return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
+}
 const send = (res, status, value) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': CORS_ORIGIN, vary: 'Origin' }); res.end(JSON.stringify(value)); };
 const fail = (res, status, message) => send(res, status, { error: message });
 async function userFrom(req) {
@@ -32,10 +41,19 @@ async function body(req) {
  for await (const chunk of req) { s += chunk; if (s.length > 4096) throw new Error('Payload too large'); }
  return JSON.parse(s || '{}');
 }
+// Returns the exact body bytes as a Buffer — required for HMAC verification. Accumulating
+// chunks as a JS string (`s += chunk`) would decode each chunk to UTF-8 independently before
+// concatenation, corrupting any multi-byte character split across a chunk boundary and silently
+// breaking signature verification on an otherwise-valid webhook. Buffer.concat avoids that.
 async function rawBody(req) {
- let s = '';
- for await (const chunk of req) { s += chunk; if (s.length > 16384) throw new Error('Payload too large'); }
- return s;
+ const chunks = [];
+ let total = 0;
+ for await (const chunk of req) {
+  total += chunk.length;
+  if (total > 16384) throw new Error('Payload too large');
+  chunks.push(chunk);
+ }
+ return Buffer.concat(chunks);
 }
 const uuid = x => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
 const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET } = process.env;
@@ -50,23 +68,42 @@ const provider = mediaEnabled ? new RoomServiceClient(LIVEKIT_URL.replace(/^wss:
 const {
  PRONTOID_FEATURE_ENABLED, PRONTOID_SANDBOX,
  PRONTOID_AGE_API_URL, PRONTOID_AGE_API_KEY, PRONTOID_AGE_API_SECRET, PRONTOID_AGE_WEBHOOK_SECRET,
+ PRONTOID_AGE_PLATFORM_ID, PRONTOID_AGE_MONTHLY_FREE_LIMIT,
  PRONTOID_KYC_API_URL, PRONTOID_KYC_API_KEY, PRONTOID_KYC_API_SECRET, PRONTOID_KYC_WEBHOOK_SECRET,
- PRONTOID_KYC_SIGNATURE_CONFIRMED,
+ PRONTOID_KYC_SIGNATURE_CONFIRMED, PRONTOID_KYC_MONTHLY_CAP,
 } = process.env;
 const prontoidEnabled = PRONTOID_FEATURE_ENABLED === 'true' && PRONTOID_SANDBOX === 'true';
 const looksLikeLiveKycKey = key => typeof key === 'string' && /^(pk|sk)_live_/.test(key);
 if (prontoidEnabled && (looksLikeLiveKycKey(PRONTOID_KYC_API_KEY) || looksLikeLiveKycKey(PRONTOID_KYC_API_SECRET))) {
  throw new Error('PRONTOID_SANDBOX=true requires test-mode KYC credentials (pk_test_/sk_test_), not live keys');
 }
-function verifyProntoSignature(secret, rawBodyText, signatureHeader) {
+// Documented free allowance is 100 age verifications/month (billed only on a completed, passed
+// result — failed/abandoned attempts are not counted, per the provider's docs). KYC has no
+// documented free tier at all, so its cap defaults to 0 (disabled) until Max sets an explicit
+// value — "no automatic overage" applies to both services, not just the one with a free quota.
+const prontoidAgeMonthlyFreeLimit = Number.isFinite(Number(PRONTOID_AGE_MONTHLY_FREE_LIMIT)) ? Number(PRONTOID_AGE_MONTHLY_FREE_LIMIT) : 100;
+const prontoidKycMonthlyCap = Number.isFinite(Number(PRONTOID_KYC_MONTHLY_CAP)) ? Number(PRONTOID_KYC_MONTHLY_CAP) : 0;
+function verifyProntoSignature(secret, rawBodyBuffer, signatureHeader) {
  if (!secret || !signatureHeader || typeof signatureHeader !== 'string') return false;
- const expected = crypto.createHmac('sha256', secret).update(rawBodyText, 'utf8').digest('hex');
+ const expected = crypto.createHmac('sha256', secret).update(rawBodyBuffer).digest('hex');
  const expectedBuf = Buffer.from(expected, 'utf8');
  const givenBuf = Buffer.from(signatureHeader, 'utf8');
  if (expectedBuf.length !== givenBuf.length) return false;
  return crypto.timingSafeEqual(expectedBuf, givenBuf);
 }
+// Platform-wide (cross-user) count of billable results this UTC month — must run on the
+// service-role client: an RLS-scoped per-user client could only ever see its own rows.
+async function prontoidMonthlyApprovedCount(kind) {
+ const now = new Date();
+ const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+ const { count, error } = await db.from('sc_prontoid_verifications')
+  .select('id', { count: 'exact', head: true })
+  .eq('kind', kind).eq('status', 'approved').gte('completed_at', monthStart);
+ if (error) throw error;
+ return count ?? 0;
+}
 async function prontoidCreateAgeSession(clientReference, state) {
+ if (!PRONTOID_AGE_API_KEY || !PRONTOID_AGE_API_SECRET) throw Object.assign(new Error('ProntoID age credentials not configured'), { status: 0 });
  const res = await fetch(PRONTOID_AGE_API_URL, {
   method: 'POST',
   headers: { 'content-type': 'application/json', 'X-API-Key': PRONTOID_AGE_API_KEY, 'X-API-Secret': PRONTOID_AGE_API_SECRET },
@@ -77,6 +114,7 @@ async function prontoidCreateAgeSession(clientReference, state) {
  return data;
 }
 async function prontoidCreateKycSession(clientReference, state) {
+ if (!PRONTOID_KYC_API_KEY || !PRONTOID_KYC_API_SECRET) throw Object.assign(new Error('ProntoID KYC credentials not configured'), { status: 0 });
  const res = await fetch(PRONTOID_KYC_API_URL, {
   method: 'POST',
   headers: { 'content-type': 'application/json', 'X-API-Key': PRONTOID_KYC_API_KEY, 'X-API-Secret': PRONTOID_KYC_API_SECRET },
@@ -86,8 +124,19 @@ async function prontoidCreateKycSession(clientReference, state) {
  if (!res.ok || !data.success) throw Object.assign(new Error('ProntoID KYC session creation failed'), { status: res.status });
  return data;
 }
-async function createProntoidSession(res, user, kind) {
- const { data, error } = await db.rpc('sc_create_prontoid_session', { p_kind: kind });
+async function createProntoidSession(res, token, kind) {
+ // Monthly cap check first: never reserve an attempt, let alone call the provider, once the
+ // configured cap for this kind is already reached this UTC month. Fails closed (503), not an
+ // automatic overage. Platform-wide, so it must use the service-role client (db), not the
+ // caller's own RLS-scoped client, which could only see the caller's own rows.
+ const cap = kind === 'subscriber_age' ? prontoidAgeMonthlyFreeLimit : prontoidKycMonthlyCap;
+ if (cap <= 0 || (await prontoidMonthlyApprovedCount(kind)) >= cap) {
+  return fail(res, 503, 'Limite mensal de verificações automáticas atingido. Tente novamente no próximo mês ou use a verificação manual.');
+ }
+ // Runs as the calling user (auth.uid() must resolve inside sc_create_prontoid_session) —
+ // integrator-flagged bug: the service-role client has no user JWT, so auth.uid() would be
+ // null and every call would fail "not authorized" for real users.
+ const { data, error } = await userClient(token).rpc('sc_create_prontoid_session', { p_kind: kind });
  if (error) {
   if (error.message?.includes('session already pending')) return fail(res, 409, 'Já existe uma verificação em andamento.');
   if (error.message?.includes('already verified')) return fail(res, 409, 'Verificação já concluída.');
@@ -102,6 +151,9 @@ async function createProntoidSession(res, user, kind) {
    : await prontoidCreateKycSession(session.client_reference, session.state);
  } catch (providerError) {
   // Roll the reserved attempt back so it does not block a retry as a false "duplicate attempt".
+  // This write stays on the service-role client: there is no RLS policy letting a user update
+  // their own row directly, by design (see migration) — every write goes through here or a
+  // security-definer function.
   await db.from('sc_prontoid_verifications').update({ status: 'expired', updated_at: new Date().toISOString() }).eq('id', session.id).eq('status', 'pending');
   console.error('ProntoID session creation failure', providerError.status || providerError.message);
   return fail(res, 502, 'Falha ao iniciar a verificação com o provedor.');
@@ -125,7 +177,7 @@ async function handleProntoidAgeWebhook(req, res) {
  const raw = await rawBody(req);
  if (!verifyProntoSignature(PRONTOID_AGE_WEBHOOK_SECRET, raw, req.headers['x-pronto-signature'])) return fail(res, 401, 'Invalid signature');
  let payload;
- try { payload = JSON.parse(raw); } catch { return fail(res, 400, 'Invalid JSON'); }
+ try { payload = JSON.parse(raw.toString('utf8')); } catch { return fail(res, 400, 'Invalid JSON'); }
  const obj = payload?.data?.object;
  const eventId = payload?.id;
  if (!eventId || !obj?.verification_token || !obj?.state) return fail(res, 400, 'Malformed payload');
@@ -142,24 +194,46 @@ async function handleProntoidAgeWebhook(req, res) {
   await db.from('sc_prontoid_verifications').update({ status: 'expired', updated_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'pending');
   return send(res, 200, { ok: true });
  }
- let nextStatus = 'inconclusive';
+ // is_authentic is documented as "document + liveness checks passed" — the age API exposes no
+ // separate liveness-only field, so this is the only real liveness evidence it gives us. Mapped
+ // directly (never inferred beyond what the field already documents) into liveness_passed, which
+ // the frontend requires to be true before it will show the age result as confirmed.
  const authenticityPassed = obj.is_authentic === true;
- if (payload.type === 'age_verification.succeeded' && obj.verification_status === 'complete' && obj.is_adult === true && authenticityPassed) nextStatus = 'approved';
+ const livenessPassed = authenticityPassed;
+ // Defense in depth: only approve an event that actually matches our configured adult threshold
+ // and (when we know it) our own platform. A mismatch here means something is misconfigured on
+ // the provider side or the event does not really belong to this integration — never approve on it.
+ const minimumAgeOk = obj.minimum_age === 18;
+ const platformOk = !PRONTOID_AGE_PLATFORM_ID || obj.platform_id === PRONTOID_AGE_PLATFORM_ID;
+ let nextStatus = 'inconclusive';
+ if (payload.type === 'age_verification.succeeded' && obj.verification_status === 'complete' && obj.is_adult === true && authenticityPassed && minimumAgeOk && platformOk) nextStatus = 'approved';
  else if (payload.type === 'age_verification.failed' || obj.is_adult === false) nextStatus = 'rejected';
- const { error: applyError } = await db.from('sc_prontoid_verifications')
-  .update({
-   status: nextStatus,
-   age_verified: nextStatus === 'approved',
-   authenticity_passed: authenticityPassed,
-   age_value: Number.isInteger(obj.age) ? obj.age : null,
-   provider_event_id: eventId,
-   completed_at: new Date().toISOString(),
-   updated_at: new Date().toISOString(),
-  })
-  .eq('id', row.id).eq('status', 'pending');
- if (applyError) {
-  if (applyError.code === '23505') return send(res, 200, { ok: true }); // same event applied concurrently
-  throw applyError;
+ const patch = {
+  status: nextStatus,
+  age_verified: nextStatus === 'approved',
+  liveness_passed: livenessPassed,
+  authenticity_passed: authenticityPassed,
+  age_value: Number.isInteger(obj.age) ? obj.age : null,
+  provider_event_id: eventId,
+  completed_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+ };
+ try {
+  const { error: applyError } = await db.from('sc_prontoid_verifications')
+   .update(patch)
+   .eq('id', row.id).eq('status', 'pending');
+  if (applyError) {
+   if (applyError.code === '23505') return send(res, 200, { ok: true }); // same event applied concurrently
+   throw applyError;
+  }
+ } catch (writeError) {
+  // The age API does not retry a failed webhook delivery — if the write genuinely fails here,
+  // there is no second chance from the provider. Per their own guidance ("record the payload
+  // durably if the database write fails"), log enough to manually reconcile (never the full
+  // payload — no document/biometric data exists in it anyway, just decision fields) and still
+  // acknowledge, since returning an error cannot trigger a retry that will never come.
+  console.error('PRONTOID_AGE_WEBHOOK_RECOVERY_NEEDED', JSON.stringify({ rowId: row.id, eventId, verificationToken: obj.verification_token, ...patch }));
+  return send(res, 200, { ok: true });
  }
  return send(res, 200, { ok: true });
 }
@@ -173,7 +247,7 @@ async function handleProntoidKycWebhook(req, res) {
  const raw = await rawBody(req);
  if (!verifyProntoSignature(PRONTOID_KYC_WEBHOOK_SECRET, raw, req.headers['x-pronto-signature'])) return fail(res, 401, 'Invalid signature');
  let payload;
- try { payload = JSON.parse(raw); } catch { return fail(res, 400, 'Invalid JSON'); }
+ try { payload = JSON.parse(raw.toString('utf8')); } catch { return fail(res, 400, 'Invalid JSON'); }
  const requestId = payload?.request_id;
  const state = payload?.state;
  if (!requestId || !state || !payload?.status) return fail(res, 400, 'Malformed payload');
@@ -191,13 +265,20 @@ async function handleProntoidKycWebhook(req, res) {
   return send(res, 200, { ok: true });
  }
  const checks = payload.checks && typeof payload.checks === 'object' ? payload.checks : {};
- const allPresentChecksPassed = Object.values(checks).every(value => value === 'passed');
+ // Integrator correction: require all FOUR configured checks explicitly, not merely whichever
+ // ones happen to be present. liveness_check/face_match are only sent on Premium+ tiers per the
+ // provider's own service-tier table — a Basic-tier response simply omits them, and the previous
+ // logic treated that omission as "nothing to fail", which could approve a KYC result with no
+ // liveness or face-match evidence at all. Any missing or non-"passed" required check now blocks
+ // approval outright.
+ const REQUIRED_KYC_CHECKS = ['identity_verification', 'age_verification', 'liveness_check', 'face_match'];
+ const allRequiredChecksPassed = REQUIRED_KYC_CHECKS.every(key => checks[key] === 'passed');
  const identityVerified = checks.identity_verification === 'passed';
  const ageVerified = 'age_verification' in checks ? checks.age_verification === 'passed' : null;
  const livenessPassed = 'liveness_check' in checks ? checks.liveness_check === 'passed' : null;
  const faceMatchPassed = 'face_match' in checks ? checks.face_match === 'passed' : null;
  let nextStatus = 'inconclusive';
- if (payload.status === 'approved' && identityVerified && allPresentChecksPassed) nextStatus = 'approved';
+ if (payload.status === 'approved' && allRequiredChecksPassed) nextStatus = 'approved';
  else if (payload.status === 'rejected') nextStatus = 'rejected';
  const { error: applyError } = await db.from('sc_prontoid_verifications')
   .update({
@@ -215,10 +296,11 @@ async function handleProntoidKycWebhook(req, res) {
 }
 async function handleProntoid(req, res, user) {
  if (!prontoidEnabled) return fail(res, 503, 'Verificação ProntoID não habilitada.');
- if (req.url === '/v1/verification/prontoid/age/session' && req.method === 'POST') return await createProntoidSession(res, user, 'subscriber_age');
- if (req.url === '/v1/verification/prontoid/kyc/session' && req.method === 'POST') return await createProntoidSession(res, user, 'companion_kyc');
+ const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+ if (req.url === '/v1/verification/prontoid/age/session' && req.method === 'POST') return await createProntoidSession(res, token, 'subscriber_age');
+ if (req.url === '/v1/verification/prontoid/kyc/session' && req.method === 'POST') return await createProntoidSession(res, token, 'companion_kyc');
  if (req.url === '/v1/verification/prontoid/status' && req.method === 'GET') {
-  const { data, error } = await db.rpc('sc_my_prontoid_status');
+  const { data, error } = await userClient(token).rpc('sc_my_prontoid_status');
   if (error) throw error;
   return send(res, 200, { statuses: data });
  }

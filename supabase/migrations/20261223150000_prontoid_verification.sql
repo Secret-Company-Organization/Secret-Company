@@ -52,6 +52,17 @@ create unique index sc_prontoid_verifications_provider_event_id_key
 create index sc_prontoid_verifications_user_kind_idx
   on public.sc_prontoid_verifications (user_id, kind, created_at desc);
 
+-- Correction (integrator review on #28/PR #30): the pre-check in sc_create_prontoid_session()
+-- alone is not atomic — two concurrent calls for the same (user_id, kind) can both pass the
+-- "no pending row" check before either inserts, producing two pending rows. This partial unique
+-- index is the actual concurrency guard: the predicate (status = 'pending') is a constant
+-- expression, not time-based, so it is a valid immutable index predicate. The second of two
+-- concurrent INSERTs now fails with unique_violation, caught below and turned into the same
+-- "session already pending" error the pre-check already raises in the common (non-racing) case.
+create unique index sc_prontoid_verifications_one_pending_per_kind
+  on public.sc_prontoid_verifications (user_id, kind)
+  where status = 'pending';
+
 alter table public.sc_prontoid_verifications enable row level security;
 
 -- Self-read only. No insert/update/delete policy exists for authenticated/anon: every write
@@ -117,9 +128,16 @@ begin
   v_client_reference := replace(gen_random_uuid()::text, '-', '');
   v_state := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
 
-  insert into public.sc_prontoid_verifications (user_id, kind, status, client_reference, state, expires_at)
-  values (auth.uid(), p_kind, 'pending', v_client_reference, v_state, v_expires_at)
-  returning sc_prontoid_verifications.id into v_id;
+  begin
+    insert into public.sc_prontoid_verifications (user_id, kind, status, client_reference, state, expires_at)
+    values (auth.uid(), p_kind, 'pending', v_client_reference, v_state, v_expires_at)
+    returning sc_prontoid_verifications.id into v_id;
+  exception when unique_violation then
+    -- Lost the race against a concurrent call for the same (user_id, kind): the partial unique
+    -- index sc_prontoid_verifications_one_pending_per_kind is what actually prevents a duplicate
+    -- pending row here (the pre-check above is only a fast path, not a correctness guarantee).
+    raise exception 'session already pending' using errcode = '55000';
+  end;
 
   return query
     select v_id, v_client_reference, v_state, v_expires_at;
