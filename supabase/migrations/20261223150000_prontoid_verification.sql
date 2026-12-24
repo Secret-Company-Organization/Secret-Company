@@ -91,6 +91,31 @@ revoke all on public.sc_prontoid_monthly_quota from anon, authenticated;
 -- sc_create_prontoid_session() (security definer, bypasses RLS as table owner — same pattern
 -- already used for sc_prontoid_verifications below).
 
+-- Correction (#28 follow-up, after PR #33): sc_create_prontoid_session() originally took the
+-- monthly cap as a plain RPC argument (p_monthly_cap). That is an authorization bug, not just an
+-- implementation detail: this function is granted to "authenticated", so ANY authenticated user
+-- could call it directly with their own Supabase JWT (bypassing apps/api entirely) and simply
+-- pass whatever limit they wanted — e.g. 999999999 — completely defeating the cap. The limit must
+-- be set by the server/a protected configuration, never by the caller. This table is that
+-- configuration: only apps/api's service-role client (bypasses RLS) can write it; "authenticated"
+-- has no grant on it at all (no select/insert/update/delete), so a direct RPC call can read
+-- whatever cap is currently configured here but can never change it.
+create table public.sc_prontoid_quota_config (
+  kind text primary key check (kind in ('subscriber_age','companion_kyc')),
+  monthly_cap integer not null
+);
+
+comment on table public.sc_prontoid_quota_config is
+  'Server-controlled monthly cap per ProntoID kind (issue #28). Written only by apps/api''s '
+  'service-role client (prontoidSyncQuotaConfig), mirroring its own env configuration. Read by '
+  'sc_create_prontoid_session() as the sole source of truth for the cap it enforces — never '
+  'accepted as a caller-supplied RPC argument. No row for a kind is treated as cap = 0 (closed).';
+
+alter table public.sc_prontoid_quota_config enable row level security;
+revoke all on public.sc_prontoid_quota_config from anon, authenticated;
+-- No policies at all: not even a read grant to "authenticated" — the cap value itself is not
+-- secret, but letting any client role write it would reopen exactly the bug this table fixes.
+
 alter table public.sc_prontoid_verifications enable row level security;
 
 -- Self-read only. No insert/update/delete policy exists for authenticated/anon: every write
@@ -110,7 +135,7 @@ grant select on public.sc_prontoid_verifications to authenticated;
 -- duplicate attempts: an unexpired pending row is reused by apps/api re-reading the error detail
 -- rather than silently issuing a second provider session; an already-approved kind refuses a new
 -- attempt outright (age/identity results are treated as permanent in this delivery).
-create or replace function public.sc_create_prontoid_session(p_kind text, p_monthly_cap integer)
+create or replace function public.sc_create_prontoid_session(p_kind text)
 returns table (id uuid, client_reference text, state text, expires_at timestamptz)
 language plpgsql
 security definer
@@ -124,6 +149,7 @@ declare
   v_id uuid;
   v_month_start date := date_trunc('month', (now() at time zone 'utc'))::date;
   v_used integer;
+  v_monthly_cap integer;
 begin
   if auth.uid() is null then
     raise exception 'not authorized' using errcode = '42501';
@@ -131,10 +157,15 @@ begin
   if p_kind not in ('subscriber_age','companion_kyc') then
     raise exception 'invalid kind' using errcode = '22023';
   end if;
-  -- Defense in depth: apps/api already refuses before ever calling this RPC when its configured
-  -- cap is <= 0 (e.g. KYC, left at 0 until the free-tier question is resolved). Re-checked here
-  -- too in case this function is ever called directly, bypassing that fast path.
-  if p_monthly_cap is null or p_monthly_cap <= 0 then
+  -- The cap is read from sc_prontoid_quota_config, never accepted as an argument from the
+  -- caller (see the table's own comment for why — the previous p_monthly_cap parameter let any
+  -- authenticated caller set its own limit by calling this RPC directly). No configured row for
+  -- this kind means closed (cap = 0), matching apps/api's own fail-closed default for KYC.
+  select monthly_cap into v_monthly_cap
+  from public.sc_prontoid_quota_config
+  where kind = p_kind;
+
+  if coalesce(v_monthly_cap, 0) <= 0 then
     raise exception 'monthly quota reached' using errcode = '55001';
   end if;
 
@@ -177,7 +208,7 @@ begin
   where kind = p_kind and month_start = v_month_start
   for update;
 
-  if v_used >= p_monthly_cap then
+  if v_used >= v_monthly_cap then
     raise exception 'monthly quota reached' using errcode = '55001';
   end if;
 
@@ -204,8 +235,8 @@ begin
 end;
 $$;
 
-revoke all on function public.sc_create_prontoid_session(text, integer) from public;
-grant execute on function public.sc_create_prontoid_session(text, integer) to authenticated;
+revoke all on function public.sc_create_prontoid_session(text) from public;
+grant execute on function public.sc_create_prontoid_session(text) to authenticated;
 
 -- Own-user status read, latest attempt per kind. Never returns provider_token, state or
 -- client_reference (correlation secrets stay server-side).
