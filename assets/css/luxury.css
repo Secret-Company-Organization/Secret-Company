@@ -251,3 +251,71 @@ body main:has(>.sc-recovery-brand) {
 }
 #scHomeOnline .sc-home-live-camera {position:relative;width:22px;height:17px;border:1.6px solid currentColor;border-radius:4px;transform:translateX(-3px)}
 #scHomeOnline .sc-home-live-camera::after {content:"";position:absolute;left:100%;top:3px;width:8px;height:9px;border:1.6px solid currentColor;border-left:0;border-radius:0 3px 3px 0;transform:skewY(-18deg);transform-origin:left center}
+
+/* #43 — perfil editorial Secret Company. Apenas dados e fotos públicas existentes. */
+#scRealProfilePage {max-width:1000px;padding:clamp(12px,2.2vw,26px)}
+#scRealProfilePage .sc-profile-header {
+ min-height:clamp(350px,42vw,470px);padding:clamp(19px,3.8vw,42px);
+ border:1px solid #7b5e32;border-radius:14px;
+ background:radial-gradient(ellipse at 78% 36%,#38291d,#0c0a09 80%);
+}
+#scRealProfilePage .sc-profile-portrait {width:70%;max-width:none}
+#scRealProfilePage .sc-profile-portrait .sc-real-cover-frame {width:100%;height:100%;aspect-ratio:auto;border-radius:0;background:transparent}
+#scRealProfilePage .sc-profile-portrait img {display:block;width:100%;height:100%;object-fit:cover;object-position:50% 26%;filter:none}
+#scRealProfilePage .sc-profile-header::after {
+ background:linear-gradient(90deg,#090807 2%,#090807e8 25%,#09080796 46%,#0908071f 66%,transparent 86%),
+ linear-gradient(0deg,#080707e8 0%,#0807074d 32%,transparent 70%);
+}
+#scRealProfilePage .sc-profile-identity {max-width:88%;position:relative}
+#scRealProfilePage .sc-profile-title-row {display:flex;align-items:center;gap:9px;min-width:0}
+#scRealProfilePage h1 {font-size:clamp(35px,5.4vw,61px);margin:0;color:#fff2db;line-height:1.08}
+#scRealProfilePage .sc-profile-identity-check:not([hidden]) {display:inline-grid;place-items:center;width:24px;height:24px;flex:0 0 24px;border-radius:50%;background:#d7af57;color:#170f08;font-weight:800;font-size:14px;box-shadow:0 1px 9px #0008}
+#scRealProfilePage .sc-profile-highlight:not([hidden]) {margin-bottom:9px;padding:4px 10px;box-shadow:0 3px 12px #0008}
+#scRealProfilePage .sc-profile-identity p {font-size:clamp(.86rem,1.5vw,1rem);margin:6px 0 0}
+#scRealProfilePage .sc-profile-presence.is-online {font-weight:700}
+#scRealProfilePage .sc-profile-actions {gap:7px;margin:12px 0}
+#scRealProfilePage .sc-profile-actions .btn {min-height:44px;border-radius:999px;padding:9px 16px;font-size:.88rem}
+#scRealProfilePage .sc-profile-sections:not([hidden]) {gap:4px;margin-top:7px;padding:4px}
+#scRealProfilePage .sc-profile-sections :is(button,a) {flex:1 1 0;display:flex;align-items:center;justify-content:center;text-align:center;min-height:42px;padding:7px 9px;border:1px solid transparent;border-radius:7px;color:#ead4a7;font-size:.86rem;white-space:normal}
+#scRealProfilePage .sc-profile-sections button[aria-pressed="true"] {border-color:#b48948;color:#fff0cc}
+#scRealProfilePage .sc-profile-sections :is(button,a):hover {color:#fff0c9;border-color:#7e6037}
+#scRealProfilePage .sc-profile-sections :is(button,a):focus-visible,#scRealProfilePage .sc-profile-preview-photo:focus-visible {outline:2px solid #fff4cf;outline-offset:3px}
+#scRealProfilePage .sc-profile-about {margin-top:18px;padding-top:15px}
+#scRealProfilePage .sc-profile-summary {gap:14px;grid-template-columns:minmax(0,1fr) minmax(128px,25%)}
+#scRealProfilePage .sc-profile-about h2 {color:#ebca88;font:500 clamp(21px,2.7vw,29px)/1.2 'Playfair Display',serif;margin:0 0 8px}
+#scRealProfilePage .sc-profile-about-intro p {color:#e3d9ca;line-height:1.6}
+#scRealProfilePage .sc-profile-trust {border-color:#a37b3e;background:linear-gradient(150deg,#251c12,#100e0b);padding:13px}
+#scRealProfilePage .sc-profile-attributes:not([hidden]) {display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+#scRealProfilePage .sc-profile-attribute {border:1px solid #6e542e;border-radius:7px;padding:5px 9px;color:#eacd95;background:#15110e;font-size:.81rem}
+#scRealProfilePage .sc-profile-gallery-preview {margin:23px 0 18px}
+#scRealProfilePage .sc-profile-gallery-heading {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+#scRealProfilePage .sc-profile-gallery-heading h2 {margin:0}
+#scRealProfilePage .sc-profile-view-gallery {min-height:40px;font-size:.8rem}
+#scRealProfilePage .sc-profile-preview-photo {display:block;width:clamp(105px,21vw,185px);padding:0;background:#15110e;border:1px solid #9c793e;border-radius:10px;overflow:hidden}
+#scRealProfilePage .sc-profile-preview-photo .sc-real-cover-frame {width:100%;aspect-ratio:4/5;border:0;border-radius:0;margin:0}
+#scRealProfilePage .sc-profile-preview-photo:hover {border-color:#f1cf82}
+#scRealProfilePage .sc-profile-premium-card {display:grid;grid-template-columns:43px minmax(0,1fr) auto;align-items:center;gap:12px;padding:15px;border:1px solid #b18b47;border-radius:12px;background:radial-gradient(ellipse at 0 0,#342614,#11100e 70%);box-shadow:inset 0 1px 0 #e8bd6c25}
+#scRealProfilePage .sc-profile-diamond {font:500 43px/1 'Playfair Display',serif;color:#efcd80;text-align:center}
+#scRealProfilePage .sc-profile-premium-card h2 {margin:0 0 2px;font-size:1.2rem}
+#scRealProfilePage .sc-profile-premium-copy p {margin:0;color:#e2d5be;font-size:.87rem;line-height:1.4}
+#scRealProfilePage .sc-profile-premium-card .btn {min-height:44px;padding:8px 16px;text-align:center}
+#scRealProfilePage .sc-profile-report {margin-top:12px}
+@media(max-width:600px){
+ #scRealProfilePage {padding:10px}
+ #scRealProfilePage .sc-profile-header {min-height:clamp(305px,87vw,400px);padding:16px;margin-top:10px}
+ #scRealProfilePage .sc-profile-portrait {width:86%}
+ #scRealProfilePage .sc-profile-portrait img {object-position:56% 25%}
+ #scRealProfilePage .sc-profile-header::after {background:linear-gradient(90deg,#080707df,#08070765 38%,transparent 78%),linear-gradient(0deg,#080707f5 0%,#080707a6 28%,transparent 72%)}
+ #scRealProfilePage .sc-profile-identity {max-width:100%}
+ #scRealProfilePage h1 {font-size:clamp(29px,8vw,42px)}
+ #scRealProfilePage .sc-profile-actions .btn {flex:1 1 auto;padding:8px 12px;font-size:.77rem}
+ #scRealProfilePage .sc-profile-sections :is(button,a) {min-height:44px;font-size:.77rem;padding:6px 4px}
+ #scRealProfilePage .sc-profile-summary {grid-template-columns:minmax(0,1fr) minmax(106px,32%);gap:9px}
+ #scRealProfilePage .sc-profile-trust {padding:8px;font-size:.76rem}
+ #scRealProfilePage .sc-profile-trust p {font-size:.7rem}
+ #scRealProfilePage .sc-profile-premium-card {grid-template-columns:34px minmax(0,1fr);padding:12px}
+ #scRealProfilePage .sc-profile-premium-card .btn {grid-column:1/-1;width:100%}
+}
+@media(max-width:350px){
+ #scRealProfilePage .sc-profile-summary {grid-template-columns:1fr}
+}
