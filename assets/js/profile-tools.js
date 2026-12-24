@@ -46,16 +46,21 @@ const scProfileTools=(()=>{
   };
  }
  function filter(form){
-  const selected=new Set();
-  const group=el(form,'fieldset','','sc-specialties');
-  group.hidden=true;
+  const label=el(form,'label','Especialidades','sc-search-specialty');
+  const select=el(label,'select');
+  select.add(new Option('Carregando…',''));select.disabled=true;
+  const unavailable=()=>{
+   select.replaceChildren(new Option('Indisponível',''));
+   select.disabled=true;
+   select.title='Especialidades temporariamente indisponíveis';
+  };
   options().then(items=>{
-   if(!items.length)return;
-   el(group,'legend','Especialidades · qualquer uma das selecionadas');
-   for(const item of items)chip(group,item,false,(id,on)=>{if(on)selected.add(id);else selected.delete(id)});
-   group.hidden=false;
-  }).catch(()=>group.remove());
-  return selected;
+   if(!Array.isArray(items)||!items.length){unavailable();return}
+   select.replaceChildren(new Option('Todos',''));
+   for(const item of items)select.add(new Option(item.label,item.id));
+   select.disabled=false;
+  }).catch(unavailable);
+  return select;
  }
  function locationFields(states,municipalities){
   const state=document.getElementById('draftState'),city=document.getElementById('draftCity');
