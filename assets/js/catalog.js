@@ -346,7 +346,7 @@ function catalogDistanceLabel(km){
   status.textContent='Buscando perfis…';
   try{
    if(!append&&specialty.value&&!specialty.disabled){
-    const {data,error}=await window.scClient.rpc('sc_catalog_specialty_matches',{p_specialty_ids:[specialty.value]});
+    const {data,error}=await window.scClient.rpc('sc_catalog_specialty_match',{p_specialty_id:specialty.value});
     if(sequence!==searchSequence)return;
     if(error)throw error;
     if(!data.length){status.textContent='Nenhum perfil com essa especialidade.';return}
