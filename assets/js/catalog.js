@@ -434,9 +434,13 @@ function catalogDistanceLabel(km){
  const heading=catalogNode('h1');
  const highlight=catalogNode('span','sc-profile-highlight');highlight.hidden=true;
  const verified=catalogNode('span','sc-profile-verified','✔ Perfil verificado');
+ const titleRow=catalogNode('div','sc-profile-title-row');
+ const identityVerified=catalogNode('span','sc-profile-identity-check','✓');
+ identityVerified.hidden=true;identityVerified.setAttribute('aria-label','Perfil verificado');identityVerified.title='Perfil verificado';identityVerified.setAttribute('role','img');
+ titleRow.append(heading,identityVerified);
  const city=catalogNode('p','sc-profile-location');
  const presence=catalogNode('p','sc-profile-presence');
- identity.append(highlight,heading,city,presence);
+ identity.append(highlight,titleRow,city,presence);
  header.append(portrait,identity);
 
  const actions=catalogNode('div','sc-profile-actions');
@@ -451,17 +455,32 @@ function catalogDistanceLabel(km){
  const aboutLink=catalogNode('button','', 'Sobre');
  const photoLink=catalogNode('button','', 'Galeria');
  for(const button of [aboutLink,photoLink])button.type='button';
- links.append(aboutLink,photoLink);
+ const liveTab=catalogNode('a','sc-profile-section-link','Ao vivo');liveTab.href='#ao-vivo';
+ const plansTab=catalogNode('a','sc-profile-section-link','Planos');plansTab.href='#planos';
+ links.append(aboutLink,photoLink,liveTab,plansTab);
  const about=catalogNode('section','sc-profile-about');
  const bio=catalogNode('p');
  const report=catalogNode('button','sc-profile-report','Denunciar anúncio');report.type='button';
  const aboutIntro=catalogNode('div','sc-profile-about-intro');
- aboutIntro.append(catalogNode('h2','','Sobre mim'),bio);
+ const attributes=catalogNode('div','sc-profile-attributes');attributes.hidden=true;
+ const bodyChip=catalogNode('span','sc-profile-attribute');attributes.append(bodyChip);
+ aboutIntro.append(catalogNode('h2','','Sobre mim'),bio,attributes);
  const trust=catalogNode('aside','sc-profile-trust');
  trust.append(verified,catalogNode('p','','Identidade confirmada pela plataforma.'));
  const summary=catalogNode('div','sc-profile-summary');
  summary.append(aboutIntro,trust);
- about.append(summary,report);
+ const galleryPreview=catalogNode('section','sc-profile-gallery-preview');
+ const galleryHeading=catalogNode('div','sc-profile-gallery-heading');
+ const openGallery=catalogNode('button','sc-nav-action sc-profile-view-gallery','Ver galeria');openGallery.type='button';
+ galleryHeading.append(catalogNode('h2','','Galeria'),openGallery);
+ const galleryPreviewButton=catalogNode('button','sc-profile-preview-photo');galleryPreviewButton.type='button';galleryPreviewButton.setAttribute('aria-label','Abrir foto principal na galeria');
+ galleryPreview.append(galleryHeading,galleryPreviewButton);
+ const planCard=catalogNode('section','sc-profile-premium-card');
+ const planIcon=catalogNode('span','sc-profile-diamond','◇');planIcon.setAttribute('aria-hidden','true');
+ const planCopy=catalogNode('div','sc-profile-premium-copy');planCopy.append(catalogNode('h2','','Acesso Premium'),catalogNode('p','','Conheça os planos e os recursos disponíveis.'));
+ const planAction=catalogNode('a','btn','Conhecer planos');planAction.href='#planos';
+ planCard.append(planIcon,planCopy,planAction);
+ about.append(summary,galleryPreview,planCard,report);
  const photoPanel=catalogNode('section','sc-profile-about');
  photoPanel.append(catalogNode('h2','','Galeria'));
  function showPhoto(show){
@@ -470,6 +489,8 @@ function catalogDistanceLabel(km){
  }
  aboutLink.onclick=()=>showPhoto(false);
  photoLink.onclick=()=>showPhoto(true);
+ function openProfileGallery(){showPhoto(true);photoLink.focus()}
+ openGallery.onclick=openProfileGallery;galleryPreviewButton.onclick=openProfileGallery;
  page.append(back,header,actions,feedback,links,about,photoPanel);
  document.querySelector('main.container')?.append(page);
 
@@ -486,7 +507,7 @@ function catalogDistanceLabel(km){
    if(revision!==version)return;
    presence.classList.toggle('is-online',entry?.is_online===true);
    presence.textContent=entry?(entry.is_online?'Online agora':'Offline'):'';
-  }catch{if(revision===version)presence.textContent='Status indisponível'}
+  }catch{if(revision===version){presence.classList.remove('is-online');presence.textContent='Status indisponível'}}
  }
  function showFavorite(saved){
   favorite.setAttribute('aria-pressed',String(saved));
@@ -516,13 +537,14 @@ function catalogDistanceLabel(km){
   document.getElementById('home')?.classList.add('hidden');document.getElementById('profilePage')?.classList.add('hidden');
   page.classList.remove('hidden');heading.textContent='Carregando perfil…';
   city.textContent='';presence.textContent='';presence.classList.remove('is-online');feedback.textContent='';
-  portrait.replaceChildren();photoPanel.querySelector('.sc-real-cover-frame')?.remove();
+  portrait.replaceChildren();photoPanel.querySelector('.sc-real-cover-frame')?.remove();galleryPreviewButton.replaceChildren();
+ identityVerified.hidden=true;attributes.hidden=true;bodyChip.textContent='';
   highlight.hidden=true;actions.hidden=true;links.hidden=true;about.hidden=true;photoPanel.hidden=true;
   const hash='#/perfil/'+id;if(location.hash!==hash)location.hash=hash;
   window.scrollTo(0,0);
   try{
    const [item]=await catalogRequest('sc_public_listings',{
-    select:'id,advertiser_id,stage_name,displayed_age,city,state_code,neighborhood,bio,home_featured_position,home_featured_until',published:'eq.true',id:'eq.'+id,limit:1
+    select:'id,advertiser_id,stage_name,displayed_age,city,state_code,neighborhood,bio,body_type,home_featured_position,home_featured_until',published:'eq.true',id:'eq.'+id,limit:1
    });
    if(revision!==version)return;
    if(!item){heading.textContent='Perfil não encontrado';return}
@@ -533,6 +555,10 @@ function catalogDistanceLabel(km){
    highlight.hidden=!featured;
    highlight.textContent=featured?'♛ Destaque '+position:'';
    portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));
+   galleryPreviewButton.append(catalogPhoto(item));
+   identityVerified.hidden=false;
+   const bodyType=typeof item.body_type==='string'?item.body_type.trim():'';
+   attributes.hidden=!bodyType;bodyChip.textContent=bodyType?'Tipo físico: '+bodyType:'';
    bio.textContent=item.bio||'Apresentação ainda não informada.';
    profileLive?.remove();
    profileLive=catalogLiveLink(item.id);actions.prepend(profileLive);
