@@ -83,9 +83,13 @@ function catalogDistanceLabel(km){
   for(const value of values)select.add(new Option(value,value));
   return select;
  }
+ // #52: protected attributes remain unavailable in public search until reviewed.
+ const ethnicity=field('Etnia');
+ ethnicity.add(new Option('Indisponível',''));ethnicity.disabled=true;
+ ethnicity.setAttribute('aria-label','Etnia — indisponível por privacidade');
+ ethnicity.title='Filtro indisponível por privacidade';
  const bodyType=category('Tipo de corpo',['Magro','Atlético','Musculoso','Mediano','Corpulento']);
- // Protected attributes remain unavailable in public search until a reviewed consent flow exists (#9).
- const specialties=scProfileTools.filter(form);
+ const specialty=scProfileTools.filter(form);
  const button=catalogNode('button','btn','Buscar');button.type='submit';form.append(button);
  const refresh=catalogNode('button','sc-nav-action','Atualizar');refresh.type='button';
  refresh.setAttribute('aria-label','Atualizar resultados da busca');
@@ -341,11 +345,11 @@ function catalogDistanceLabel(km){
   }
   status.textContent='Buscando perfis…';
   try{
-   if(!append&&specialties.size){
-    const {data,error}=await window.scClient.rpc('sc_catalog_specialty_matches',{p_specialty_ids:[...specialties]});
+   if(!append&&specialty.value&&!specialty.disabled){
+    const {data,error}=await window.scClient.rpc('sc_catalog_specialty_match',{p_specialty_id:specialty.value});
     if(sequence!==searchSequence)return;
     if(error)throw error;
-    if(!data.length){status.textContent='Nenhum perfil com essas especialidades.';return}
+    if(!data.length){status.textContent='Nenhum perfil com essa especialidade.';return}
     filters.advertiser_id='in.('+data.map(row=>row.advertiser_id).join(',')+')';
    }
    if(position&&!append){

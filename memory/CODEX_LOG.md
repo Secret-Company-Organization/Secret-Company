@@ -191,3 +191,19 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - dev/codex-frontend. Conforme último comentário de Max, preservados 6d76fe7 e os 72 testes anteriores, sem repetição. Única alteração em memory/CODEX_LOG.md.
 - Compatibilidade local aprovada entre gallery() e o handler catalog-gallery do PR #51 em 8bcf315, executados em Node com DOM, RPCs, armazenamento e bloqueio do navegador simulados. Origem preview de routes.js, GET sem headers de autenticação, ACAO e Vary conferidos. Manifesto sem caminho privado, capa sem duplicação, imagem permitida, vídeo com controles e fallback em 404, lista vazia, 503 e origem não permitida com capa preservada.
 - Sem regressão comprovada. Homologação real de gateway, CORS no navegador, mídias e RPCs depende de autorização e backend disponível. Sem merge, deploy, migrations ou ativação. SHA no comentário da #50. PRONTO PARA ACEITE.
+
+## 24/12/2026 — Codex — #53 — busca em uma linha e especialidade única
+- Branch dev/codex-frontend a partir da integração; arquivos reservados na #53. Home/Explorar compartilham formulário; ordem Nome, UF, Cidade, Bairro, Etnia (indisponível), Tipo de corpo, Especialidades, Buscar. Select nativo com Todos e opções da RPC, envio de uma única ID, falha/ausência desabilita campo, declarações múltiplas do anunciante intactas. Contorno dourado, texto branco, altura 44px, alinhamento sem quebra e rolagem horizontal no formulário quando necessário. Cache de CSS/JS atualizado.
+- Validação focal: 12 verificações sintéticas de carregamento, seleção/reset, erro/vazio, integração estática e CSS; sintaxe JS aprovada. Sem teste visual real em navegador ou RPC real. Etnia sem acesso a atributos protegidos e taxonomia provisória aguardam #52. Sem mudanças no backend, merge, deploy ou custos novos. SHA no comentário da issue.
+
+## 24/12/2026 — Codex — #53/#52 — referência completa solicitada por Max
+- PR #54: uma única caixa com os 15 rótulos da referência + Todos. Apenas os IDs devolvidos pelo catálogo aprovado (PR #55) podem ser selecionados; demais rótulos marcados indisponíveis, sem ID, e não geram busca. Sem falha silenciosa se nenhum item estiver habilitado. Mantidas declaração múltipla do titular e proteção de etnia. RPC atualizada a sc_catalog_specialty_match(p_specialty_id); cache JS atualizado. 
+- 18 verificações sintéticas dos 6 itens autorizados, 9 indisponíveis, falha/vazio/lista antiga e contrato escalar; sintaxe JS aprovada. Sem navegador real ou RPC remota. Habilitar demais opções somente após contrato de privacidade da #52; integração conjunta com PR #55. Sem merge, deploy, banco ou gastos.
+
+## 24/12/2026 — Codex — #53 — rótulos definitivos corrigidos por Max
+- Atualizada ordem dos 15 itens conforme lista expressa (Brotheragem até A Domicílio); Todos permanece no início. A Domicílio usa o ID aprovado existente se a RPC ainda devolver Vou à sua casa, preservando declarações. Nenhum ID fictício para os itens bloqueados. Cache JS atualizado.
+- 12 verificações sintéticas de ordem, alias antigo/novo, seis habilitados e nove bloqueados; sintaxe JS OK. Sem navegador real ou RPC remota. PR #54, dependência #52/PR #55. Sem merge, deploy ou banco.
+
+## 24/12/2026 — Codex — #53 — dev/codex-frontend — PR #54
+- Contrato 0aa66b4 do PR #55. assets/js/profile-tools.js usa IDs aprovados e ordem retornada pela RPC. Comparação textual anterior bloqueava “24 horas” ao receber “Atendimento 24 horas”. Mantidos rótulos compactos, A Domicílio, Todos, nove indisponíveis, seleção única e declarações múltiplas do titular. Cache em index.html atualizado. Etnia continua indisponível na busca.
+- Chrome isolado com resposta simulada a partir dos dois arquivos SQL do contrato. 10/10 verificações de opções, ordem, seleção, reset, duplicata, ID desconhecido, vazio e erro. node --check e git diff --check OK. Sem RPC real, edição de backend, merge ou deploy. PRONTO PARA ACEITE, validar após disponibilização do PR #55. SHA na issue.

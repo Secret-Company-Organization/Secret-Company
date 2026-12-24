@@ -46,16 +46,39 @@ const scProfileTools=(()=>{
   };
  }
  function filter(form){
-  const selected=new Set();
-  const group=el(form,'fieldset','','sc-specialties');
-  group.hidden=true;
-  options().then(items=>{
-   if(!items.length)return;
-   el(group,'legend','Especialidades · qualquer uma das selecionadas');
-   for(const item of items)chip(group,item,false,(id,on)=>{if(on)selected.add(id);else selected.delete(id)});
-   group.hidden=false;
-  }).catch(()=>group.remove());
-  return selected;
+  const label=el(form,'label','Especialidades','sc-search-specialty');
+  const select=el(label,'select');
+  select.add(new Option('Carregando…',''));select.disabled=true;
+  // #52: unified reference labels, not declarations about any person.
+  // Only the server's approved taxonomy can supply a selectable ID.
+  const unavailable=[
+   'Brotheragem','Beijo na boca','Podo (trampling, footjob, dirty feet)','BDSM','Ator pornô',
+   'Homem Trans','Atendo em dupla','Atendo mulheres','Atendo Casais'
+  ];
+  // Stable IDs keep the compact labels independent of spelling changes in the RPC.
+  const labels=new Map([
+   ['cartoes','Aceito cartões'],['massoterapia','Massoterapia'],['venda_conteudo','Venda de conteúdo'],
+   ['atendimento_24h','24 horas'],['viajo_ate_voce','Viajo até você'],['vou_a_sua_casa','A Domicílio']
+  ]);
+  const render=items=>{
+   const approved=new Set();
+   for(const item of Array.isArray(items)?items:[]){
+    if(labels.has(item?.id)&&typeof item.label==='string'&&item.label.trim())approved.add(item.id);
+   }
+   select.replaceChildren(new Option('Todos',''));
+   const add=(text,id='')=>{
+    const option=new Option(id?text:text+' — indisponível',id);
+    option.disabled=!id;
+    select.add(option);
+   };
+   for(const text of unavailable)add(text);
+   for(const id of approved)add(labels.get(id),id);
+   for(const [id,text] of labels)if(!approved.has(id))add(text);
+   select.disabled=false;
+   select.title='Apenas as opções habilitadas estão disponíveis para pesquisa.';
+  };
+  options().then(render).catch(()=>render([]));
+  return select;
  }
  function locationFields(states,municipalities){
   const state=document.getElementById('draftState'),city=document.getElementById('draftCity');
