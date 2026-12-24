@@ -52,18 +52,18 @@ const scProfileTools=(()=>{
   // #52: unified reference labels, not declarations about any person.
   // Only the server's approved taxonomy can supply a selectable ID.
   const requestedLabels=[
-   'Aceito cartões','Massoterapia','Só brotheragem sem penetração','Beijo na boca',
-   'Venda de conteúdo','24 horas','Viajo até você','Atendo em dupla','Atendo mulheres',
-   'Casais','Podo (trampling, footjob, dirty feet)','Vou à sua casa','BDSM','Ator pornô','Sou homem trans'
+   'Brotheragem','Beijo na boca','Podo (trampling, footjob, dirty feet)','BDSM','Ator pornô',
+   'Homem Trans','Atendo em dupla','Atendo mulheres','Atendo Casais','Aceito cartões',
+   'Massoterapia','Venda de conteúdo','24 horas','Viajo até você','A Domicílio'
   ];
-  const key=value=>String(value).trim().toLocaleLowerCase('pt-BR');
+  const key=value=>String(value).trim().normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
   const render=items=>{
    const approved=new Map((Array.isArray(items)?items:[])
     .filter(item=>item&&typeof item.id==='string'&&item.id&&typeof item.label==='string')
     .map(item=>[key(item.label),item.id]));
    select.replaceChildren(new Option('Todos',''));
    for(const label of requestedLabels){
-    const id=approved.get(key(label));
+    const id=approved.get(key(label))||(label==='A Domicílio'?approved.get(key('Vou à sua casa')):undefined);
     const option=new Option(id?label:label+' — indisponível',id||'');
     option.disabled=!id;
     select.add(option);
