@@ -63,6 +63,34 @@ create unique index sc_prontoid_verifications_one_pending_per_kind
   on public.sc_prontoid_verifications (user_id, kind)
   where status = 'pending';
 
+-- Correction (#28 follow-up, after PR #32): the monthly consumption cap was enforced from
+-- apps/api as a non-atomic "count approved rows this month, then decide" check split across two
+-- round trips — two concurrent requests could both read "under cap" before either committed,
+-- exceeding the configured cap. Reservation now happens atomically inside
+-- sc_create_prontoid_session() itself (see below), under a row lock on this counter, in the
+-- same transaction as the pending-session insert, and counts the reservation itself (not only a
+-- later confirmed approval) — so a burst of concurrent or merely-pending attempts can never push
+-- usage past the cap, not just completed ones.
+create table public.sc_prontoid_monthly_quota (
+  kind text not null check (kind in ('subscriber_age','companion_kyc')),
+  month_start date not null,
+  used integer not null default 0,
+  primary key (kind, month_start)
+);
+
+comment on table public.sc_prontoid_monthly_quota is
+  'Atomic per-kind monthly consumption counter for the ProntoID pipeline (issue #28). Incremented '
+  'only inside sc_create_prontoid_session(), under a row lock, in the same transaction as the '
+  'reserved pending row. A reservation is never released on a later rejection, expiry or provider '
+  'failure — a deliberate, conservative simplification: it can under-use the configured cap but '
+  'can never exceed it. Never read or written directly by apps/api.';
+
+alter table public.sc_prontoid_monthly_quota enable row level security;
+revoke all on public.sc_prontoid_monthly_quota from anon, authenticated;
+-- No policies: platform-wide (not per-user), touched only from inside
+-- sc_create_prontoid_session() (security definer, bypasses RLS as table owner — same pattern
+-- already used for sc_prontoid_verifications below).
+
 alter table public.sc_prontoid_verifications enable row level security;
 
 -- Self-read only. No insert/update/delete policy exists for authenticated/anon: every write
@@ -82,7 +110,7 @@ grant select on public.sc_prontoid_verifications to authenticated;
 -- duplicate attempts: an unexpired pending row is reused by apps/api re-reading the error detail
 -- rather than silently issuing a second provider session; an already-approved kind refuses a new
 -- attempt outright (age/identity results are treated as permanent in this delivery).
-create or replace function public.sc_create_prontoid_session(p_kind text)
+create or replace function public.sc_create_prontoid_session(p_kind text, p_monthly_cap integer)
 returns table (id uuid, client_reference text, state text, expires_at timestamptz)
 language plpgsql
 security definer
@@ -94,12 +122,20 @@ declare
   v_state text;
   v_expires_at timestamptz := now() + interval '20 minutes';
   v_id uuid;
+  v_month_start date := date_trunc('month', (now() at time zone 'utc'))::date;
+  v_used integer;
 begin
   if auth.uid() is null then
     raise exception 'not authorized' using errcode = '42501';
   end if;
   if p_kind not in ('subscriber_age','companion_kyc') then
     raise exception 'invalid kind' using errcode = '22023';
+  end if;
+  -- Defense in depth: apps/api already refuses before ever calling this RPC when its configured
+  -- cap is <= 0 (e.g. KYC, left at 0 until the free-tier question is resolved). Re-checked here
+  -- too in case this function is ever called directly, bypassing that fast path.
+  if p_monthly_cap is null or p_monthly_cap <= 0 then
+    raise exception 'monthly quota reached' using errcode = '55001';
   end if;
 
   select * into v_existing
@@ -125,6 +161,30 @@ begin
     raise exception 'already verified' using errcode = '55000';
   end if;
 
+  -- Atomic quota reservation: lock (creating it on first use this month, if needed) the counter
+  -- row for this kind+month before reading "used", so a concurrent call for the same kind
+  -- cannot read the same stale value and both proceed — the second call blocks here until the
+  -- first either commits (and its increment becomes visible) or rolls back. If this function
+  -- later raises for any reason (including the duplicate-pending race below), the whole
+  -- transaction aborts and this increment is rolled back with it, so a rejected attempt never
+  -- permanently consumes quota.
+  insert into public.sc_prontoid_monthly_quota (kind, month_start, used)
+  values (p_kind, v_month_start, 0)
+  on conflict (kind, month_start) do nothing;
+
+  select used into v_used
+  from public.sc_prontoid_monthly_quota
+  where kind = p_kind and month_start = v_month_start
+  for update;
+
+  if v_used >= p_monthly_cap then
+    raise exception 'monthly quota reached' using errcode = '55001';
+  end if;
+
+  update public.sc_prontoid_monthly_quota
+    set used = used + 1
+    where kind = p_kind and month_start = v_month_start;
+
   v_client_reference := replace(gen_random_uuid()::text, '-', '');
   v_state := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
 
@@ -144,8 +204,8 @@ begin
 end;
 $$;
 
-revoke all on function public.sc_create_prontoid_session(text) from public;
-grant execute on function public.sc_create_prontoid_session(text) to authenticated;
+revoke all on function public.sc_create_prontoid_session(text, integer) from public;
+grant execute on function public.sc_create_prontoid_session(text, integer) to authenticated;
 
 -- Own-user status read, latest attempt per kind. Never returns provider_token, state or
 -- client_reference (correlation secrets stay server-side).

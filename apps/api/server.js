@@ -91,17 +91,6 @@ function verifyProntoSignature(secret, rawBodyBuffer, signatureHeader) {
  if (expectedBuf.length !== givenBuf.length) return false;
  return crypto.timingSafeEqual(expectedBuf, givenBuf);
 }
-// Platform-wide (cross-user) count of billable results this UTC month — must run on the
-// service-role client: an RLS-scoped per-user client could only ever see its own rows.
-async function prontoidMonthlyApprovedCount(kind) {
- const now = new Date();
- const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
- const { count, error } = await db.from('sc_prontoid_verifications')
-  .select('id', { count: 'exact', head: true })
-  .eq('kind', kind).eq('status', 'approved').gte('completed_at', monthStart);
- if (error) throw error;
- return count ?? 0;
-}
 async function prontoidCreateAgeSession(clientReference, state) {
  if (!PRONTOID_AGE_API_KEY || !PRONTOID_AGE_API_SECRET) throw Object.assign(new Error('ProntoID age credentials not configured'), { status: 0 });
  const res = await fetch(PRONTOID_AGE_API_URL, {
@@ -125,21 +114,25 @@ async function prontoidCreateKycSession(clientReference, state) {
  return data;
 }
 async function createProntoidSession(res, token, kind) {
- // Monthly cap check first: never reserve an attempt, let alone call the provider, once the
- // configured cap for this kind is already reached this UTC month. Fails closed (503), not an
- // automatic overage. Platform-wide, so it must use the service-role client (db), not the
- // caller's own RLS-scoped client, which could only see the caller's own rows.
+ // Fast path only: cap<=0 is a static config value (no DB read), so no concurrent request can
+ // race it — safe to reject before ever touching userClient/the provider. The actual quota
+ // *reservation* against concurrent and merely-pending attempts (not just confirmed approvals)
+ // happens atomically inside sc_create_prontoid_session() itself, under a row lock, in the same
+ // transaction as the pending-session insert (integrator correction: the previous "count
+ // approved rows, then decide" check was two separate round trips — two concurrent requests
+ // could both read "under cap" and both proceed, exceeding it).
  const cap = kind === 'subscriber_age' ? prontoidAgeMonthlyFreeLimit : prontoidKycMonthlyCap;
- if (cap <= 0 || (await prontoidMonthlyApprovedCount(kind)) >= cap) {
+ if (cap <= 0) {
   return fail(res, 503, 'Limite mensal de verificações automáticas atingido. Tente novamente no próximo mês ou use a verificação manual.');
  }
  // Runs as the calling user (auth.uid() must resolve inside sc_create_prontoid_session) —
  // integrator-flagged bug: the service-role client has no user JWT, so auth.uid() would be
  // null and every call would fail "not authorized" for real users.
- const { data, error } = await userClient(token).rpc('sc_create_prontoid_session', { p_kind: kind });
+ const { data, error } = await userClient(token).rpc('sc_create_prontoid_session', { p_kind: kind, p_monthly_cap: cap });
  if (error) {
   if (error.message?.includes('session already pending')) return fail(res, 409, 'Já existe uma verificação em andamento.');
   if (error.message?.includes('already verified')) return fail(res, 409, 'Verificação já concluída.');
+  if (error.message?.includes('monthly quota reached')) return fail(res, 503, 'Limite mensal de verificações automáticas atingido. Tente novamente no próximo mês ou use a verificação manual.');
   if (error.code === '42501') return fail(res, 403, 'Not authorized');
   throw error;
  }
@@ -229,10 +222,12 @@ async function handleProntoidAgeWebhook(req, res) {
  } catch (writeError) {
   // The age API does not retry a failed webhook delivery — if the write genuinely fails here,
   // there is no second chance from the provider. Per their own guidance ("record the payload
-  // durably if the database write fails"), log enough to manually reconcile (never the full
-  // payload — no document/biometric data exists in it anyway, just decision fields) and still
-  // acknowledge, since returning an error cannot trigger a retry that will never come.
-  console.error('PRONTOID_AGE_WEBHOOK_RECOVERY_NEEDED', JSON.stringify({ rowId: row.id, eventId, verificationToken: obj.verification_token, ...patch }));
+  // durably if the database write fails"), log enough to manually reconcile and still
+  // acknowledge, since returning an error cannot trigger a retry that will never come. Never log
+  // obj.verification_token (the provider's own correlation secret for this attempt) or any other
+  // raw payload field — row.id is our own internal identifier and is already enough to look the
+  // attempt up directly in sc_prontoid_verifications for reconciliation.
+  console.error('PRONTOID_AGE_WEBHOOK_RECOVERY_NEEDED', JSON.stringify({ rowId: row.id, eventId, ...patch }));
   return send(res, 200, { ok: true });
  }
  return send(res, 200, { ok: true });
