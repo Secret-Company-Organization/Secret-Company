@@ -70,7 +70,7 @@ const {
  PRONTOID_AGE_API_URL, PRONTOID_AGE_API_KEY, PRONTOID_AGE_API_SECRET, PRONTOID_AGE_WEBHOOK_SECRET,
  PRONTOID_AGE_PLATFORM_ID, PRONTOID_AGE_MONTHLY_FREE_LIMIT,
  PRONTOID_KYC_API_URL, PRONTOID_KYC_API_KEY, PRONTOID_KYC_API_SECRET, PRONTOID_KYC_WEBHOOK_SECRET,
- PRONTOID_KYC_SIGNATURE_CONFIRMED, PRONTOID_KYC_MONTHLY_CAP,
+ PRONTOID_KYC_SIGNATURE_CONFIRMED, PRONTOID_KYC_MONTHLY_CAP, PRONTOID_TRIAL_EXPIRES_AT,
 } = process.env;
 const prontoidEnabled = PRONTOID_FEATURE_ENABLED === 'true' && PRONTOID_SANDBOX === 'true';
 const looksLikeLiveKycKey = key => typeof key === 'string' && /^(pk|sk)_live_/.test(key);
@@ -81,8 +81,24 @@ if (prontoidEnabled && (looksLikeLiveKycKey(PRONTOID_KYC_API_KEY) || looksLikeLi
 // result — failed/abandoned attempts are not counted, per the provider's docs). KYC has no
 // documented free tier at all, so its cap defaults to 0 (disabled) until Max sets an explicit
 // value — "no automatic overage" applies to both services, not just the one with a free quota.
+// These are the values apps/api is configured with; they are synced into the database's own
+// protected config table (sc_prontoid_quota_config) before each session request, and it is that
+// table — never a caller-supplied value — that sc_create_prontoid_session() actually enforces
+// (see prontoidSyncQuotaConfig below and the integrator correction on #28/PR #33).
 const prontoidAgeMonthlyFreeLimit = Number.isFinite(Number(PRONTOID_AGE_MONTHLY_FREE_LIMIT)) ? Number(PRONTOID_AGE_MONTHLY_FREE_LIMIT) : 100;
 const prontoidKycMonthlyCap = Number.isFinite(Number(PRONTOID_KYC_MONTHLY_CAP)) ? Number(PRONTOID_KYC_MONTHLY_CAP) : 0;
+// 14-day trial window (#28 follow-up): once PRONTOID_FEATURE_ENABLED is on, a configured,
+// real expiration timestamp is required before any NEW verification session can be created —
+// unset/unparsable is treated as already expired (fails closed), so the feature can never be
+// left silently open-ended just because someone forgot to set a cutoff. No auto-renewal: this
+// value is never advanced by code, only by Max editing the env var. Previously created results
+// (sc_my_prontoid_status/sc_admin_prontoid_status) and the two webhook endpoints are never
+// gated by this — only new session creation is blocked, so in-flight attempts can still resolve
+// and the unrelated manual verification flow is entirely unaffected.
+const prontoidTrialExpiresAtMs = PRONTOID_TRIAL_EXPIRES_AT ? Date.parse(PRONTOID_TRIAL_EXPIRES_AT) : NaN;
+function prontoidTrialExpired() {
+ return !(Number.isFinite(prontoidTrialExpiresAtMs) && Date.now() < prontoidTrialExpiresAtMs);
+}
 function verifyProntoSignature(secret, rawBodyBuffer, signatureHeader) {
  if (!secret || !signatureHeader || typeof signatureHeader !== 'string') return false;
  const expected = crypto.createHmac('sha256', secret).update(rawBodyBuffer).digest('hex');
@@ -90,17 +106,6 @@ function verifyProntoSignature(secret, rawBodyBuffer, signatureHeader) {
  const givenBuf = Buffer.from(signatureHeader, 'utf8');
  if (expectedBuf.length !== givenBuf.length) return false;
  return crypto.timingSafeEqual(expectedBuf, givenBuf);
-}
-// Platform-wide (cross-user) count of billable results this UTC month — must run on the
-// service-role client: an RLS-scoped per-user client could only ever see its own rows.
-async function prontoidMonthlyApprovedCount(kind) {
- const now = new Date();
- const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
- const { count, error } = await db.from('sc_prontoid_verifications')
-  .select('id', { count: 'exact', head: true })
-  .eq('kind', kind).eq('status', 'approved').gte('completed_at', monthStart);
- if (error) throw error;
- return count ?? 0;
 }
 async function prontoidCreateAgeSession(clientReference, state) {
  if (!PRONTOID_AGE_API_KEY || !PRONTOID_AGE_API_SECRET) throw Object.assign(new Error('ProntoID age credentials not configured'), { status: 0 });
@@ -124,22 +129,40 @@ async function prontoidCreateKycSession(clientReference, state) {
  if (!res.ok || !data.success) throw Object.assign(new Error('ProntoID KYC session creation failed'), { status: res.status });
  return data;
 }
+// Writes the currently configured monthly cap into the database's own protected config table
+// (RLS enabled, no grants to anon/authenticated — only this service-role write, never a caller,
+// can set it), which sc_create_prontoid_session() reads and enforces itself. This is the fix for
+// the integrator-flagged authorization bug: the cap used to be a plain RPC argument
+// (p_monthly_cap), so any authenticated user could call the RPC directly with their own
+// Supabase JWT and simply pass whatever limit they wanted, defeating it entirely. Idempotent;
+// safe to call before every session reservation.
+async function prontoidSyncQuotaConfig(kind, monthlyCap) {
+ const { error } = await db.from('sc_prontoid_quota_config').upsert({ kind, monthly_cap: monthlyCap }, { onConflict: 'kind' });
+ if (error) throw error;
+}
 async function createProntoidSession(res, token, kind) {
- // Monthly cap check first: never reserve an attempt, let alone call the provider, once the
- // configured cap for this kind is already reached this UTC month. Fails closed (503), not an
- // automatic overage. Platform-wide, so it must use the service-role client (db), not the
- // caller's own RLS-scoped client, which could only see the caller's own rows.
+ // Fast path only: cap<=0 is a static config value (no DB read), so no concurrent request can
+ // race it — safe to reject before ever touching userClient/the provider. The actual quota
+ // *reservation* against concurrent and merely-pending attempts (not just confirmed approvals)
+ // happens atomically inside sc_create_prontoid_session() itself, under a row lock, in the same
+ // transaction as the pending-session insert (integrator correction: the previous "count
+ // approved rows, then decide" check was two separate round trips — two concurrent requests
+ // could both read "under cap" and both proceed, exceeding it).
  const cap = kind === 'subscriber_age' ? prontoidAgeMonthlyFreeLimit : prontoidKycMonthlyCap;
- if (cap <= 0 || (await prontoidMonthlyApprovedCount(kind)) >= cap) {
+ if (cap <= 0) {
   return fail(res, 503, 'Limite mensal de verificações automáticas atingido. Tente novamente no próximo mês ou use a verificação manual.');
  }
+ await prontoidSyncQuotaConfig(kind, cap);
  // Runs as the calling user (auth.uid() must resolve inside sc_create_prontoid_session) —
  // integrator-flagged bug: the service-role client has no user JWT, so auth.uid() would be
- // null and every call would fail "not authorized" for real users.
+ // null and every call would fail "not authorized" for real users. The cap itself is read by
+ // the function from sc_prontoid_quota_config (synced above), never accepted as an argument —
+ // a direct, unauthorized call to this RPC can no longer control its own limit.
  const { data, error } = await userClient(token).rpc('sc_create_prontoid_session', { p_kind: kind });
  if (error) {
   if (error.message?.includes('session already pending')) return fail(res, 409, 'Já existe uma verificação em andamento.');
   if (error.message?.includes('already verified')) return fail(res, 409, 'Verificação já concluída.');
+  if (error.message?.includes('monthly quota reached')) return fail(res, 503, 'Limite mensal de verificações automáticas atingido. Tente novamente no próximo mês ou use a verificação manual.');
   if (error.code === '42501') return fail(res, 403, 'Not authorized');
   throw error;
  }
@@ -229,10 +252,12 @@ async function handleProntoidAgeWebhook(req, res) {
  } catch (writeError) {
   // The age API does not retry a failed webhook delivery — if the write genuinely fails here,
   // there is no second chance from the provider. Per their own guidance ("record the payload
-  // durably if the database write fails"), log enough to manually reconcile (never the full
-  // payload — no document/biometric data exists in it anyway, just decision fields) and still
-  // acknowledge, since returning an error cannot trigger a retry that will never come.
-  console.error('PRONTOID_AGE_WEBHOOK_RECOVERY_NEEDED', JSON.stringify({ rowId: row.id, eventId, verificationToken: obj.verification_token, ...patch }));
+  // durably if the database write fails"), log enough to manually reconcile and still
+  // acknowledge, since returning an error cannot trigger a retry that will never come. Never log
+  // obj.verification_token (the provider's own correlation secret for this attempt) or any other
+  // raw payload field — row.id is our own internal identifier and is already enough to look the
+  // attempt up directly in sc_prontoid_verifications for reconciliation.
+  console.error('PRONTOID_AGE_WEBHOOK_RECOVERY_NEEDED', JSON.stringify({ rowId: row.id, eventId, ...patch }));
   return send(res, 200, { ok: true });
  }
  return send(res, 200, { ok: true });
@@ -297,6 +322,11 @@ async function handleProntoidKycWebhook(req, res) {
 async function handleProntoid(req, res, user) {
  if (!prontoidEnabled) return fail(res, 503, 'Verificação ProntoID não habilitada.');
  const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+ const isNewSessionRoute = (req.url === '/v1/verification/prontoid/age/session' || req.url === '/v1/verification/prontoid/kyc/session') && req.method === 'POST';
+ // 14-day trial window: blocks only the creation of NEW sessions. Previously stored results
+ // (the status route below) and both webhook endpoints — which only ever complete a session
+ // reserved before the cutoff — are deliberately never gated by this check.
+ if (isNewSessionRoute && prontoidTrialExpired()) return fail(res, 503, 'Período de teste do ProntoID expirado. Novas verificações automáticas estão bloqueadas; resultados anteriores e a verificação manual continuam disponíveis.');
  if (req.url === '/v1/verification/prontoid/age/session' && req.method === 'POST') return await createProntoidSession(res, token, 'subscriber_age');
  if (req.url === '/v1/verification/prontoid/kyc/session' && req.method === 'POST') return await createProntoidSession(res, token, 'companion_kyc');
  if (req.url === '/v1/verification/prontoid/status' && req.method === 'GET') {
