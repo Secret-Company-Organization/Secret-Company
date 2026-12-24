@@ -1,0 +1,8 @@
+/* Identidade visual oficial — issue #34. Um asset local para todas as marcas. */
+.sc-brand-logo{display:block;width:100%;height:auto;max-width:100%;object-fit:contain}
+#scSiteHeader .sc-brand-home{flex:0 1 208px;min-width:0;letter-spacing:normal;gap:0}
+#scSiteHeader .sc-brand-home:focus-visible{outline:2px solid #f4c667;outline-offset:4px}
+.sc-dialog-brand{width:min(200px,100%);margin:0 0 8px}
+.sc-recovery-brand{width:min(220px,100%);margin:0 auto 20px}
+@media(max-width:950px){#scSiteHeader .sc-brand-home{flex-basis:170px;min-width:0}}
+@media(max-width:360px){#scSiteHeader .sc-brand-home{flex-basis:142px}}
