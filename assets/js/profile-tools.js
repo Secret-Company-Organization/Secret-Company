@@ -45,39 +45,74 @@ const scProfileTools=(()=>{
    }finally{button.disabled=false}
   };
  }
+ // #52/#57: vida sexual (brotheragem/beijo_na_boca/podo/bdsm/ator_porno) e identidade de
+ // gênero autodeclarada (homem_trans) exigem consentimento específico e destacado, nunca
+ // o toggle padrão de chip() — ver contrato da PR #57 e memory/CLAUDE_LOG.md. Os três itens
+ // de serviço/logística (atendo_em_dupla/atendo_mulheres/atendo_casais) são access_tier
+ // 'eligible_only' no backend mas não exigem esse consentimento extra, então continuam no
+ // toggle padrão. Mantida desabilitada para uso real até validação jurídica (LGPD art. 11).
+ const SENSITIVE_SPECIALTY_IDS=new Set(['brotheragem','beijo_na_boca','podo','bdsm','ator_porno','homem_trans']);
+ const SENSITIVE_DECLARATIONS_ENABLED=false;
+ function sensitiveSpecialty(host,item,declared,check){
+  const row=el(host,'div','','sc-tools-row');
+  el(row,'strong',item.label);
+  el(row,'p','Informação sensível. Seu consentimento é específico para este item, nunca pré-marcado, e pode ser revogado a qualquer momento.');
+  const consentLabel=el(row,'label','Eu entendo e consinto expressamente em declarar esta informação');
+  const consent=el(consentLabel,'input');consent.type='checkbox';consentLabel.prepend(consent);
+  const confirm=el(row,'button','Confirmar declaração','sc-nav-action');
+  const note=el(row,'output');
+  confirm.disabled=true;
+  if(declared){consent.checked=true;consent.disabled=true;note.textContent='Já declarado.'}
+  else if(SENSITIVE_DECLARATIONS_ENABLED){
+   consent.onchange=()=>{confirm.disabled=!consent.checked};
+   confirm.onclick=async()=>{
+    confirm.disabled=true;
+    try{
+     await check();
+     await rpc('sc_set_advertiser_specialty',{p_specialty_id:item.id,p_declared:true,p_sensitive_consent:true});
+     note.textContent='Declaração enviada para moderação.';consent.disabled=true;
+    }catch(e){note.textContent=explain(e);confirm.disabled=!consent.checked}
+   };
+  }else{consent.disabled=true;note.textContent='Disponível após validação jurídica.'}
+ }
  function filter(form){
   const label=el(form,'label','Especialidades','sc-search-specialty');
   const select=el(label,'select');
   select.add(new Option('Carregando…',''));select.disabled=true;
-  // #52: unified reference labels, not declarations about any person.
-  // Only the server's approved taxonomy can supply a selectable ID.
-  const unavailable=[
-   'Brotheragem','Beijo na boca','Podo (trampling, footjob, dirty feet)','BDSM','Ator pornô',
-   'Homem Trans','Atendo em dupla','Atendo mulheres','Atendo Casais'
-  ];
-  // Stable IDs keep the compact labels independent of spelling changes in the RPC.
-  const labels=new Map([
-   ['cartoes','Aceito cartões'],['massoterapia','Massoterapia'],['venda_conteudo','Venda de conteúdo'],
-   ['atendimento_24h','24 horas'],['viajo_ate_voce','Viajo até você'],['vou_a_sua_casa','A Domicílio']
-  ]);
-  const render=items=>{
-   const approved=new Set();
-   for(const item of Array.isArray(items)?items:[]){
-    if(labels.has(item?.id)&&typeof item.label==='string'&&item.label.trim())approved.add(item.id);
-   }
+  // #52: rótulos reescritos para caber no select compacto (o nativo não encolhe abaixo do
+  // texto da opção mais longa, o que força um overflow horizontal real em telas estreitas);
+  // os demais vêm literalmente da RPC (sc_catalog_specialty_options), já na ordem final
+  // aprovada por Max, com access_tier indicando quais exigem login+verificação para a busca.
+  const compact=new Map([['atendimento_24h','24 horas'],['podo','Podo']]);
+  async function eligible(){
+   try{
+    const {data}=await window.scClient.auth.getSession();
+    if(!data.session)return false;
+    return await rpc('sc_is_verified_subscriber')===true;
+   }catch{return false}
+  }
+  async function render(){
+   let items=[];
+   try{items=await options()}catch{}
+   const canSeeRestricted=await eligible();
    select.replaceChildren(new Option('Todos',''));
-   const add=(text,id='')=>{
-    const option=new Option(id?text:text+' — indisponível',id);
-    option.disabled=!id;
-    select.add(option);
-   };
-   for(const text of unavailable)add(text);
-   for(const id of approved)add(labels.get(id),id);
-   for(const [id,text] of labels)if(!approved.has(id))add(text);
+   for(const item of Array.isArray(items)?items:[]){
+    if(!item||typeof item.id!=='string'||typeof item.label!=='string'||!item.label.trim())continue;
+    const restricted=item.access_tier==='eligible_only'&&!canSeeRestricted;
+    const text=compact.get(item.id)||item.label;
+    const choice=new Option(restricted?text+' 🔒':text,item.id);
+    choice.disabled=restricted;
+    if(restricted)choice.title='Requer login e verificação de identidade.';
+    select.add(choice);
+   }
    select.disabled=false;
-   select.title='Apenas as opções habilitadas estão disponíveis para pesquisa.';
-  };
-  options().then(render).catch(()=>render([]));
+   select.title=select.options.length>1?'Algumas opções exigem login e verificação de identidade para buscar por elas.':'Opções de especialidade indisponíveis no momento.';
+  }
+  render();
+  // sc:account-refreshed fires after every SIGNED_IN/SIGNED_OUT sync (app.js), not just the
+  // narrow login-to-panel case sc:login-complete covers; sc:session-ended fires on sign-out too.
+  window.addEventListener('sc:account-refreshed',render);
+  window.addEventListener('sc:session-ended',render);
   return select;
  }
  function locationFields(states,municipalities){
@@ -259,13 +294,23 @@ const scProfileTools=(()=>{
   try{
    const [items,mine]=await Promise.all([options(),rpc('sc_my_advertiser_specialties')]);
    msg.textContent=items.length?'Selecione para publicar no anúncio ou desmarque para remover.':'Nenhuma opção disponível.';
-   for(const item of items)chip(group,item,mine.some(r=>r.specialty_id===item.id&&r.status==='approved'),async(id,on)=>{
-    try{
-     await check();
-     await rpc('sc_set_advertiser_specialty',{p_specialty_id:id,p_declared:on});
-     msg.textContent=on?'Especialidade salva.':'Especialidade removida.';
-    }catch(e){msg.textContent=explain(e);return false}
-   });
+   const sensitiveItems=[];
+   for(const item of items){
+    const declared=mine.some(r=>r.specialty_id===item.id&&r.status==='approved');
+    if(SENSITIVE_SPECIALTY_IDS.has(item.id)){sensitiveItems.push([item,declared]);continue}
+    chip(group,item,declared,async(id,on)=>{
+     try{
+      await check();
+      await rpc('sc_set_advertiser_specialty',{p_specialty_id:id,p_declared:on});
+      msg.textContent=on?'Especialidade salva.':'Especialidade removida.';
+     }catch(e){msg.textContent=explain(e);return false}
+    });
+   }
+   if(sensitiveItems.length){
+    el(group,'h5','Itens sensíveis');
+    el(group,'p','Exigem consentimento específico e destacado; a declaração fica indisponível para uso real até a validação jurídica.');
+    for(const [item,declared] of sensitiveItems)sensitiveSpecialty(group,item,declared,check);
+   }
   }catch(e){msg.textContent=explain(e)}
  }
  async function moderation(){
