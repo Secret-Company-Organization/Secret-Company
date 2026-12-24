@@ -19,9 +19,28 @@ body:has(>#scSiteHeader),body:has(.sc-recovery-brand) {
 }
 #scSiteHeader .nav {min-height:70px;padding-block:8px;gap:clamp(12px,2vw,32px)}
 #scSiteHeader .sc-brand-home {flex-basis:232px}
-#scSiteHeader .links {gap:clamp(15px,2vw,26px)}
-#scSiteHeader .links a:not(.sc-header-action) {color:#ded4c5;font-size:.87rem;font-weight:500}
-#scSiteHeader .links a:not(.sc-header-action):hover {color:#ffe6ad}
+/* #41 — cada link principal recebe o acabamento outline do hero. */
+#scSiteHeader .links {gap:clamp(7px,.85vw,12px)}
+#scSiteHeader .links a:not(.sc-header-action),
+#scSiteHeader .sc-mobile-menu-links:not(.sc-mobile-panel-links) a {
+ display:inline-flex;align-items:center;justify-content:center;
+ min-height:36px;padding:7px clamp(10px,1vw,15px);
+ border:1px solid #866235;border-radius:8px;
+ background:linear-gradient(150deg,#211b13,#100f0d);color:#f3d592;
+ font-size:.87rem;font-weight:700;white-space:nowrap;
+ box-shadow:inset 0 1px 0 #e9bc5c17;
+}
+#scSiteHeader .links a:not(.sc-header-action):hover,
+#scSiteHeader .sc-mobile-menu-links:not(.sc-mobile-panel-links) a:hover {
+ color:#fff0d4;border-color:#d7ae60;background:linear-gradient(150deg,#35271a,#16120e);
+}
+#scSiteHeader .links a:not(.sc-header-action):focus-visible,
+#scSiteHeader .sc-mobile-menu-links:not(.sc-mobile-panel-links) a:focus-visible {
+ outline:2px solid #fff4cf;outline-offset:2px;
+}
+@media(max-width:950px) {
+ #scSiteHeader .sc-mobile-menu-links:not(.sc-mobile-panel-links) a {min-height:44px;white-space:normal;text-align:center}
+}
 #scSiteHeader :is(a,summary).sc-header-action {
  display:inline-flex;align-items:center;justify-content:center;
  min-height:38px;padding:8px 17px;border:1px solid #e6b855;border-radius:8px;
