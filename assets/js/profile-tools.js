@@ -51,23 +51,29 @@ const scProfileTools=(()=>{
   select.add(new Option('Carregando…',''));select.disabled=true;
   // #52: unified reference labels, not declarations about any person.
   // Only the server's approved taxonomy can supply a selectable ID.
-  const requestedLabels=[
+  const unavailable=[
    'Brotheragem','Beijo na boca','Podo (trampling, footjob, dirty feet)','BDSM','Ator pornô',
-   'Homem Trans','Atendo em dupla','Atendo mulheres','Atendo Casais','Aceito cartões',
-   'Massoterapia','Venda de conteúdo','24 horas','Viajo até você','A Domicílio'
+   'Homem Trans','Atendo em dupla','Atendo mulheres','Atendo Casais'
   ];
-  const key=value=>String(value).trim().normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
+  // Stable IDs keep the compact labels independent of spelling changes in the RPC.
+  const labels=new Map([
+   ['cartoes','Aceito cartões'],['massoterapia','Massoterapia'],['venda_conteudo','Venda de conteúdo'],
+   ['atendimento_24h','24 horas'],['viajo_ate_voce','Viajo até você'],['vou_a_sua_casa','A Domicílio']
+  ]);
   const render=items=>{
-   const approved=new Map((Array.isArray(items)?items:[])
-    .filter(item=>item&&typeof item.id==='string'&&item.id&&typeof item.label==='string')
-    .map(item=>[key(item.label),item.id]));
+   const approved=new Set();
+   for(const item of Array.isArray(items)?items:[]){
+    if(labels.has(item?.id)&&typeof item.label==='string'&&item.label.trim())approved.add(item.id);
+   }
    select.replaceChildren(new Option('Todos',''));
-   for(const label of requestedLabels){
-    const id=approved.get(key(label))||(label==='A Domicílio'?approved.get(key('Vou à sua casa')):undefined);
-    const option=new Option(id?label:label+' — indisponível',id||'');
+   const add=(text,id='')=>{
+    const option=new Option(id?text:text+' — indisponível',id);
     option.disabled=!id;
     select.add(option);
-   }
+   };
+   for(const text of unavailable)add(text);
+   for(const id of approved)add(labels.get(id),id);
+   for(const [id,text] of labels)if(!approved.has(id))add(text);
    select.disabled=false;
    select.title='Apenas as opções habilitadas estão disponíveis para pesquisa.';
   };

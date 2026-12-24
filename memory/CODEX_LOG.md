@@ -203,3 +203,7 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 ## 24/12/2026 — Codex — #53 — rótulos definitivos corrigidos por Max
 - Atualizada ordem dos 15 itens conforme lista expressa (Brotheragem até A Domicílio); Todos permanece no início. A Domicílio usa o ID aprovado existente se a RPC ainda devolver Vou à sua casa, preservando declarações. Nenhum ID fictício para os itens bloqueados. Cache JS atualizado.
 - 12 verificações sintéticas de ordem, alias antigo/novo, seis habilitados e nove bloqueados; sintaxe JS OK. Sem navegador real ou RPC remota. PR #54, dependência #52/PR #55. Sem merge, deploy ou banco.
+
+## 24/12/2026 — Codex — #53 — dev/codex-frontend — PR #54
+- Contrato 0aa66b4 do PR #55. assets/js/profile-tools.js usa IDs aprovados e ordem retornada pela RPC. Comparação textual anterior bloqueava “24 horas” ao receber “Atendimento 24 horas”. Mantidos rótulos compactos, A Domicílio, Todos, nove indisponíveis, seleção única e declarações múltiplas do titular. Cache em index.html atualizado. Etnia continua indisponível na busca.
+- Chrome isolado com resposta simulada a partir dos dois arquivos SQL do contrato. 10/10 verificações de opções, ordem, seleção, reset, duplicata, ID desconhecido, vazio e erro. node --check e git diff --check OK. Sem RPC real, edição de backend, merge ou deploy. PRONTO PARA ACEITE, validar após disponibilização do PR #55. SHA na issue.
