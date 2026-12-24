@@ -49,17 +49,29 @@ const scProfileTools=(()=>{
   const label=el(form,'label','Especialidades','sc-search-specialty');
   const select=el(label,'select');
   select.add(new Option('Carregando…',''));select.disabled=true;
-  const unavailable=()=>{
-   select.replaceChildren(new Option('Indisponível',''));
-   select.disabled=true;
-   select.title='Especialidades temporariamente indisponíveis';
-  };
-  options().then(items=>{
-   if(!Array.isArray(items)||!items.length){unavailable();return}
+  // #52: unified reference labels, not declarations about any person.
+  // Only the server's approved taxonomy can supply a selectable ID.
+  const requestedLabels=[
+   'Aceito cartões','Massoterapia','Só brotheragem sem penetração','Beijo na boca',
+   'Venda de conteúdo','24 horas','Viajo até você','Atendo em dupla','Atendo mulheres',
+   'Casais','Podo (trampling, footjob, dirty feet)','Vou à sua casa','BDSM','Ator pornô','Sou homem trans'
+  ];
+  const key=value=>String(value).trim().toLocaleLowerCase('pt-BR');
+  const render=items=>{
+   const approved=new Map((Array.isArray(items)?items:[])
+    .filter(item=>item&&typeof item.id==='string'&&item.id&&typeof item.label==='string')
+    .map(item=>[key(item.label),item.id]));
    select.replaceChildren(new Option('Todos',''));
-   for(const item of items)select.add(new Option(item.label,item.id));
+   for(const label of requestedLabels){
+    const id=approved.get(key(label));
+    const option=new Option(id?label:label+' — indisponível',id||'');
+    option.disabled=!id;
+    select.add(option);
+   }
    select.disabled=false;
-  }).catch(unavailable);
+   select.title='Apenas as opções habilitadas estão disponíveis para pesquisa.';
+  };
+  options().then(render).catch(()=>render([]));
   return select;
  }
  function locationFields(states,municipalities){
