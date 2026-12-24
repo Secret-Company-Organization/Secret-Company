@@ -174,3 +174,8 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 ## 24/12/2026 — Codex — #47 — busca, contorno ouro e texto branco
 - Max pediu acumular no PR #46. Aplicação exclusivamente CSS no formulário compartilhado Home/Explorar e nos controles de busca: superfície ônix, contorno ouro, texto branco, foco e estados ativos/indisponíveis legíveis. Preservados filtros, dados, geolocalização, resultados, rotas e status. `index.html` apenas versão CSS v5.
 - Consulta somente leitura ao esquema remoto confirmou que não existe coluna de especialidades em catálogo público nem rascunho. #48 registra contrato backend necessário (seleção múltipla, dados declarados, aprovados, não sensíveis, sem inferir da bio). Não renderizar filtros fictícios. 5 verificações estáticas aprovadas (escopo, cores, foco, delimitadores, HTML somente cache). Render real pendente. Sem alteração de backend, banco ou ProntoID; sem merge/deploy.
+
+
+## 24/12/2026 — Codex — #49 — acabamento da seção Planos
+- Max solicitou manter exatamente os textos da seção Planos, inspirando acabamento no cartão Premium dourado apresentado. Acumulado no PR #46. `assets/css/luxury.css` define cartões ônix, bordas douradas, símbolo geométrico de diamante no Premium, hierarquia e períodos existentes em caixas, responsividade. `index.html` apenas versão CSS v6. Preservados todos os textos, benefícios, 7/14/21/30 dias, links e fluxo; nenhuma inclusão de assinatura/checkout fictício.
+- Cinco verificações estáticas aprovadas: escopo exclusivo #planos, delimitadores, responsividade, HTML idêntico exceto cache e texto da seção integralmente preservado. Render real pendente. Sem alteração backend, banco, ProntoID, merge/deploy.
