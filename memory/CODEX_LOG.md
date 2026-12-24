@@ -199,3 +199,7 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 ## 24/12/2026 — Codex — #53/#52 — referência completa solicitada por Max
 - PR #54: uma única caixa com os 15 rótulos da referência + Todos. Apenas os IDs devolvidos pelo catálogo aprovado (PR #55) podem ser selecionados; demais rótulos marcados indisponíveis, sem ID, e não geram busca. Sem falha silenciosa se nenhum item estiver habilitado. Mantidas declaração múltipla do titular e proteção de etnia. RPC atualizada a sc_catalog_specialty_match(p_specialty_id); cache JS atualizado. 
 - 18 verificações sintéticas dos 6 itens autorizados, 9 indisponíveis, falha/vazio/lista antiga e contrato escalar; sintaxe JS aprovada. Sem navegador real ou RPC remota. Habilitar demais opções somente após contrato de privacidade da #52; integração conjunta com PR #55. Sem merge, deploy, banco ou gastos.
+
+## 24/12/2026 — Codex — #53 — rótulos definitivos corrigidos por Max
+- Atualizada ordem dos 15 itens conforme lista expressa (Brotheragem até A Domicílio); Todos permanece no início. A Domicílio usa o ID aprovado existente se a RPC ainda devolver Vou à sua casa, preservando declarações. Nenhum ID fictício para os itens bloqueados. Cache JS atualizado.
+- 12 verificações sintéticas de ordem, alias antigo/novo, seis habilitados e nove bloqueados; sintaxe JS OK. Sem navegador real ou RPC remota. PR #54, dependência #52/PR #55. Sem merge, deploy ou banco.
