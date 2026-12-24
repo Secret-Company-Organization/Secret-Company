@@ -205,3 +205,30 @@ body main:has(>.sc-recovery-brand) {
  #scSiteHeader .nav {padding-inline:10px}
  #inicio.hero {padding-inline:14px}
 }
+
+/* #38 — Secret Live: chamada editorial, independente da presença de conta. */
+#scHomeOnline {
+ padding:clamp(15px,2.1vw,25px) clamp(16px,2.7vw,34px);
+ border:1px solid #967343;
+ background:radial-gradient(ellipse at 100% 0%,#1d4235 0%,transparent 65%),linear-gradient(110deg,#171b16,#0c1813 65%,#13281d);
+ box-shadow:inset 0 1px 0 #eacb8150,0 5px 20px #0008;
+}
+#scHomeOnline .sc-home-live-main {display:flex;align-items:center;justify-content:space-between;gap:20px}
+#scHomeOnline .sc-home-live-copy {display:flex;align-items:center;gap:14px;min-width:0}
+#scHomeOnline .sc-home-live-icon {display:grid;place-items:center;flex:0 0 54px;height:54px;border:1px solid #b78d4f;border-radius:50%;color:#efd18a;background:#111a13;box-shadow:0 0 22px #cfac5424}
+#scHomeOnlineTitle {font:500 clamp(21px,2.5vw,30px)/1.15 'Playfair Display',serif;color:#f2d38e;margin:0 0 5px}
+#scHomeLiveCount {display:flex;align-items:center;gap:8px;margin:0;color:#e5dccc;font-size:clamp(.86rem,1.4vw,1.05rem);font-weight:500}
+#scHomeLiveCount[data-state=live] {color:#91efb0}
+#scHomeLiveCount[data-state=live]::before {content:"";width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#5ce692;box-shadow:0 0 10px #5ce692a0}
+#scHomeOnline .sc-home-live-cta {display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:44px;white-space:normal;text-align:center}
+#scHomeOnline .sc-home-online-secondary:not([hidden]) {border-top:1px solid #89724740;margin-top:14px;padding-top:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#scHomeOnline .sc-home-online-secondary h3 {font-size:.8rem;color:#cbbc9d;margin:0}
+#scHomeFeaturedStatus:not(:empty) {color:#c8baa5;font-size:.9rem;margin:0}
+#scHomeFeaturedStatus:empty {display:none}
+@media(max-width:600px) {
+ #scHomeOnline .sc-home-live-main {align-items:stretch;flex-direction:column;gap:12px}
+ #scHomeOnline .sc-home-live-icon {flex-basis:45px;height:45px}
+ #scHomeOnline .sc-home-live-cta {width:100%}
+}
+#scHomeOnline .sc-home-live-camera {position:relative;width:22px;height:17px;border:1.6px solid currentColor;border-radius:4px;transform:translateX(-3px)}
+#scHomeOnline .sc-home-live-camera::after {content:"";position:absolute;left:100%;top:3px;width:8px;height:9px;border:1.6px solid currentColor;border-left:0;border-radius:0 3px 3px 0;transform:skewY(-18deg);transform-origin:left center}
