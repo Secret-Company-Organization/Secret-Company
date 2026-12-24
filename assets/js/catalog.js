@@ -199,8 +199,27 @@ function catalogDistanceLabel(km){
    link.append(catalogPhoto(item),catalogNode('span','',catalogName(item)));
    return link;
   });
-  const unavailable=[...showcaseBadges.values()].some(badge=>!badge.classList.contains('is-online')&&!badge.classList.contains('is-offline'));
-  list.replaceChildren(...(links.length?links:[catalogNode('p','',unavailable?'Status online indisponível.':'Nenhum perfil da vitrine online agora.')]));
+  list.replaceChildren(...links);
+  const secondary=document.getElementById('scHomeOnlineSecondary');
+  if(secondary)secondary.hidden=!links.length;
+ }
+ let homeLiveRevision=0;
+ async function refreshHomeLive(){
+  const output=document.getElementById('scHomeLiveCount');
+  if(!output)return;
+  const revision=++homeLiveRevision;
+  try{
+   const active=await window.scPublicLiveListings?.();
+   if(revision!==homeLiveRevision)return;
+   if(!(active instanceof Set))throw Error('Consulta indisponível');
+   const count=active.size;
+   output.textContent=count===0?'Nenhuma câmera ao vivo agora':count===1?'1 câmera ao vivo agora':count+' câmeras ao vivo agora';
+   output.dataset.state=count?'live':'empty';
+  }catch{
+   if(revision!==homeLiveRevision)return;
+   output.textContent='Disponibilidade das câmeras indisponível no momento.';
+   output.dataset.state='unavailable';
+  }
  }
  let presenceRevision=0;
  async function refreshPresence(){
@@ -227,7 +246,7 @@ function catalogDistanceLabel(km){
   if(revision===presenceRevision&&showcaseProfiles.size)renderHomeOnline();
  }
  const refreshVisiblePresence=()=>{
-  if(document.visibilityState==='visible'&&(!host.closest('.hidden')||!document.getElementById('home')?.classList.contains('hidden'))&&!document.body.classList.contains('sc-workspace-route'))refreshPresence();
+  if(document.visibilityState==='visible'&&(!host.closest('.hidden')||!document.getElementById('home')?.classList.contains('hidden'))&&!document.body.classList.contains('sc-workspace-route')){void refreshHomeLive();void refreshPresence();}
  };
  setInterval(refreshVisiblePresence,45000);
  document.addEventListener('visibilitychange',refreshVisiblePresence);
@@ -356,6 +375,7 @@ function catalogDistanceLabel(km){
  function initShowcase(){
   const grid=document.getElementById('scHomeProfiles');
   const featured=document.getElementById('scHomeFeaturedProfiles');
+  const featuredStatus=document.getElementById('scHomeFeaturedStatus');
   const feedback=document.getElementById('scHomeProfilesStatus');
   const more=document.getElementById('scHomeMore');
   if(!grid||!featured||!feedback||!more)return;
@@ -371,7 +391,7 @@ function catalogDistanceLabel(km){
     showcaseProfiles.set(item.id,item);
     featured.append(profileCard(item,showcaseBadges,true));
    }
-   featured.parentElement.hidden=!rows.length;
+   if(featuredStatus)featuredStatus.textContent=rows.length?'':'Nenhum destaque ativo no momento.';
    if(rows.length)void refreshPresence();
   }
   async function loadRegular(){
@@ -397,7 +417,7 @@ function catalogDistanceLabel(km){
    }finally{more.disabled=false}
   }
   more.addEventListener('click',loadRegular);
-  void loadFeatured().catch(()=>{featured.parentElement.hidden=true});
+  void loadFeatured().catch(()=>{if(featuredStatus)featuredStatus.textContent='Não foi possível carregar os destaques. Atualize a página.'});
   void loadRegular();
  }
 })();
