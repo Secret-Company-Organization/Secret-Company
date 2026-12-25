@@ -639,7 +639,7 @@ async function scLoadModerationCases(){
 let staffRefresh;
 function scClearStaffQueues(){
  approvedSearch++;
- for(const id of ['staffStatus','scAdminMetrics','staffApplications','staffMedia','staffListings','staffModerationCases','staffComments','staffAppeals','staffIdentityDocuments']){
+ for(const id of ['staffStatus','scAdminMetrics','staffApplications','staffMedia','staffListings','staffModerationCases','staffComments','staffAppeals','staffIdentityDocuments','staffSupportSubscribers','staffSupportAdvertisers','staffSupportHistoryResults']){
   document.getElementById(id)?.replaceChildren();
  }
  document.querySelectorAll('#scPanel-admin .sc-review-result').forEach(el=>el.remove());
@@ -651,7 +651,8 @@ function loadStaffDashboard(){
  const groups=[
   [scLoadStaffQueues,'staffStatus','staffApplications','staffMedia'],
   [scLoadAdminListings,'staffListings'],[scLoadModerationCases,'staffModerationCases'],
-  [scProfileTools.moderation,'staffComments'],[scLoadAdminAppeals,'staffAppeals'],[scLoadIdentityDocuments,'staffIdentityDocuments']
+  [scProfileTools.moderation,'staffComments'],[scLoadAdminAppeals,'staffAppeals'],[scLoadIdentityDocuments,'staffIdentityDocuments'],
+  [scProfileTools.supportCenter,'staffSupportSubscribers','staffSupportAdvertisers']
  ];
  staffRefresh=Promise.all(groups.map(async ([load,...ids])=>{
   try{

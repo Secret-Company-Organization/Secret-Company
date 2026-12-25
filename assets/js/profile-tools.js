@@ -342,6 +342,76 @@ const scProfileTools=(()=>{
    }
   }catch(e){el(box,'p',explain(e))}
  }
+ const SUPPORT_STATUS_LABEL={awaiting_reply:'Aguardando resposta',answered:'Respondida'};
+ function supportTicketCard(box,row,reload){
+  const card=el(box,'article','','account-interest');
+  el(card,'strong',(row.display_name||'Sem nome')+' · '+row.short_id+' · '+row.subject);
+  el(card,'p','Desde '+new Date(row.created_at).toLocaleString('pt-BR')+(row.thread_count>0?' · reaberto pelo solicitante':''));
+  const toggle=el(card,'button','Responder','sc-nav-action');
+  const body=el(card,'div');body.hidden=true;
+  toggle.onclick=async()=>{
+   if(!body.hidden){body.hidden=true;return}
+   body.hidden=false;body.replaceChildren();
+   el(body,'p','Carregando conversa…');
+   try{
+    await scRequireReviewAccess();
+    const thread=await rpc('sc_admin_support_thread',{p_ticket_id:row.id});
+    body.replaceChildren();
+    for(const m of thread)el(body,'p',(m.sender_role==='staff'?'Equipe: ':'Solicitante: ')+m.body);
+    const textarea=document.createElement('textarea');textarea.maxLength=3000;textarea.rows=4;textarea.className='sc-v4-field';textarea.setAttribute('aria-label','Resposta ao chamado');body.append(textarea);
+    action(body,'Enviar',async()=>{
+     const value=textarea.value.trim();
+     if(value.length<1)return 'Escreva uma resposta.';
+     await scRequireReviewAccess();
+     await rpc('sc_admin_support_reply',{p_ticket_id:row.id,p_body:value});
+     card.remove();reload();
+     return 'Resposta enviada.';
+    });
+   }catch(e){body.replaceChildren();el(body,'p',explain(e))}
+  };
+ }
+ async function supportCenter(){
+  const subBox=document.getElementById('staffSupportSubscribers');
+  const advBox=document.getElementById('staffSupportAdvertisers');
+  subBox.replaceChildren();advBox.replaceChildren();
+  try{
+   await scRequireReviewAccess();
+   const [subs,advs]=await Promise.all([
+    rpc('sc_admin_support_queue',{p_source_role:'subscriber'}),
+    rpc('sc_admin_support_queue',{p_source_role:'advertiser'})
+   ]);
+   el(subBox,'h4','Assinantes ('+subs.length+' pendente'+(subs.length===1?'':'s')+')');
+   if(!subs.length)el(subBox,'p','Nenhuma solicitação pendente.');
+   for(const row of subs)supportTicketCard(subBox,row,supportCenter);
+   el(advBox,'h4','Acompanhantes ('+advs.length+' pendente'+(advs.length===1?'':'s')+')');
+   if(!advs.length)el(advBox,'p','Nenhuma solicitação pendente.');
+   for(const row of advs)supportTicketCard(advBox,row,supportCenter);
+  }catch(e){subBox.replaceChildren();el(subBox,'p',explain(e));advBox.replaceChildren()}
+ }
+ async function supportHistory(event){
+  event.preventDefault();
+  const form=event.target;
+  const box=document.getElementById('staffSupportHistoryResults');
+  box.replaceChildren();el(box,'p','Buscando…');
+  try{
+   await scRequireReviewAccess();
+   const role=form.staffSupportHistoryRole.value||null;
+   const status=form.staffSupportHistoryStatus.value||null;
+   const name=form.staffSupportHistoryName.value.trim()||null;
+   const since=form.staffSupportHistorySince.value?new Date(form.staffSupportHistorySince.value+'T00:00:00').toISOString():null;
+   const until=form.staffSupportHistoryUntil.value?new Date(form.staffSupportHistoryUntil.value+'T23:59:59').toISOString():null;
+   const rows=await rpc('sc_admin_support_history',{p_source_role:role,p_status:status,p_name:name,p_since:since,p_until:until});
+   box.replaceChildren();
+   if(!rows.length){el(box,'p','Nenhum chamado encontrado para estes filtros.');return}
+   const roleLabel={subscriber:'Assinante',advertiser:'Acompanhante'};
+   for(const row of rows){
+    const card=el(box,'article','','account-interest');
+    el(card,'strong',(row.display_name||'Sem nome')+' · '+row.short_id+' · '+(roleLabel[row.source_role]||'Não identificado'));
+    el(card,'p',row.subject+' — '+(SUPPORT_STATUS_LABEL[row.status]||row.status));
+    el(card,'p',new Date(row.created_at).toLocaleString('pt-BR')+' · '+row.thread_count+' resposta(s)');
+   }
+  }catch(e){box.replaceChildren();el(box,'p',explain(e))}
+ }
  async function savePublished(fields,previous,userId){
   const changed=key=>fields[key]!==previous[key];
   const basic=['stage_name','city','state_code','neighborhood','availability','contact_preference'].some(changed);
@@ -360,5 +430,5 @@ const scProfileTools=(()=>{
   }
  }
  window.addEventListener('sc:session-ended',()=>document.getElementById('scOwnerTools')?.remove());
- return {location:locationFields,filter,publicProfile,owner,moderation,savePublished};
+ return {location:locationFields,filter,publicProfile,owner,moderation,savePublished,supportCenter,supportHistory};
 })();
