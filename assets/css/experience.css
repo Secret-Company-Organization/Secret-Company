@@ -51,7 +51,8 @@
 #scOwnerTools input[type=checkbox] { width:18px; height:18px; margin-right:8px; vertical-align:middle; accent-color:var(--gold) }
 #scOwnerTools [hidden],.sc-comments[hidden],.sc-specialties[hidden] { display:none!important }
 .sc-specialties { min-width:0; flex:1 1 100%; border:0; padding:0 }
-.sc-specialties legend,.sc-specialties output { flex-basis:100%; color:#e4d5be; margin-bottom:8px }
+.sc-specialties legend,.sc-specialties output,.sc-specialties>h5,.sc-specialties>p { flex-basis:100%; color:#e4d5be; margin-bottom:8px }
+.sc-tools-row>strong,.sc-tools-row>p { flex-basis:100%; margin:0 }
 .sc-specialty,.sc-specialties button.sc-specialty {
  background:transparent; color:white; border:1px solid var(--gold); border-radius:24px;
  padding:10px 14px; min-height:42px; font:inherit; width:auto; overflow-wrap:anywhere;

@@ -348,7 +348,14 @@ function catalogDistanceLabel(km){
    if(!append&&specialty.value&&!specialty.disabled){
     const {data,error}=await window.scClient.rpc('sc_catalog_specialty_match',{p_specialty_id:specialty.value});
     if(sequence!==searchSequence)return;
-    if(error)throw error;
+    if(error){
+     // #57: 42501 = elegibilidade exigida (login + verificação), distinto de 22023 = opção
+     // inválida/desativada. A opção já deveria estar desabilitada para quem não é elegível,
+     // mas a sessão pode mudar entre a renderização do filtro e o envio da busca.
+     if(error.code==='42501'){status.textContent='Esta especialidade exige login e verificação de identidade. Entre e verifique sua conta para buscar por ela.';return}
+     if(error.code==='22023'){status.textContent='Opção de especialidade indisponível. Atualize a página e tente novamente.';return}
+     throw error;
+    }
     if(!data.length){status.textContent='Nenhum perfil com essa especialidade.';return}
     filters.advertiser_id='in.('+data.map(row=>row.advertiser_id).join(',')+')';
    }
