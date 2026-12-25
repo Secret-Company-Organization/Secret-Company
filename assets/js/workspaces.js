@@ -112,17 +112,39 @@ async function loadNotifications(client,user,pref){
  else for(const item of notifications.data){const card=document.createElement('div');card.className='sc-v4-listing';const info=document.createElement('div');const strong=document.createElement('strong');strong.textContent=item.title;info.append(strong);line(info,item.body);card.append(info);if(!item.read_at)action(card,'Marcar como lida',async event=>{const button=event.currentTarget;const {error}=await client.from('sc_subscriber_notifications').update({read_at:new Date().toISOString()}).eq('id',item.id).eq('user_id',user.id);if(!error)button.remove();else line(card,'Não foi possível marcar a notificação.')});pref.append(card)}
 }
 
-async function loadSupport(client,user,ticketSlot){
+async function loadSupport(client,user,ticketSlot,sourceRole){
 ticketSlot.replaceChildren();line(ticketSlot,'Envie uma solicitação à equipe. Não inclua documentos, senhas ou informações financeiras.');
  const subject=document.createElement('input');subject.setAttribute('aria-label','Assunto da solicitação');subject.placeholder='Assunto (3 a 120 caracteres)';subject.maxLength=120;subject.className='sc-v4-field';
  const message=document.createElement('textarea');message.setAttribute('aria-label','Descrição da solicitação');message.placeholder='Descreva sua solicitação (10 a 3000 caracteres)';message.maxLength=3000;message.rows=5;message.className='sc-v4-field';ticketSlot.append(subject,message);
  const ticketFeedback=line(ticketSlot,'');
  ticketFeedback.setAttribute('role','status');
- const submit=action(ticketSlot,'Enviar solicitação',async()=>{const sub=subject.value.trim(),msg=message.value.trim();if(sub.length<3||msg.length<10){ticketFeedback.textContent='Informe assunto e mensagem válidos.';return}submit.disabled=true;const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:sub,message:msg});submit.disabled=false;ticketFeedback.textContent=error?'Falha ao enviar solicitação.':'Solicitação registrada.';if(!error){await loadSupport(client,user,ticketSlot);line(ticketSlot,'Solicitação registrada.')}});
- const tickets=await client.from('sc_subscriber_tickets').select('id,subject,status,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40);
+ const submit=action(ticketSlot,'Enviar solicitação',async()=>{const sub=subject.value.trim(),msg=message.value.trim();if(sub.length<3||msg.length<10){ticketFeedback.textContent='Informe assunto e mensagem válidos.';return}submit.disabled=true;const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:sub,message:msg,source_role:sourceRole});submit.disabled=false;ticketFeedback.textContent=error?'Falha ao enviar solicitação.':'Solicitação registrada.';if(!error)await loadSupport(client,user,ticketSlot,sourceRole)});
+ const tickets=await client.from('sc_subscriber_tickets').select('id,subject,message,status,created_at').eq('user_id',user.id).order('updated_at',{ascending:false}).limit(40);
  if(tickets.error)line(ticketSlot,'Não foi possível carregar seu histórico.');
  else if(!tickets.data?.length)line(ticketSlot,'Nenhuma solicitação anterior.');
- else for(const item of tickets.data)line(ticketSlot,item.subject+' — '+({open:'Aberto',in_progress:'Em análise',resolved:'Resolvido',closed:'Encerrado'}[item.status]||item.status));
+ else for(const item of tickets.data)loadSupportTicket(client,ticketSlot,item,()=>loadSupport(client,user,ticketSlot,sourceRole));
+}
+function loadSupportTicket(client,parent,item,reload){
+ const wrap=document.createElement('div');parent.append(wrap);
+ line(wrap,item.subject+' — '+({awaiting_reply:'Aguardando resposta',answered:'Respondida'}[item.status]||item.status));
+ const body=document.createElement('div');body.hidden=true;wrap.append(body);
+ action(wrap,'Ver conversa',async()=>{
+  if(!body.hidden){body.hidden=true;return}
+  body.hidden=false;body.replaceChildren();line(body,'Carregando…');
+  const thread=await client.from('sc_subscriber_ticket_messages').select('sender_role,body,created_at').eq('ticket_id',item.id).order('created_at',{ascending:true});
+  body.replaceChildren();line(body,item.message);
+  if(thread.error)line(body,'Não foi possível carregar a conversa.');
+  else for(const m of thread.data)line(body,(m.sender_role==='staff'?'Equipe: ':'Você: ')+m.body);
+  const textarea=document.createElement('textarea');textarea.setAttribute('aria-label','Responder ao chamado');textarea.maxLength=3000;textarea.rows=3;textarea.className='sc-v4-field';body.append(textarea);
+  const feedback=line(body,'');feedback.setAttribute('role','status');
+  action(body,'Enviar',async()=>{
+   const value=textarea.value.trim();
+   if(value.length<1){feedback.textContent='Escreva uma resposta.';return}
+   const {error}=await client.from('sc_subscriber_ticket_messages').insert({ticket_id:item.id,sender_role:'requester',body:value});
+   feedback.textContent=error?'Não foi possível enviar.':'Enviada. Seu chamado foi reaberto.';
+   if(!error){textarea.value='';await reload()}
+  });
+ });
 }
 
 async function loadConversations(client,user,host,ownerColumn){
@@ -257,7 +279,7 @@ async function loadSubscriberFeatures(){
  if(saved.error)line(savedBox,'Não foi possível carregar buscas salvas.');
  else for(const item of saved.data||[]){const card=document.createElement('div');card.className='sc-v4-listing';action(card,item.query,()=>{input.value=item.query;render();input.focus()});action(card,'Excluir',async()=>{const {error}=await client.from('sc_subscriber_saved_searches').delete().eq('user_id',user.id).eq('id',item.id);if(error)line(card,'Não foi possível excluir a busca.').setAttribute('role','alert');else subscriberFeatures()});savedBox.append(card)}
  action(search,'Salvar esta busca',async()=>{const query=input.value.trim();if(!query||query.length>120){alert('Digite uma busca de até 120 caracteres.');return}const {error}=await client.from('sc_subscriber_saved_searches').insert({user_id:user.id,query});if(error)alert('Não foi possível salvar.');else subscriberFeatures()});
- await Promise.all([loadNotifications(client,user,pref),loadSupport(client,user,slot('suporte'))]);
+ await Promise.all([loadNotifications(client,user,pref),loadSupport(client,user,slot('suporte'),'subscriber')]);
  const privacy=slot('privacidade');privacy.replaceChildren();line(privacy,'Sua sessão é protegida pelo sistema de autenticação.');action(privacy,'Alterar senha por e-mail',()=>{location.href='/recuperar-senha.html'});action(privacy,'Encerrar sessão',()=>window.logoutSecretCompany?.());
  action(privacy,'Exportar meus dados (JSON)',async()=>{
   const tables=[['perfil','member_profiles','user_id'],['preferencias','sc_subscriber_preferences','user_id'],['favoritos','sc_subscriber_favorites','user_id'],['buscas','sc_subscriber_saved_searches','user_id'],['chamados','sc_subscriber_tickets','user_id'],['notificacoes','sc_subscriber_notifications','user_id'],['conversas','sc_conversations','subscriber_id'],['mensagens','sc_conversation_messages',null],['solicitacoes_live','sc_live_private_requests','viewer_id']];
@@ -337,7 +359,7 @@ async function refreshCompanionOverview(includeOperations=false){
   await Promise.all([
    loadConversations(client,user,contacts,'advertiser_id').then(result=>{total.textContent='Conversas · '+(result.count??'Indisponível')}),
    loadNotifications(client,user,notices),
-   loadSupport(client,user,support)
+   loadSupport(client,user,support,'advertiser')
   ]);
  }
 }
