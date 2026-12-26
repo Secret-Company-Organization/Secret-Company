@@ -253,3 +253,7 @@ Codex · dev/codex-frontend · PR #65. index.html, assets/css/home-v1.css, asset
 - Frontend da vitrine ao perfil, com Hero original, selo e destaque condicional, retorno, favorito, ações de contato, galeria, Premium e comentários. Preservadas as verificações de acesso e o fluxo de mídia aprovada.
 - Chromium local com dados sintéticos. Perfil em 19 larguras (320–1440 px), estados online/offline, contatos com e sem sessão, galeria, regressão da vitrine 20+40, busca e Live. Sem testes com contas reais. Prévia offline à parte.
 - Próximo passo é homologar com sessões e mídia aprovadas. Capa da galeria reutiliza a foto principal até haver seleção independente aprovada. Sem alteração de backend, banco ou deploy.
+
+## 26/12/2026 · Secret Live compacto · #43 / PR #65
+- Removidas miniaturas e nomes do bloco Secret Live, mantidos fundo verde, ícone e CTA para #ao-vivo. Contador de presença dos anúncios carregados na vitrine, deduplicados, com atualização a cada 45s e aviso de indisponibilidade. A página Ao Vivo continua listando transmissões efetivamente ativas, conforme contrato existente. 
+- Prévia V2 com 60 anúncios fictícios e 30 online. Navegação da prévia à página Ao Vivo simulada. Chromium: vitrine em 16 larguras, perfil em 19, estados de presença e falha, ausência de miniaturas, navegação do HTML offline em 320/390/1440. Sem deploy ou alteração de backend.

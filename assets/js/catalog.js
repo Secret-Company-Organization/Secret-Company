@@ -214,36 +214,18 @@ function catalogDistanceLabel(km){
  }
  function renderHomeOnline(){
   orderShowcase();
-  const list=document.getElementById('scHomeOnlineList');
-  if(!list)return;
-  const online=[...showcaseProfiles.values()].filter(item=>showcaseBadges.get(item.id)?.classList.contains('is-online'));
-  const links=online.map(item=>{
-   const link=catalogNode('a','sc-home-online-profile');
-   link.href='#/perfil/'+item.id;
-   link.append(catalogPhoto(item),catalogNode('span','',catalogName(item)));
-   return link;
-  });
-  list.replaceChildren(...links);
-  const secondary=document.getElementById('scHomeOnlineSecondary');
-  if(secondary)secondary.hidden=!links.length;
- }
- let homeLiveRevision=0;
- async function refreshHomeLive(){
   const output=document.getElementById('scHomeLiveCount');
   if(!output)return;
-  const revision=++homeLiveRevision;
-  try{
-   const active=await window.scPublicLiveListings?.();
-   if(revision!==homeLiveRevision)return;
-   if(!(active instanceof Set))throw Error('Consulta indisponível');
-   const count=active.size;
-   output.textContent=count===0?'Nenhuma câmera ao vivo agora':count===1?'1 câmera ao vivo agora':count+' câmeras ao vivo agora';
-   output.dataset.state=count?'live':'empty';
-  }catch{
-   if(revision!==homeLiveRevision)return;
-   output.textContent='Não foi possível consultar as câmeras.';
-   output.dataset.state='unavailable';
+  const badges=[...showcaseBadges.values()];
+  const online=badges.filter(badge=>badge.classList.contains('is-online')).length;
+  const unknown=badges.some(badge=>!badge.classList.contains('is-online')&&!badge.classList.contains('is-offline'));
+  if(unknown||!badges.length){
+   output.textContent=unknown?'Status online indisponível':'Nenhum perfil online na vitrine';
+   output.dataset.state=unknown?'unavailable':'empty';
+   return;
   }
+  output.textContent=online===1?'1 pessoa online na vitrine':online+' pessoas online na vitrine';
+  output.dataset.state=online?'live':'empty';
  }
  let presenceRevision=0;
  async function refreshPresence(){
@@ -272,18 +254,12 @@ function catalogDistanceLabel(km){
     }
    }catch {if(revision===presenceRevision)for(const id of batch)for(const badge of [presenceBadges.get(id),showcaseBadges.get(id)]){if(badge){badge.textContent='Status indisponível';badge.classList.remove('is-online','is-offline')}}}
   }
-  if(revision===presenceRevision&&showcaseProfiles.size)renderHomeOnline();
+  if(revision===presenceRevision)renderHomeOnline();
  }
  const refreshVisiblePresence=()=>{
-  if(document.visibilityState==='visible'&&(!host.closest('.hidden')||!document.getElementById('home')?.classList.contains('hidden'))&&!document.body.classList.contains('sc-workspace-route')){void refreshHomeLive();void refreshPresence();}
+  if(document.visibilityState==='visible'&&(!host.closest('.hidden')||!document.getElementById('home')?.classList.contains('hidden'))&&!document.body.classList.contains('sc-workspace-route')){void refreshPresence();}
  };
- // live.js is deferred after catalog.js. Wait for both before the first count.
- function syncHomeLive(){
-  if(document.visibilityState==='visible'&&['','#inicio'].includes(location.hash))void refreshHomeLive();
- }
- if(document.readyState==='complete')syncHomeLive();
- else document.addEventListener('DOMContentLoaded',syncHomeLive,{once:true});
- window.addEventListener('hashchange',syncHomeLive);
+ window.addEventListener('hashchange',refreshVisiblePresence);
  setInterval(refreshVisiblePresence,45000);
  document.addEventListener('visibilitychange',refreshVisiblePresence);
  function addProfile(item){
