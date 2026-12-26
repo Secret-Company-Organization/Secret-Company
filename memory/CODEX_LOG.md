@@ -245,3 +245,6 @@ dev/codex-frontend · base 686f265a. docs/visual-v1/README.md, index.html e asse
 
 ## 26/12/2026 — #53 · Secret Live e busca
 Codex · dev/codex-frontend · PR #65. assets/css/home-v1.css, assets/js/catalog.js e index.html. Contagem inicial após scripts defer e ao retornar ao início. Preservados cache e atualização periódica. Campos compactos, botão visível em 1024 px, rolagem interna móvel. Node --check e Chromium local com respostas simuladas, 16 larguras de 320 a 1440 px. Zero, uma, várias e falha de câmeras, UF/cidade, busca e retorno, seletor único, etnia bloqueada e sem transmissão de race_color. Sem sessão real, merge ou deploy. Próxima revisão — cartões da vitrine.
+
+## 26/12/2026 — #36 · Vitrine V5
+Codex · dev/codex-frontend · PR #65. index.html, assets/css/home-v1.css, assets/js/catalog.js. Cabeçalhos, Anunciar, cartões, selo e presença por grupo com desempate pela ordem inicial. Chromium local em 16 larguras de 320 a 1440 px com dados sintéticos. Testes de reordenação, falha de presença, busca, retorno e contagem Live. Demonstração local separada com 20+40 exemplos, sem perfis fictícios no repositório ou banco. WhatsApp ilustrativo apenas na demonstração, até existir sinal público de autorização. Sem merge/deploy ou sessão real. Próximo passo: perfil individual.

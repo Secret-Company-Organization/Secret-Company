@@ -195,7 +195,25 @@ function catalogDistanceLabel(km){
 
  const groups=new Map();
  const presenceBadges=new Map(),showcaseBadges=new Map(),showcaseProfiles=new Map();
+ // Keep the backend's original ranking as the tie-breaker across refreshes.
+ const initialRank=new WeakMap();
+ function orderShowcase(){
+  for(const id of ['scHomeFeaturedProfiles','scHomeProfiles']){
+   const grid=document.getElementById(id);
+   if(!grid)continue;
+   const cards=Array.from(grid.children);
+   const priority=new Map(cards.map(card=>[card,card.querySelector('.sc-card-presence.is-online')?0:1]));
+   cards.sort((a,b)=>priority.get(a)-priority.get(b)||initialRank.get(a)-initialRank.get(b));
+   const active=document.activeElement;
+   const restore=grid.contains(active);
+   cards.forEach((card,index)=>{
+    if(grid.children[index]!==card)grid.insertBefore(card,grid.children[index]);
+   });
+   if(restore&&document.activeElement!==active)active.focus({preventScroll:true});
+  }
+ }
  function renderHomeOnline(){
+  orderShowcase();
   const list=document.getElementById('scHomeOnlineList');
   if(!list)return;
   const online=[...showcaseProfiles.values()].filter(item=>showcaseBadges.get(item.id)?.classList.contains('is-online'));
@@ -242,8 +260,13 @@ function catalogDistanceLabel(km){
     if(!response.ok)throw Error('Presença indisponível');
     const states=await response.json();
     if(revision!==presenceRevision)return;
-    for(const {listing_id,is_online} of states){
+    const reported=new Map(states.map(row=>[row.listing_id,row.is_online]));
+    for(const listing_id of batch){
+     const is_online=reported.get(listing_id);
      for(const badge of [presenceBadges.get(listing_id),showcaseBadges.get(listing_id)]){
+     if(badge&&typeof is_online!=='boolean'){
+      badge.textContent='Status indisponível';badge.classList.remove('is-online','is-offline');continue;
+     }
      if(badge){badge.textContent=is_online?'Online':'Offline';badge.classList.toggle('is-online',is_online);badge.classList.toggle('is-offline',!is_online)}
      }
     }
@@ -291,12 +314,16 @@ function catalogDistanceLabel(km){
   caption.append(catalogNode('strong','',catalogName(item)),catalogNode('span','sc-card-location',district),badge);
   if(distance)caption.append(catalogNode('span','sc-card-distance',distance));
   if(showcase){
+   initialRank.set(card,showcaseProfiles.size);
+   verified.textContent='';
+   caption.querySelector('strong').append(verified);
+   caption.querySelector('.sc-card-location').textContent=[item.neighborhood?.trim(),item.state_code].filter(Boolean).join(' · ')||'Local não informado';
    const link=catalogNode('a','sc-home-card-link');
    link.href='#/perfil/'+item.id;
    const position=item.home_featured_position;
    if(Number.isInteger(position)&&position>=1&&position<=20){
-    const rank=catalogNode('span','sc-home-featured-label','♛ '+position);
-    rank.setAttribute('aria-label','Destaque '+position);
+    const rank=catalogNode('span','sc-home-featured-label','Destaque');
+    rank.setAttribute('aria-label','Perfil em destaque');
     photo.append(rank);
    }
    const live=catalogNode('span','sc-home-card-live hidden','◉ Ao vivo');
