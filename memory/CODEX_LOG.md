@@ -248,3 +248,8 @@ Codex · dev/codex-frontend · PR #65. assets/css/home-v1.css, assets/js/catalog
 
 ## 26/12/2026 — #36 · Vitrine V5
 Codex · dev/codex-frontend · PR #65. index.html, assets/css/home-v1.css, assets/js/catalog.js. Cabeçalhos, Anunciar, cartões, selo e presença por grupo com desempate pela ordem inicial. Chromium local em 16 larguras de 320 a 1440 px com dados sintéticos. Testes de reordenação, falha de presença, busca, retorno e contagem Live. Demonstração local separada com 20+40 exemplos, sem perfis fictícios no repositório ou banco. WhatsApp ilustrativo apenas na demonstração, até existir sinal público de autorização. Sem merge/deploy ou sessão real. Próximo passo: perfil individual.
+
+## 26/12/2026 · Perfil individual V1 · #43 / PR #65
+- Frontend da vitrine ao perfil, com Hero original, selo e destaque condicional, retorno, favorito, ações de contato, galeria, Premium e comentários. Preservadas as verificações de acesso e o fluxo de mídia aprovada.
+- Chromium local com dados sintéticos. Perfil em 19 larguras (320–1440 px), estados online/offline, contatos com e sem sessão, galeria, regressão da vitrine 20+40, busca e Live. Sem testes com contas reais. Prévia offline à parte.
+- Próximo passo é homologar com sessões e mídia aprovadas. Capa da galeria reutiliza a foto principal até haver seleção independente aprovada. Sem alteração de backend, banco ou deploy.
