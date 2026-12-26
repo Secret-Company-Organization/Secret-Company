@@ -257,3 +257,7 @@ Codex · dev/codex-frontend · PR #65. index.html, assets/css/home-v1.css, asset
 ## 26/12/2026 · Secret Live compacto · #43 / PR #65
 - Removidas miniaturas e nomes do bloco Secret Live, mantidos fundo verde, ícone e CTA para #ao-vivo. Contador de presença dos anúncios carregados na vitrine, deduplicados, com atualização a cada 45s e aviso de indisponibilidade. A página Ao Vivo continua listando transmissões efetivamente ativas, conforme contrato existente. 
 - Prévia V2 com 60 anúncios fictícios e 30 online. Navegação da prévia à página Ao Vivo simulada. Chromium: vitrine em 16 larguras, perfil em 19, estados de presença e falha, ausência de miniaturas, navegação do HTML offline em 320/390/1440. Sem deploy ou alteração de backend.
+
+## 26/12/2026 · Busca compacta no celular · #43 / PR #65
+- Codex, dev/codex-frontend: grade de duas colunas até 680 px, sem rolagem lateral. Ordem visual nome/estado, especialidades/cidade, bairro/tipo de corpo, etnia indisponível/buscar. Mantidos todos os filtros, validações e bloqueios. CSS home-v1.css e versão em index.html.
+- Chromium: 320, 360, 375, 390, 430, 540 e 680 px sem overflow e bloco de aproximadamente 320px. Comparação V2/V3 idêntica em 681, 768, 1024, 1280 e 1440 px. Regressão local da busca e navegação em dados sintéticos aprovada. Sem sessão real, backend, merge ou deploy. Prévia V3 preserva 60 anúncios fictícios. Próximo: aceite visual e integração autorizada.
