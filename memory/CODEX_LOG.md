@@ -269,3 +269,7 @@ Codex · dev/codex-frontend · PR #65. index.html, assets/css/home-v1.css, asset
 ## 26/12/2026 · Botões uniformes da vitrine · #43 / PR #65
 - Entrar, Buscar acompanhantes, Ver câmeras ao vivo, Anunciar e Buscar usam a mesma superfície dourada existente (Secret Live), texto marrom e borda uniforme. Menu, Conhecer salas ao vivo e ações outline da home usam fundo marrom, texto e borda dourados. Buscar compartilhado permanece dourado também na página de busca. CSS apenas, versão em index.
 - Chromium na prévia V5: equivalência de fundo/texto/borda/raio/sombra dos dois grupos em 320, 390, 768, 1024 e 1440px. Comparação dos botões individuais de perfil V4/V5 idêntica. Layout, quatro filtros home mobile, sete no menu e dados fictícios preservados. Sem backend/deploy/merge. Próximo: aceite de Max.
+
+## 26/12/2026 · Menu público e acesso separados · #43 / PR #65
+- Removidos da navegação mobile os atalhos de painéis assinante, acompanhante e administrativo. Menu mostra apenas Início, Buscar, Ao Vivo e Planos. Entrar permanece #/entrar, com formulário, papéis e autorização existentes; nenhuma alteração em autenticação ou backend.
+- Prévia V6 reutiliza a estrutura visual do formulário existente em modo offline, sem receber credenciais. Chromium: menu, navegação Buscar e abertura/fechamento do login com seleção visual de área em 320/390/430/768/1440px. Sem sessão real, merge ou deploy. Próximo: aceite visual.
