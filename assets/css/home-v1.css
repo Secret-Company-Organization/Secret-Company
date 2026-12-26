@@ -231,3 +231,54 @@
   display:none;
  }
 }
+
+/* Dois acabamentos uniformes para as ações da vitrine e da busca. */
+:root {
+ --sc-home-primary-ink:#2c1908;
+ --sc-home-primary-border:#e2b55b;
+ --sc-home-secondary-bg:linear-gradient(145deg,#302113,#171009);
+ --sc-home-secondary-ink:#f3d592;
+ --sc-home-secondary-border:#c99c50;
+}
+:is(.sc-home-header #scSiteHeader a.sc-header-action,
+    #home #inicio.hero .actions .btn:not(.outline),
+    #home #scHomeOnline .sc-home-live-cta,
+    #home #scHomeFeatured .sc-featured-ad,
+    #home .btn:not(.outline),
+    #scHomeSearch form.sc-location-filters[aria-label] button.btn,
+    #scPublicListings form.sc-location-filters[aria-label] button.btn) {
+ background:var(--sc-metal);
+ color:var(--sc-home-primary-ink);
+ border:1px solid var(--sc-home-primary-border);
+ border-radius:8px;
+ box-shadow:0 3px 9px #0006,inset 0 1px 0 #fff0c086;
+}
+:is(.sc-home-header #scSiteHeader .sc-mobile-menu summary.sc-header-action,
+    #home #inicio.hero .actions .btn.outline,
+    #home .btn.outline) {
+ background:var(--sc-home-secondary-bg);
+ color:var(--sc-home-secondary-ink);
+ border:1px solid var(--sc-home-secondary-border);
+ border-radius:8px;
+ box-shadow:inset 0 1px 0 #e9bc5c17;
+}
+:is(.sc-home-header #scSiteHeader a.sc-header-action,
+    #home #inicio.hero .actions .btn:not(.outline),
+    #home #scHomeOnline .sc-home-live-cta,
+    #home #scHomeFeatured .sc-featured-ad,
+    #home .btn:not(.outline),
+    #scHomeSearch form.sc-location-filters[aria-label] button.btn,
+    #scPublicListings form.sc-location-filters[aria-label] button.btn):hover:not(:disabled) {
+ background:var(--sc-metal);
+ color:var(--sc-home-primary-ink);
+ border-color:var(--sc-home-primary-border);
+ filter:brightness(1.08);
+}
+:is(.sc-home-header #scSiteHeader .sc-mobile-menu summary.sc-header-action,
+    #home #inicio.hero .actions .btn.outline,
+    #home .btn.outline):hover:not(:disabled) {
+ background:var(--sc-home-secondary-bg);
+ color:var(--sc-home-secondary-ink);
+ border-color:var(--sc-home-secondary-border);
+ filter:brightness(1.12);
+}

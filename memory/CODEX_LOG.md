@@ -265,3 +265,7 @@ Codex · dev/codex-frontend · PR #65. index.html, assets/css/home-v1.css, asset
 ## 26/12/2026 · Home mobile com quatro filtros · #43 / PR #65
 - Solicitação corrigida: home até 680 px mostra Estado, Cidade, Bairro, Especialidades e botão Buscar. Menu Buscar mantém sete campos e desktop mantém a versão anterior. Filtros avançados de nome, tipo de corpo e proximidade são limpos somente ao submeter a home mobile; proteções existentes preservadas.
 - Arquivos: CSS home-v1, JS catalog, index (cache). Chromium: 11 larguras (320–1440), alternância home/Busca e pesquisa de dados fictícios na prévia V4; teste isolado do catálogo verificou envio de UF/cidade, remoção de filtros ocultos e retorno do formulário. Sem homologação com sessão real. Sem merge/deploy/backend. Próximo: aceite visual.
+
+## 26/12/2026 · Botões uniformes da vitrine · #43 / PR #65
+- Entrar, Buscar acompanhantes, Ver câmeras ao vivo, Anunciar e Buscar usam a mesma superfície dourada existente (Secret Live), texto marrom e borda uniforme. Menu, Conhecer salas ao vivo e ações outline da home usam fundo marrom, texto e borda dourados. Buscar compartilhado permanece dourado também na página de busca. CSS apenas, versão em index.
+- Chromium na prévia V5: equivalência de fundo/texto/borda/raio/sombra dos dois grupos em 320, 390, 768, 1024 e 1440px. Comparação dos botões individuais de perfil V4/V5 idêntica. Layout, quatro filtros home mobile, sete no menu e dados fictícios preservados. Sem backend/deploy/merge. Próximo: aceite de Max.
