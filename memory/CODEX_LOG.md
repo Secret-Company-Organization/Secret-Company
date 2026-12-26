@@ -239,3 +239,6 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 
 ## 25/12/2026 — #63 PostHog
 Base 2ed2d6e. Reserva do rodapé de index.html e assets/js/home-metrics.js. API de captura direta, home_opened apenas em / sem parâmetros ou fragmento com consentimento local. IDs descartáveis por abertura. Node VM com rede simulada passou em seis cenários incluindo recusa, revogação, duplicidade, rota privada e home oculta. Pendente teste em navegador com ingestão real e revisão antes de publicar. Sem merge ou deploy.
+
+## 26/12/2026 — #36 · Guia visual V1 e abertura da home
+dev/codex-frontend · base 686f265a. docs/visual-v1/README.md, index.html e assets/css/home-v1.css. Marca horizontal, título e subtítulo aprovados, Menu antes de Entrar, CTAs e recorte responsivo. Chromium local com HTML e CSS do projeto, fontes locais e sem scripts externos em 13 larguras de 320 a 1440 px. Sem overflow horizontal. Sem homologação autenticada, sem merge ou deploy. Próximo passo — comparar busca, vitrine e perfil com as referências originais e validar dados autorizados.

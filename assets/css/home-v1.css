@@ -1,0 +1,56 @@
+/* Secret Company V1 · assinatura e abertura da vitrine */
+#scSiteHeader .nav {max-width:1440px;padding-inline:24px;min-height:94px}
+#scSiteHeader .sc-brand-home {
+ flex:0 1 auto;margin-left:clamp(24px,3.3vw,48px);gap:.34em;
+ font:italic 400 clamp(24px,2.3vw,33px)/1.25 'Playfair Display',serif;
+}
+#scSiteHeader .sc-crown {
+ flex:none;width:2em;height:1.7em;
+ background:url('../images/secret-company-logo.webp') 10% 22% / 365% auto no-repeat;
+ transform:translateY(-.14em);
+}
+#scSiteHeader .sc-signature {
+ color:#f3d497;background:linear-gradient(110deg,#fff3cd,#cca05a);
+ background-clip:text;-webkit-background-clip:text;padding:.1em .12em .18em 0;
+}
+@supports (background-clip:text) {
+ #scSiteHeader .sc-signature {color:transparent}
+}
+#scSiteHeader .sc-mobile-menu summary.sc-header-action {
+ background:linear-gradient(145deg,#281c0e,#110e0b);border-color:#a68046;color:#ffe1a1;
+}
+#scSiteHeader .sc-mobile-menu summary.sc-header-action:hover {border-color:#ffde96}
+#scSiteHeader .nav a.sc-header-action,#inicio.hero .actions .btn:not(.outline) {
+ background:linear-gradient(110deg,#fff0b8,#edbf62);color:#27190d;
+}
+#inicio.hero {margin-inline:0;background:#0c0a08;isolation:isolate}
+#inicio.hero .sc-editorial-photo {position:absolute;inset:0 0 0 auto;height:100%;object-fit:cover;pointer-events:none}
+#inicio.hero::after {content:"";position:absolute;inset:0;pointer-events:none}
+#inicio.hero>div {width:100%;max-width:none;z-index:1}
+#inicio.hero h1 {max-width:none;font-size:clamp(26px,2.95vw,42px);line-height:1.17;margin:0 0 16px}
+#inicio.hero h1 em {display:block;font-size:1.1em}
+#inicio.hero p {max-width:min(50%,520px)}
+#inicio.hero .actions .btn {min-height:48px}
+#inicio.hero .actions .outline::before {content:"";border:6px solid transparent;border-left:9px solid currentColor}
+@media(max-width:950px) {
+ #scSiteHeader .nav {padding-inline:14px;min-height:76px;gap:8px}
+ #scSiteHeader .sc-brand-home {margin-left:0;font-size:clamp(15px,5.15vw,24px)}
+ #scSiteHeader .sc-mobile-header :is(a,summary).sc-header-action {font-size:.8rem;min-height:44px;padding-inline:10px}
+}
+@media(max-width:760px) {
+ #inicio.hero {padding:0 clamp(14px,4.4vw,26px) 16px;display:block}
+ #inicio.hero .sc-editorial-photo {width:56%;height:clamp(186px,52vw,310px);object-position:50% 30%}
+ #inicio.hero::after {height:clamp(186px,52vw,310px);background:linear-gradient(90deg,#0c0a08 44%,transparent 67%),linear-gradient(0deg,#0c0a08,transparent 36%)}
+ #inicio.hero h1 {display:flex;flex-direction:column;justify-content:center;min-height:clamp(158px,45vw,275px);font-size:clamp(15px,4.85vw,32px);line-height:1.25;margin:0 0 4px}
+ #inicio.hero h1 em {font-size:1em}
+ #inicio.hero p {max-width:none;font-size:clamp(13px,3.45vw,16px)}
+ #inicio.hero .actions {display:grid;grid-template-columns:1fr;gap:9px;margin-top:18px}
+ #inicio.hero .actions .btn {width:100%;min-height:44px}
+}
+@media(max-width:360px) {
+ #scSiteHeader .sc-mobile-header {gap:5px}
+ #scSiteHeader .sc-mobile-header :is(a,summary).sc-header-action {padding-inline:7px;font-size:.74rem}
+}
+@media(forced-colors:active){#scSiteHeader .sc-signature{color:LinkText}}
+#inicio.hero .actions .btn {display:inline-flex;align-items:center;justify-content:center;gap:8px}
+#inicio.hero .actions .outline::before {width:0;height:0;border-right:0}
