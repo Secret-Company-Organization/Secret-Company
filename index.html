@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>Secret Company | Experiências exclusivas — V3.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/base.css?v=login-choice-1"><link rel="stylesheet" href="/assets/css/routes.css?v=private-media-1">
 <link rel="stylesheet" href="/assets/css/catalog.css?v=individual-profile-1">
 <link rel="stylesheet" href="/assets/css/password-visibility.css?v=1"><script defer src="/assets/js/password-visibility.js?v=1"></script><link rel="stylesheet" href="/assets/css/navigation-actions.css?v=3"><style>
@@ -23,10 +23,9 @@
  syncHeader();
  window.addEventListener('hashchange',syncHeader);
 })();
-</script><link rel="stylesheet" href="/assets/css/brand.css?v=1"><link rel="stylesheet" href="/assets/css/luxury.css?v=6"></head>
+</script><link rel="stylesheet" href="/assets/css/brand.css?v=1"><link rel="stylesheet" href="/assets/css/luxury.css?v=6"><link rel="stylesheet" href="/assets/css/home-v1.css?v=6"><link rel="stylesheet" href="/assets/css/profile-v1.css?v=1"></head>
 <body>
-<header id="scSiteHeader"><div class="nav"><a class="brand sc-brand-home" href="#inicio" onclick="showHome()"><img class="sc-brand-logo" src="/assets/images/secret-company-logo.webp" width="1200" height="375" alt="Secret Company"></a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar">Buscar</a><a href="#ao-vivo">Ao Vivo</a><a href="#planos">Planos</a><a href="#anunciar">Anunciar</a><a class="btn sc-header-action" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
- <a class="btn sc-mobile-login sc-header-action" href="#/entrar">Entrar</a>
+<header id="scSiteHeader"><div class="nav"><a class="brand sc-brand-home" href="#inicio" onclick="showHome()"><span class="sc-crown" aria-hidden="true"></span><span class="sc-signature">Secret Company</span></a><a class="sc-nav-action sc-profile-back" href="#inicio">Voltar à vitrine</a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar">Buscar</a><a href="#ao-vivo">Ao Vivo</a><a href="#planos">Planos</a><a href="#anunciar">Anunciar</a><a class="btn sc-header-action" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
  <details class="sc-mobile-menu" onclick="if(event.target.closest('a'))this.open=false">
   <summary class="sc-nav-action sc-header-action">Menu</summary>
   <nav class="sc-mobile-menu-panel" aria-label="Navegação no celular">
@@ -34,32 +33,27 @@
     <a href="#explorar">Buscar</a>
     <a href="#ao-vivo">Ao Vivo</a>
     <a href="#planos">Planos</a></div>
-   <div class="sc-mobile-menu-links sc-mobile-panel-links">
-    <a href="#/assinante">Painel do Assinante</a>
-    <a href="#/acompanhante">Painel do Acompanhante</a>
-    <a class="sc-admin-link" href="#/admin">Administrativo</a>
-   </div>
   </nav>
  </details>
+ <a class="btn sc-mobile-login sc-header-action" href="#/entrar">Entrar</a>
 </div></div></header>
 <main class="container">
 <div id="home">
-<div class="hero" id="inicio"><img class="sc-editorial-photo" src="/assets/images/secret-company-hero.webp" width="760" height="1140" fetchpriority="high" alt=""><div><h1>Encontros, companhia e <em>experiências exclusivas.</em></h1><p>Encontre acompanhantes verificados na sua região.</p><div class="actions"><a class="btn" href="#explorar">Buscar acompanhantes</a><a class="btn outline" href="#ao-vivo">Conhecer salas ao vivo</a></div></div></div>
+<div class="hero" id="inicio"><img class="sc-editorial-photo" src="/assets/images/secret-company-hero.webp" width="760" height="1140" fetchpriority="high" alt=""><div><h1>O desejo de escolher <span>o extraordinário</span> <em>não tem hora marcada.</em></h1><p>Explore o fascinante universo de encontros exclusivos e viva uma experiência única, com discrição e sofisticação.</p><div class="actions"><a class="btn" href="#explorar">Buscar acompanhantes</a><a class="btn outline" href="#ao-vivo">Conhecer salas ao vivo</a></div></div></div>
 <section id="scHomeOnline" aria-labelledby="scHomeOnlineTitle">
  <div class="sc-home-live-main">
   <div class="sc-home-live-copy">
    <span class="sc-home-live-icon" aria-hidden="true"><span class="sc-home-live-camera"></span></span>
-   <div><h2 id="scHomeOnlineTitle">Secret Live</h2><p id="scHomeLiveCount" role="status" aria-live="polite">Consultando câmeras ao vivo…</p></div>
+   <div><h2 id="scHomeOnlineTitle">Secret Live</h2><p id="scHomeLiveCount" role="status" aria-live="polite">Consultando perfis online…</p></div>
   </div>
   <a class="btn sc-home-live-cta" href="#ao-vivo">Ver câmeras ao vivo <span aria-hidden="true">→</span></a>
  </div>
- <div class="sc-home-online-secondary" id="scHomeOnlineSecondary" hidden><h3>Perfis online agora</h3><div id="scHomeOnlineList"></div></div>
 </section>
 <div id="scHomeSearch"></div>
 <section id="scLegacyShowcase" class="hidden"><div class="section-head"><div><div class="eyebrow">Seleção exclusiva</div><h2>Destaques Premium (15–20)</h2><p>Posições publicitárias identificadas. Os níveis 15–20 têm recursos reservados a assinantes.</p></div></div><div class="filters"><input id="search" type="search" placeholder="Buscar por nome ou cidade" aria-label="Buscar perfis"><select id="city" aria-label="Filtrar cidade"><option value="">Todas as cidades</option><option>São Paulo</option><option>Curitiba</option><option>Rio de Janeiro</option></select><select id="tier" aria-label="Filtrar categoria"><option value="">Todos os destaques</option><option value="alto">Destaques 15–20</option><option value="regular">Destaques 1–14</option></select></div><div class="grid" id="featured"></div><div class="section-head" style="margin-top:45px"><div><h2>Outros Perfis (1–14)</h2><p>Conheça mais acompanhantes no catálogo demonstrativo.</p></div></div><div class="grid" id="others"></div><p id="empty" class="muted hidden">Nenhum perfil encontrado para os filtros escolhidos.</p></section>
 
 <section id="scHomeFeatured" class="sc-real-section" aria-labelledby="scHomeFeaturedTitle">
-<div class="sc-explore-heading"><h2 id="scHomeFeaturedTitle">Perfis em Destaque</h2></div>
+<div class="sc-explore-heading"><h2 id="scHomeFeaturedTitle">Perfis em Destaque</h2><a class="btn sc-featured-ad" href="#anunciar">Anunciar</a></div>
 <div class="sc-real-grid" id="scHomeFeaturedProfiles"></div>
 <p id="scHomeFeaturedStatus" role="status">Carregando destaques…</p>
 </section>
@@ -127,8 +121,8 @@
 <div id="staffMediaPane" class="account-interest"><div id="staffMedia" class="draft-grid"></div></div>
 </section><p class="auth-note">Conteúdo adulto, recursos Premium e publicação de anúncios permanecem indisponíveis até verificação de idade, identidade e aprovação.</p></section><p class="auth-note">O cadastro e o login utilizam Supabase Auth. A declaração de 18 anos não substitui a verificação de idade; perfis de acompanhantes e recursos adultos permanecem bloqueados até validação e aprovação.</p></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.min.js"></script><script defer src="/assets/js/password-reset-feedback.js?v=1"></script><script defer src="/assets/js/app.js?v=27-support"></script>
 
-<script defer src="/assets/js/profile-tools.js?v=27-support"></script>
-<script defer src="/assets/js/catalog.js?v=52-eligibility"></script>
+<script defer src="/assets/js/profile-tools.js?v=profile-v1"></script>
+<script defer src="/assets/js/catalog.js?v=profile-v1-search-v4"></script>
 <link rel="stylesheet" href="/assets/css/live.css?v=live-compact-1">
 <link rel="stylesheet" href="/assets/css/experience.css?v=53-homolog">
 <script defer src="/assets/js/live.js?v=issue50"></script>

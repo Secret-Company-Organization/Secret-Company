@@ -137,7 +137,7 @@ const scProfileTools=(()=>{
   state.onchange=()=>update(state.value);
   scProfileTools.cities=update;
  }
- async function gallery(panel,item){
+ async function gallery(panel,item,count){
   const host=el(panel,'div','','sc-approved-media');
   const url=catalogBase+'/functions/v1/catalog-gallery?listing='+encodeURIComponent(item.id);
   try{
@@ -154,23 +154,25 @@ const scProfileTools=(()=>{
     media.onerror=()=>media.replaceWith(document.createTextNode('Mídia indisponível.'));
     media.src=url+'&media='+encodeURIComponent(row.id);
    }
+   const total=1+host.childElementCount;
+   count.textContent=total===1?'1 foto':total+' mídias';
    if(!host.childElementCount)host.textContent='Nenhuma outra mídia disponível.';
   }catch{host.textContent='Não foi possível carregar o restante da galeria.'}
  }
- function publicProfile(page,about,panel){
+ function publicProfile(page,about,panel,contacts,count){
   const comments=el(page,'section','','sc-profile-about sc-comments');
   const details=el(about,'div','','sc-tools-row');
   about.firstElementChild.after(details);
   let current,revision=0;
   comments.hidden=true;
   function clear(){
-   current=null;revision++;
-   details.replaceChildren();comments.replaceChildren();comments.hidden=true;
+   current=null;revision++;count.textContent='';
+   contacts.replaceChildren();details.replaceChildren();comments.replaceChildren();comments.hidden=true;
    panel.querySelector('.sc-approved-media')?.remove();
   }
   async function render(){
    const item=current,run=++revision;
-   details.replaceChildren();comments.replaceChildren();
+   contacts.replaceChildren();details.replaceChildren();comments.replaceChildren();
    if(!item)return;
    comments.hidden=false;
    el(comments,'h2','Comentários de assinantes');
@@ -209,14 +211,16 @@ const scProfileTools=(()=>{
       const wa=channel==='whatsapp';
       if(!wa&&channel!=='telegram')continue;
       if(typeof link!=='string'||!(wa?/^https:\/\/wa\.me\/\d{8,15}$/:/^https:\/\/t\.me\/[a-z_][a-z0-9_]{4,31}$/i).test(link))continue;
-      const a=el(details,'a',wa?'WhatsApp':'Telegram','sc-nav-action');
+      const a=el(contacts,'a',wa?'WhatsApp':'Telegram','sc-nav-action sc-'+channel);
       a.href=link;a.rel='noopener noreferrer';a.target='_blank';
      }
     }).catch(()=>{});
     if(user.id===item.advertiser_id)return;
-    const input=el(el(form,'label','Seu comentário · até 600 caracteres, sujeito a moderação'),'textarea');
+    const editor=el(form,'details');
+   el(editor,'summary','Escrever comentário','sc-nav-action');
+   const input=el(el(editor,'label','Seu comentário · até 600 caracteres, sujeito a moderação'),'textarea');
     input.maxLength=600;input.rows=3;
-    action(form,'Enviar comentário',async button=>{
+    action(editor,'Enviar comentário',async button=>{
      const body=input.value.trim();
      if(!body)return 'Escreva um comentário antes de enviar.';
      await rpc('sc_submit_profile_comment',{p_advertiser_id:item.advertiser_id,p_body:body});
@@ -233,10 +237,10 @@ const scProfileTools=(()=>{
     signedIn=next;
    }
    if(!current||!['SIGNED_IN','SIGNED_OUT'].includes(event))return;
-   revision++;details.replaceChildren();comments.replaceChildren();
+   revision++;contacts.replaceChildren();details.replaceChildren();comments.replaceChildren();
    setTimeout(render,0);
   });
-  return {comments,clear,load(item){current=item;gallery(panel,item);render()}};
+  return {comments,clear,load(item){current=item;gallery(panel,item,count);render()}};
  }
  async function owner(userId){
   document.getElementById('scOwnerTools')?.remove();
