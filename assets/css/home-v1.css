@@ -221,3 +221,13 @@
  :is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] :is(select,input[type=search]) {padding-inline:7px}
  :is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] > button.btn {grid-area:submit;justify-self:stretch}
 }
+
+/* A vitrine mobile tem apenas os filtros essenciais. A página Buscar mantém a grade completa. */
+@media (max-width:680px) {
+ #scHomeSearch form.sc-location-filters[aria-label] {
+  grid-template-areas:"state city" "neighborhood specialty" "submit submit";
+ }
+ #scHomeSearch form.sc-location-filters[aria-label] > label:is(:nth-of-type(1),:nth-of-type(5),:nth-of-type(6)) {
+  display:none;
+ }
+}

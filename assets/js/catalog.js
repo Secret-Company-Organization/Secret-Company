@@ -129,11 +129,11 @@ function catalogDistanceLabel(km){
   }
   return centersCache.get(code);
  }
- function clearNearby(){
+ function clearNearby(searchAgain=true){
   locationRequest++;position=null;nearbyRows=[];
   nearby.disabled=false;nearby.textContent='Perto de mim';
   nearby.setAttribute('aria-pressed','false');radiusLabel.hidden=true;guidance.textContent='';
-  search();
+  if(searchAgain)search();
  }
  nearby.addEventListener('click',()=>{
   if(position){clearNearby();return}
@@ -396,6 +396,9 @@ function catalogDistanceLabel(km){
  form.addEventListener('submit',event=>{
   event.preventDefault();
   if(!state.value||!city.value||!form.reportValidity())return;
+  if(form.parentElement===homeSearch&&window.matchMedia('(max-width:680px)').matches){
+   nameInput.value='';bodyType.value='';clearNearby(false);
+  }
   if(location.hash!=='#explorar')location.hash='#explorar';
   void search();
  });

@@ -261,3 +261,7 @@ Codex · dev/codex-frontend · PR #65. index.html, assets/css/home-v1.css, asset
 ## 26/12/2026 · Busca compacta no celular · #43 / PR #65
 - Codex, dev/codex-frontend: grade de duas colunas até 680 px, sem rolagem lateral. Ordem visual nome/estado, especialidades/cidade, bairro/tipo de corpo, etnia indisponível/buscar. Mantidos todos os filtros, validações e bloqueios. CSS home-v1.css e versão em index.html.
 - Chromium: 320, 360, 375, 390, 430, 540 e 680 px sem overflow e bloco de aproximadamente 320px. Comparação V2/V3 idêntica em 681, 768, 1024, 1280 e 1440 px. Regressão local da busca e navegação em dados sintéticos aprovada. Sem sessão real, backend, merge ou deploy. Prévia V3 preserva 60 anúncios fictícios. Próximo: aceite visual e integração autorizada.
+
+## 26/12/2026 · Home mobile com quatro filtros · #43 / PR #65
+- Solicitação corrigida: home até 680 px mostra Estado, Cidade, Bairro, Especialidades e botão Buscar. Menu Buscar mantém sete campos e desktop mantém a versão anterior. Filtros avançados de nome, tipo de corpo e proximidade são limpos somente ao submeter a home mobile; proteções existentes preservadas.
+- Arquivos: CSS home-v1, JS catalog, index (cache). Chromium: 11 larguras (320–1440), alternância home/Busca e pesquisa de dados fictícios na prévia V4; teste isolado do catálogo verificou envio de UF/cidade, remoção de filtros ocultos e retorno do formulário. Sem homologação com sessão real. Sem merge/deploy/backend. Próximo: aceite visual.
