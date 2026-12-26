@@ -235,3 +235,7 @@ Branch: dev/codex-frontend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - Dependências / próximo passo: validação completa (filas reais, resposta real, reabertura real, histórico real) depende da aplicação da migration `20261225010000` a um banco real, que segue fora do escopo desta tarefa (autorização e janela exclusiva separadas, conforme restrição explícita da ordem). Teste visual real em navegador recomendado na homologação, como em rodadas anteriores.
 - PR ou SHA: commit desta tarefa nesta branch; SHA informado no comentário de conclusão da issue #27; PR a abrir para `dev/v2-experiencia` na sequência, sem merge/deploy.
 - Status: **FRONT-END DA CENTRAL DE SUPORTE (#27) PRONTO PARA REVISÃO/INTEGRAÇÃO — contrato de backend da PR/commit `69019cc` adotado, 7/7 cenários essenciais aprovados para as funções administrativas novas, `node --check` OK nos três arquivos. Sem teste em navegador real, sem RPC real (migration ainda não aplicada a nenhum banco real), sem alteração de CSS, ProntoID ou `main`, sem merge/deploy/custo adicional.**
+
+
+## 25/12/2026 — #63 PostHog
+Base 2ed2d6e. Reserva do rodapé de index.html e assets/js/home-metrics.js. API de captura direta, home_opened apenas em / sem parâmetros ou fragmento com consentimento local. IDs descartáveis por abertura. Node VM com rede simulada passou em seis cenários incluindo recusa, revogação, duplicidade, rota privada e home oculta. Pendente teste em navegador com ingestão real e revisão antes de publicar. Sem merge ou deploy.
