@@ -1,0 +1,48 @@
+/* Shared navigation controls for public pages and workspaces. */
+:is(body, main) :is(button, a, summary).sc-nav-action {
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ width: fit-content;
+ max-width: 100%;
+ min-height: 44px;
+ margin: 0;
+ padding: 8px 16px;
+ border: 1px solid #edbf69;
+ border-radius: 8px;
+ background: #171315;
+ color: #f1ce86;
+ font: inherit;
+ font-size: .9rem;
+ font-weight: 700;
+ line-height: 1.25;
+ text-decoration: none;
+ cursor: pointer;
+}
+:is(body, main) .sc-nav-action:hover:not(:disabled) {
+ background: #2a2119;
+ color: #ffe3a6;
+}
+:is(body, main) .sc-nav-action:focus-visible {
+ outline: 2px solid #fff0ca;
+ outline-offset: 3px;
+}
+:is(body, main) .sc-nav-action:disabled {
+ opacity: .6;
+ cursor: wait;
+}
+
+#scSiteHeader { position: relative; }
+.sc-home-header #scSiteHeader { position: sticky; top: 0; }
+#scSiteHeader .sc-header-action {
+ min-height: 38px;
+ padding: 6px 11px;
+ font-size: .8rem;
+}
+#scSiteHeader summary.sc-header-action {
+ background: linear-gradient(#ffe3a6, #e4ac50);
+ color: #211709;
+}
+#scSiteHeader summary.sc-header-action:hover {
+ background: linear-gradient(#ffedc5, #e9b45e);
+}
