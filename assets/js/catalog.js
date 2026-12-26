@@ -111,10 +111,10 @@ function catalogDistanceLabel(km){
  host.append(section);
  const option=(name,value)=>new Option(name,value);
  const reset=(select,label,disabled=false)=>{select.replaceChildren(option(label,''));select.disabled=disabled};
- reset(state,'Selecione o estado');
+ reset(state,'Selecione');
  for(const [code,name] of [...brazilianStates].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR')))state.add(option(name,code));
- reset(city,'Selecione um estado',true);
- reset(neighborhood,'Selecione uma cidade',true);
+ reset(city,'Escolha a UF',true);
+ reset(neighborhood,'Escolha a cidade',true);
  const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
  const municipalityCache=new Map();
  const centersCache=new Map();
@@ -167,28 +167,28 @@ function catalogDistanceLabel(km){
  let locationSequence=0;
  state.addEventListener('change',async()=>{
   const sequence=++locationSequence,code=state.value;
-  reset(city,code?'Carregando cidades…':'Selecione um estado',true);
-  reset(neighborhood,'Selecione uma cidade',true);
+  reset(city,code?'Carregando cidades…':'Escolha a UF',true);
+  reset(neighborhood,'Escolha a cidade',true);
   if(!code)return;
   const [official,local]=await Promise.allSettled([municipalities(code),available(code)]);
   if(sequence!==locationSequence)return;
   const choices=new Map();
   for(const name of official.value||[])choices.set(normalize(name),name);
   for(const item of local.value||[])choices.set(normalize(item.city),item.city);
-  reset(city,'Todas as cidades',!choices.size);
+  reset(city,choices.size?'Selecione':'Sem cidades',!choices.size);
   for(const name of [...choices.values()].sort((a,b)=>a.localeCompare(b,'pt-BR')))city.add(option(name,name));
   if(official.status==='rejected')status.textContent='Lista do IBGE indisponível. A cidade mostra as opções com anúncios publicados.';
   else status.textContent='';
  });
  city.addEventListener('change',async()=>{
   const sequence=++locationSequence,town=city.value;
-  reset(neighborhood,town?'Carregando bairros…':'Selecione uma cidade',true);
+  reset(neighborhood,town?'Carregando bairros…':'Escolha a cidade',true);
   if(!town)return;
   try{
    const data=await available(state.value,town);
    if(sequence!==locationSequence)return;
    const names=[...new Set(data.map(item=>item.neighborhood).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
-   reset(neighborhood,names.length?'Todos os bairros':'Sem bairros cadastrados',!names.length);
+   reset(neighborhood,names.length?'Todos':'Sem bairros cadastrados',!names.length);
    for(const name of names)neighborhood.add(option(name,name));
   }catch {if(sequence===locationSequence)reset(neighborhood,'Bairros indisponíveis',true)}
  });
@@ -223,7 +223,7 @@ function catalogDistanceLabel(km){
    output.dataset.state=count?'live':'empty';
   }catch{
    if(revision!==homeLiveRevision)return;
-   output.textContent='Disponibilidade das câmeras indisponível no momento.';
+   output.textContent='Não foi possível consultar as câmeras.';
    output.dataset.state='unavailable';
   }
  }
@@ -254,6 +254,13 @@ function catalogDistanceLabel(km){
  const refreshVisiblePresence=()=>{
   if(document.visibilityState==='visible'&&(!host.closest('.hidden')||!document.getElementById('home')?.classList.contains('hidden'))&&!document.body.classList.contains('sc-workspace-route')){void refreshHomeLive();void refreshPresence();}
  };
+ // live.js is deferred after catalog.js. Wait for both before the first count.
+ function syncHomeLive(){
+  if(document.visibilityState==='visible'&&['','#inicio'].includes(location.hash))void refreshHomeLive();
+ }
+ if(document.readyState==='complete')syncHomeLive();
+ else document.addEventListener('DOMContentLoaded',syncHomeLive,{once:true});
+ window.addEventListener('hashchange',syncHomeLive);
  setInterval(refreshVisiblePresence,45000);
  document.addEventListener('visibilitychange',refreshVisiblePresence);
  function addProfile(item){

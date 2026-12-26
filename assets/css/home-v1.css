@@ -54,3 +54,35 @@
 @media(forced-colors:active){#scSiteHeader .sc-signature{color:LinkText}}
 #inicio.hero .actions .btn {display:inline-flex;align-items:center;justify-content:center;gap:8px}
 #inicio.hero .actions .outline::before {width:0;height:0;border-right:0}
+
+/* Chamada Secret Live e faixa de busca compartilhada com Explorar. */
+#scHomeOnline .sc-home-live-copy {flex:1 1 auto}
+#scHomeOnline .sc-home-live-cta {flex:none}
+#scHomeOnline #scHomeLiveCount {max-width:none;line-height:1.35}
+#scHomeOnline #scHomeLiveCount[data-state=unavailable] {color:#f0d8a9}
+#scHomeOnline .sc-home-live-main {min-width:0}
+@media (max-width:680px) {
+ #scHomeOnline .sc-home-live-main {flex-direction:column;align-items:stretch;gap:12px}
+ #scHomeOnline .sc-home-live-cta {width:100%}
+ #scHomeOnline {padding:14px}
+}
+:is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] {
+ gap:8px;scroll-padding-inline:12px;overscroll-behavior-x:contain;
+ box-shadow:inset 0 1px 0 #f6d39017;
+}
+:is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] label {
+ flex:1 0 120px;gap:6px;line-height:1.3;
+}
+:is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] label:first-child {flex-basis:155px}
+:is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] label:nth-child(4) {flex-basis:146px}
+:is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] label.sc-search-specialty {flex-basis:148px}
+:is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] select {text-overflow:ellipsis;padding-inline:6px}
+:is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] button.btn {padding-inline:14px}
+@media (min-width:1000px) and (max-width:1150px) {
+ :is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] {gap:6px;padding:9px}
+ :is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] label {flex-basis:102px}
+ :is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] label:first-child {flex-basis:122px}
+ :is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] label:nth-child(4) {flex-basis:132px}
+ :is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] label.sc-search-specialty {flex-basis:128px}
+ :is(#scHomeSearch,#scPublicListings) form.sc-location-filters[aria-label] select {font-size:.8rem;padding-inline:3px}
+}

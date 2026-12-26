@@ -242,3 +242,6 @@ Base 2ed2d6e. Reserva do rodapé de index.html e assets/js/home-metrics.js. API 
 
 ## 26/12/2026 — #36 · Guia visual V1 e abertura da home
 dev/codex-frontend · base 686f265a. docs/visual-v1/README.md, index.html e assets/css/home-v1.css. Marca horizontal, título e subtítulo aprovados, Menu antes de Entrar, CTAs e recorte responsivo. Chromium local com HTML e CSS do projeto, fontes locais e sem scripts externos em 13 larguras de 320 a 1440 px. Sem overflow horizontal. Sem homologação autenticada, sem merge ou deploy. Próximo passo — comparar busca, vitrine e perfil com as referências originais e validar dados autorizados.
+
+## 26/12/2026 — #53 · Secret Live e busca
+Codex · dev/codex-frontend · PR #65. assets/css/home-v1.css, assets/js/catalog.js e index.html. Contagem inicial após scripts defer e ao retornar ao início. Preservados cache e atualização periódica. Campos compactos, botão visível em 1024 px, rolagem interna móvel. Node --check e Chromium local com respostas simuladas, 16 larguras de 320 a 1440 px. Zero, uma, várias e falha de câmeras, UF/cidade, busca e retorno, seletor único, etnia bloqueada e sem transmissão de race_color. Sem sessão real, merge ou deploy. Próxima revisão — cartões da vitrine.
