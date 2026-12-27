@@ -1245,3 +1245,47 @@ específica de Max (migration aditiva, só cria uma função nova, zero risco a 
 Nenhuma alteração em produção. Arquivos: migration `20261223150000` (editada), migration nova
 `20261227160000`, `apps/api/server.js` (editado), `docs/prontoid-deployment-readiness.md`,
 `docs/v30-integration-contract.md` (seções 12–14), este log.
+
+## 27/12/2026 (continuação 13) — Indicador real de identidade verificada APLICADO EM PRODUÇÃO (autorização expressa de Max); push do commit 29f1dd3 confirmado
+
+**Autorização de Max**: aplicar exclusivamente a migration `sc_catalog_identity_verified`; validar
+nos reais verificados/não-verificados/demonstrativos preservando privacidade; disponibilizar o
+contrato definitivo para o Codex; ProntoID segue preparado e desativado até contratação; confirmar
+o push do commit 29f1dd3; sem outras alterações em produção.
+
+### Aplicação e validação (produção, `mqtzyuusvninahljvvwf`)
+- `sc_catalog_identity_verified(p_ids uuid[])` aplicada — único objeto criado, nenhuma tabela
+  alterada. Contagens de `sc_public_listings`/`sc_identity_reviews`/`auth.users` idênticas
+  antes/depois (2/4/7) — zero efeito colateral.
+- Chamada ao vivo com os 2 anunciantes reais existentes (Mjunior, Pedro maia, ambos genuinamente
+  verificados) + 1 id aleatório: os 2 reais retornam `identity_verified: true`; o id inexistente
+  não retorna linha (sem erro, sem vazamento). Grants pós-aplicação idênticos a `sc_catalog_online`
+  (`anon`+`authenticated`+`service_role`). Privacidade preservada por desenho: a função nunca
+  retorna nada além de `listing_id`/`identity_verified`.
+- **Sem dado real para os cenários "não verificado" e "demonstrativo"**: hoje produção só tem os 2
+  anunciantes reais, ambos verificados, e os perfis TESTE ainda não foram semeados (issue #66).
+  Para não inserir dado fictício em produção só para testar (preservando integridade/privacidade
+  dos dados reais), esses 2 cenários foram validados com a mesma definição de função, byte a byte,
+  em container Postgres isolado antes da aplicação (parcialmente verificado → `false`; conta demo
+  com `verified_badge=true` mas sem `sc_identity_reviews` → `false`) — reconfirmação ao vivo fica
+  disponível assim que existir dado real para isso.
+- Contrato definitivo publicado em `docs/v30-integration-contract.md` seção 13, para o Codex
+  integrar: a RPC é o selo real; `verified_badge` continua só decorativo/demo.
+
+### ProntoID — confirmado: segue só preparado, desativado
+Nenhuma mudança adicional. `PRONTOID_FEATURE_ENABLED` continua false; nada contratado, nada
+configurado, nenhum custo. Roteiro de ativação pós-contratação em
+`docs/prontoid-deployment-readiness.md` (rodada anterior).
+
+### Push do commit 29f1dd3 — confirmado, com causa raiz identificada
+5 tentativas anteriores de push (commits aad4e80/09dcd96/7c0bdaa/29f1dd3) ficaram penduradas em
+segundo plano e falharam (exit 128) — causa raiz: o Git Credential Manager do Windows ficou preso
+aguardando uma confirmação interativa (vários processos `git-credential-manager.exe` acumulados,
+nunca retornando), inviável neste ambiente não interativo. Corrigido com `gh auth setup-git`
+(usa a sessão já autenticada do `gh` como credential helper do git, contornando o GCM) — o push
+seguinte completou imediatamente. Confirmado: `origin/dev/claude-backend` = `29f1dd3`, idêntico ao
+HEAD local. Processos `git-credential-manager.exe` travados finalizados.
+
+### Encerramento
+Única alteração em produção nesta rodada: a função nova (sem risco, sem dado alterado). Arquivos:
+`docs/v30-integration-contract.md` (seção 13 finalizada), este log.

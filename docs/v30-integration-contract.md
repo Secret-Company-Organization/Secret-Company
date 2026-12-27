@@ -279,31 +279,46 @@ exceção, mesmo padrão já usado em todo o projeto desde antes desta rodada.
    exclusivo da RPC `sc_report_profile_comment`, sem acesso direto à tabela. Compatibilidade também
    confirmada ao vivo (a RPC é `SECURITY DEFINER`, imune ao hardening de grant). Ver
    `docs/pre-production-deployment-plan.md` seção 8.
-10. **Autorizar a aplicação em produção de `20261227160000_public_verified_identity_indicator.sql`**
-    (seção 13 abaixo) — migration nova, aditiva, só leitura, testada em container isolado; não
-    aplicada. Zero risco a dado existente (não altera nenhuma tabela, só cria uma função).
+10. ~~Autorizar a aplicação em produção de `20261227160000_public_verified_identity_indicator.sql`~~
+    — **feito em 27/12/2026**, autorização expressa de Max. Ver seção 13.
 
-## 13. Indicador público real de identidade verificada (selo dourado V30) — pronto, não aplicado
-Migration `supabase/migrations/20261227160000_public_verified_identity_indicator.sql`, prioridade
-de Max independente do ProntoID (#28). Nova RPC pública, mesmo padrão de `sc_catalog_online`:
+## 13. Indicador público real de identidade verificada (selo dourado V30) — APLICADO EM PRODUÇÃO (27/12/2026, autorização expressa de Max)
 
+**Contrato definitivo, pronto para integração do Codex:**
 ```
 sc_catalog_identity_verified(p_ids uuid[]) returns table(listing_id uuid, identity_verified boolean)
 ```
+- Chamável sem login (RLS-free, `anon`+`authenticated`+`service_role`), mesmo padrão de
+  `sc_catalog_online(p_ids)` — já usado pelo catálogo hoje. Até 40 ids por chamada; ids não
+  publicados simplesmente não aparecem no resultado (sem erro).
 - Deriva exclusivamente de `sc_identity_reviews` (`age_verified AND identity_verified AND
-  verified_at is not null` — idêntico ao `verified()` de `apps/api/server.js`). Nunca lê
-  `sc_public_listings.verified_badge` nem `sc_prontoid_verifications`.
-- Só retorna listings publicados; no máximo 40 ids por chamada (mesmo limite de `sc_catalog_online`).
-- Grant: `anon`, `authenticated`, `service_role` — chamável sem login, igual ao resto do catálogo
-  público.
-- Testado em container isolado (4 cenários: anunciante real totalmente verificado → `true`;
-  parcialmente verificado → `false`; conta demo com `verified_badge=true` mas sem
-  `sc_identity_reviews` → `false`; listing não publicado → ausente do resultado; guarda de
-  cardinalidade de 41 ids → zero linhas). Simulação da mesma consulta direto em produção (somente
-  leitura, sem criar a função) confirma que os 2 anunciantes reais hoje verificados retornariam
-  `true` assim que aplicada.
-- **Atenção para o Codex**: este é o selo real. `sc_public_listings.verified_badge` é só decorativo,
-  exclusivo dos perfis demonstrativos (issue #66) — nunca usar como selo geral do produto.
+  verified_at is not null` — idêntico ao `verified()` de `apps/api/server.js`, a mesma checagem
+  real que já decide elegibilidade de anunciante/Secret Live). Retorna só o booleano — nunca
+  documento, data de verificação ou qualquer outro dado da revisão (privacidade preservada por
+  desenho: a função nunca expõe uma coluna além de `listing_id`/`identity_verified`).
+- **`sc_public_listings.verified_badge` NÃO é este selo** — é decorativo, exclusivo dos 10 perfis
+  demonstrativos "Verificado" da issue #66, nunca derivado de dado real. Usar
+  `sc_catalog_identity_verified` para o selo dourado geral do produto; `verified_badge` só para
+  estilizar os cartões `is_demo=true` de homologação.
+
+**Validação em produção (27/12/2026, só leitura, nenhum dado real alterado)**:
+- Os 2 anunciantes reais existentes (Mjunior, Pedro maia), ambos genuinamente
+  `identity_verified=true`/`age_verified=true`/`verified_at` preenchido, retornam `identity_verified: true`
+  ao chamar a RPC com seus ids — confirmado ao vivo.
+- Um id aleatório/inexistente não retorna linha (nem erro) — confirmado ao vivo.
+- Grants conferidos pós-aplicação: idênticos a `sc_catalog_online` (`anon`, `authenticated`,
+  `service_role`).
+- Contagens de `sc_public_listings`/`sc_identity_reviews`/`auth.users` idênticas antes/depois —
+  zero efeito colateral, a migration só cria uma função.
+- **Não há hoje, em produção, nenhum anunciante real não-verificado nem nenhum perfil
+  demonstrativo** (o seed dos perfis TESTE ainda não foi executado — ver issue #66) para validar
+  esses dois casos com dado real; por isso, e para preservar a privacidade/integridade dos dados
+  reais existentes (nenhum dado fictício foi inserido em produção só para testar), esses dois
+  cenários foram validados em container Postgres isolado antes da aplicação (ver seção acima:
+  anunciante parcialmente verificado → `false`; conta demo com `verified_badge=true` mas sem
+  `sc_identity_reviews` → `false`) — a mesma definição de função foi aplicada, byte a byte, em
+  produção. Assim que os perfis TESTE forem semeados e/ou um anunciante real sem verificação
+  completa existir, a mesma chamada pode ser reconferida ao vivo.
 
 ## 14. ProntoID (#28) — correção de segurança preparada, integração segue desativada
 Max confirmou que o serviço ainda não foi contratado. Nada foi ativado; `docs/prontoid-deployment-readiness.md`
