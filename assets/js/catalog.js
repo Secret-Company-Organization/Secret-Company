@@ -43,7 +43,10 @@ function catalogPhoto(item){
  photo.alt='Foto principal de '+item.stage_name;
  photo.width=480;photo.height=600;
  photo.loading='lazy';photo.decoding='async';photo.referrerPolicy='no-referrer';
- photo.addEventListener('error',()=>photo.remove(),{once:true});
+ photo.addEventListener('error',()=>{
+  const fallback=catalogNode('span','sc-cover-unavailable','Foto indisponível');
+  photo.replaceWith(fallback);
+ },{once:true});
  photo.src=coverUrl(item.id);
  frame.append(photo);
  return frame;
@@ -53,16 +56,39 @@ async function catalogRequest(path,params){
  if(!response.ok)throw Error('Consulta indisponível');
  return response.json();
 }
+// A RPC alterna o estado. Uma ação de salvar repetida não deve remover um favorito.
+async function catalogFavorites(client,userId){
+ const result=await client.rpc('sc_my_favorites');
+ if(result.error?.code!=='PGRST202')return result;
+ const legacy=await client.from('sc_subscriber_favorites').select('listing_id,created_at').eq('user_id',userId);
+ return {...legacy,legacy:true};
+}
+async function setCatalogFavorite(client,userId,id,desired){
+ const state=await catalogFavorites(client,userId);
+ if(state.error||!Array.isArray(state.data))throw Error('Não foi possível consultar os favoritos.');
+ if(state.data.some(row=>row.listing_id===id)===desired)return desired;
+ if(state.legacy){
+  const table=client.from('sc_subscriber_favorites');
+  const result=await (desired?table.upsert({user_id:userId,listing_id:id},{onConflict:'user_id,listing_id',ignoreDuplicates:true}):
+   table.delete().eq('user_id',userId).eq('listing_id',id));
+  if(result.error)throw Error('Não foi possível atualizar os favoritos.');
+  return desired;
+ }
+ const result=await client.rpc('sc_toggle_favorite',{p_listing_id:id});
+ if(result.error||typeof result.data!=='boolean')throw Error('Não foi possível atualizar os favoritos.');
+ return result.data;
+}
 async function catalogIdentityVerified(rows){
  const items=Array.isArray(rows)?rows:[];
+ for(const item of items)item.identity_verified=false;
  for(let start=0;start<items.length;start+=40){
-  const batch=items.slice(start,start+40).map(item=>item.id||item.listingId).filter(Boolean);
+  const batch=items.slice(start,start+40).map(item=>item.listingId||item.id).filter(Boolean);
   if(!batch.length)continue;
   try{
    const response=await fetch(catalogBase+'/rest/v1/rpc/sc_catalog_identity_verified',{method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:batch})});
    if(!response.ok)continue;
    const verified=new Map((await response.json()).map(row=>[row.listing_id,row.identity_verified===true]));
-   for(const item of items){const id=item.id||item.listingId;if(verified.has(id))item.identity_verified=verified.get(id);}
+   for(const item of items){const id=item.listingId||item.id;if(verified.has(id))item.identity_verified=verified.get(id);}
   }catch{}
  }
  return items;
@@ -305,7 +331,7 @@ function catalogDistanceLabel(km){
   const card=catalogNode('article','sc-real-card');
   const photo=catalogPhoto(item);
   const caption=catalogNode('div','sc-card-caption');
-  const district=[item.neighborhood?.trim()||'Bairro não informado',item.state_code].filter(Boolean).join(' ');
+  const district=[item.neighborhood?.trim()||item.city?.trim()||'Bairro não informado',item.state_code].filter(Boolean).join(' ');
   const badge=catalogNode('span','sc-card-presence','Consultando status…');
   badges.set(item.id,badge);
   const distance=Number.isFinite(item.distanceKm)?'≈ '+catalogDistanceLabel(item.distanceKm):'';
@@ -314,7 +340,7 @@ function catalogDistanceLabel(km){
   appendIdentityCheck(caption.querySelector('strong'),item);
   if(showcase){
    initialRank.set(card,showcaseProfiles.size);
-   caption.querySelector('.sc-card-location').textContent=[item.neighborhood?.trim(),item.state_code].filter(Boolean).join(' · ')||'Local não informado';
+   caption.querySelector('.sc-card-location').textContent=[item.neighborhood?.trim()||item.city?.trim(),item.state_code].filter(Boolean).join(' · ')||'Local não informado';
    const link=catalogNode('a','sc-home-card-link');
    link.href='#/perfil/'+item.id;
    const position=item.home_featured_position;
@@ -401,6 +427,7 @@ function catalogDistanceLabel(km){
    });
    if(sequence!==searchSequence)return;
    await catalogIdentityVerified(rows.slice(0,40));
+   if(sequence!==searchSequence)return;
    for(const item of rows.slice(0,40))addProfile(item);
    refreshPresence();
    offset+=Math.min(40,rows.length);more.hidden=rows.length<=40;
@@ -668,21 +695,16 @@ function catalogDistanceLabel(km){
     if(revision===version)location.hash='#/assinante/mensagens';
    });
    favorite.onclick=()=>withUser(favorite,revision,async(client,userId)=>{
-    const table=client.from('sc_subscriber_favorites');
-    const saved=favorite.getAttribute('aria-pressed')==='true';
-    const {error}=await (saved?table.delete().eq('user_id',userId).eq('listing_id',id):
-     table.upsert({user_id:userId,listing_id:id},{onConflict:'user_id,listing_id',ignoreDuplicates:true}));
-    if(error)throw Error('Não foi possível atualizar os favoritos.');
-    if(revision===version)showFavorite(!saved);
+    const saved=await setCatalogFavorite(client,userId,id,favorite.getAttribute('aria-pressed')!=='true');
+    if(revision===version)showFavorite(saved);
    });
    request.onclick=()=>window.scRequestFromListing?.(item.id,request,item.advertiser_id);
    report.onclick=()=>window.scReportListing?.(id,report);
    const client=window.scClient;
    if(client)client.auth.getSession().then(async({data:{session}})=>{
     if(!session||revision!==version)return;
-    const {data}=await client.from('sc_subscriber_favorites').select('listing_id')
-     .eq('user_id',session.user.id).eq('listing_id',id).maybeSingle();
-    if(revision===version&&!favorite.disabled)showFavorite(!!data);
+    const {data,error}=await catalogFavorites(client,session.user.id);
+    if(!error&&revision===version&&!favorite.disabled)showFavorite(data.some(row=>row.listing_id===id));
    }).catch(()=>{});
    refreshPresence(id,revision);
    presenceTimer=setInterval(()=>{if(document.visibilityState==='visible')refreshPresence(id,revision)},45000);

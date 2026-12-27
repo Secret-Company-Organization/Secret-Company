@@ -247,9 +247,7 @@ function renderDirectory(target,items,active){
     try{
      const session=(await scClient?.auth.getSession())?.data.session;
      if(!session){openAuth('assinante','login');return}
-     const {error}=await scClient.from('sc_subscriber_favorites').upsert(
-      {user_id:session.user.id,listing_id:item.listingId},{onConflict:'user_id,listing_id',ignoreDuplicates:true});
-     if(error)throw error;
+     if(!await setCatalogFavorite(scClient,session.user.id,item.listingId,true))throw Error();
      save.textContent='♥ Favoritado';
     }catch{directoryStatus.textContent='Não foi possível favoritar o perfil.'}
     finally{save.disabled=false}
