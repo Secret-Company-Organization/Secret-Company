@@ -280,6 +280,7 @@ async function refreshDirectory(){
   const response=await fetch(API+'/v1/live/public-directory');
   if(!response.ok)throw Error('Não foi possível carregar a programação ao vivo.');
   const directory=await response.json();
+  await window.scCatalogIdentityVerified?.([...(directory.active||[]),...(directory.recent||[])]);
   if(run!==directoryRun)return;
   renderDirectory(publicRooms,directory.active,true);
   renderDirectory(recentRooms,directory.recent,false);

@@ -1,4 +1,8 @@
 # Registro do Codex
+## 27/12/2026 · Integração do selo real V30 · #71 / PR #65
+- Após o contrato §13 e o commit `771e90b` do Claude, o frontend passou a consultar `sc_catalog_identity_verified(p_ids)` em lotes de até 40 ids. A resposta alimenta o selo dourado na vitrine, Busca V30, perfil individual e diretório Secret Life. Falhas da RPC deixam o selo oculto, sem usar `verified_badge` para contas reais.
+- `verified_badge` continua reservado à estilização futura dos demonstrativos. Nenhuma verificação é simulada e o ProntoID permanece desativado.
+- `node --check` em `assets/js/catalog.js` e `assets/js/live.js`, além de `git diff --check`, passaram. Pendências reais são seed autorizado das 22 contas, decisão de visibilidade já autorizada para os 20 perfis, credencial local para execução do seed e contas de homologação. Assinantes demonstrativos seguem sem verificação simulada.
 ## 27/12/2026 Â· IntegraÃ§Ã£o final V30 Â· #71 / PR #65
 - `assets/js/workspaces.js` prioriza RPCs V30 de favoritos, notificaÃ§Ãµes, estatÃ­sticas, plano e quota, com fallback legado apenas quando a RPC nÃ£o existe. Realtime passivo para mensagens/notificaÃ§Ãµes e seÃ§Ã£o administrativa de auditoria preservando autenticaÃ§Ã£o/MFA.
 - Sem seed autorizado para os 20 perfis demonstrativos, nenhum dado fictÃ­cio foi publicado. Selo dourado segue oculto sem indicador pÃºblico de identidade. ProntoID permanece desativado.

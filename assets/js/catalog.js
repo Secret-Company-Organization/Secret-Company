@@ -53,6 +53,21 @@ async function catalogRequest(path,params){
  if(!response.ok)throw Error('Consulta indisponível');
  return response.json();
 }
+async function catalogIdentityVerified(rows){
+ const items=Array.isArray(rows)?rows:[];
+ for(let start=0;start<items.length;start+=40){
+  const batch=items.slice(start,start+40).map(item=>item.id||item.listingId).filter(Boolean);
+  if(!batch.length)continue;
+  try{
+   const response=await fetch(catalogBase+'/rest/v1/rpc/sc_catalog_identity_verified',{method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:batch})});
+   if(!response.ok)continue;
+   const verified=new Map((await response.json()).map(row=>[row.listing_id,row.identity_verified===true]));
+   for(const item of items){const id=item.id||item.listingId;if(verified.has(id))item.identity_verified=verified.get(id);}
+  }catch{}
+ }
+ return items;
+}
+window.scCatalogIdentityVerified=catalogIdentityVerified;
 
 function catalogDistanceKm(from,to){
  const radians=degrees=>degrees*Math.PI/180;
@@ -385,6 +400,7 @@ function catalogDistanceLabel(km){
     select:'id,published,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:41,offset,...filters
    });
    if(sequence!==searchSequence)return;
+   await catalogIdentityVerified(rows.slice(0,40));
    for(const item of rows.slice(0,40))addProfile(item);
    refreshPresence();
    offset+=Math.min(40,rows.length);more.hidden=rows.length<=40;
@@ -426,6 +442,7 @@ function catalogDistanceLabel(km){
    const rows=await catalogRequest('sc_public_listings',{
     select:fields+',home_featured_position',published:'eq.true',home_featured_position:'not.is.null',or:'(home_featured_until.is.null,home_featured_until.gt.'+new Date().toISOString()+')',order:'home_featured_position.asc',limit:20
    });
+   await catalogIdentityVerified(rows);
    for(const item of rows){
     showcaseProfiles.set(item.id,item);
     featured.append(profileCard(item,showcaseBadges,true));
@@ -439,6 +456,7 @@ function catalogDistanceLabel(km){
     const rows=await catalogRequest('sc_public_listings',{
      select:fields,published:'eq.true',or:'(home_featured_position.is.null,home_featured_until.lte.'+new Date().toISOString()+')',order:'published_at.desc,id.asc',offset:nextOffset,limit:pageSize+1
     });
+    await catalogIdentityVerified(rows.slice(0,pageSize));
     for(const item of rows.slice(0,pageSize)){
      if(shown.has(item.id))continue;
      showcaseProfiles.set(item.id,item);
@@ -623,6 +641,8 @@ function catalogDistanceLabel(km){
    });
    if(revision!==version)return;
    if(!item){heading.textContent='Perfil não encontrado';return}
+   await catalogIdentityVerified([item]);
+   if(revision!==version)return;
    heading.textContent=catalogName(item);city.textContent=locationText(item);
    const position=item.home_featured_position;
    const featured=Number.isInteger(position)&&position>=1&&position<=20&&
