@@ -57,6 +57,16 @@ Sem linha para um `tier` ⇒ tratar como "ainda não configurado" e **negar** po
 closed, mesmo princípio do cap do ProntoID), nunca como "sem limite". Max define os números
 reais numa sessão própria; esta rodada não propõe valores.
 
+> **Correção aplicada na implementação real (27/12, ordem #66 item 4):** a ordem de Max para
+> esta rodada foi explícita — "sem alterar os acessos atuais". Fail-closed por padrão
+> contradiz isso: no instante em que a migration fosse aplicada, todo anunciante existente
+> (hoje sem nenhum limite) seria bloqueado de enviar qualquer mídia nova, já que nenhuma linha
+> de `sc_plan_media_quota` existiria ainda. A migration `20261228130000_plan_tier_quota_infrastructure.sql`
+> implementa o oposto deste parágrafo: **sem linha de quota configurada para o tier efetivo ⇒
+> permitir (comportamento idêntico ao de hoje)**. A tabela nasce vazia de propósito. Só quando
+> Max inserir uma linha real em `sc_plan_media_quota` (para 'gratuito' e/ou 'premium') é que o
+> enforcement passa a valer — e só para envios novos, nunca retroativo a mídia já aprovada.
+
 Reforço por trigger em `advertiser_media` (nunca só na função de upload, para não depender de
 qual caminho cria a linha):
 ```
@@ -80,10 +90,14 @@ gateway existir, a função que processar o pagamento confirmado chama esta mesm
 variante interna equivalente); o contrato de autorização não muda.
 
 ## Varredura de expiração
-Mesmo idioma já usado em `expireMediaRooms` (apps/api/server.js): um laço periódico que
-zera `tier`/`tier_expires_at` quando vencido. Pode ser a mesma função SQL rodada por
-`pg_cron` (já disponível no projeto Supabase) em vez de um novo processo Node, já que não
-depende de nenhum provedor externo — só leitura/escrita no próprio banco.
+**Decisão na implementação real: não é necessária nenhuma varredura periódica.** A trigger de
+cota e `sc_my_plan()` calculam o tier efetivo *ao vivo*, a cada chamada (`tier_expires_at <
+now() → 'gratuito'`), em vez de ler um campo pré-calculado. Isso evita habilitar `pg_cron` (uma
+extensão nova, por cautela evitada nesta rodada só para não abrir discussão de "novo serviço"
+mesmo sendo gratuita) ou criar um laço Node adicional — e dá o mesmo resultado sem atraso: no
+segundo seguinte à expiração, o limite correto já está valendo, sem esperar nenhum ciclo de
+varredura. `tier`/`tier_expires_at` em si nunca são "zerados" automaticamente — a linha
+continua existindo (histórico), só o `effective_tier` calculado é que cai para 'gratuito'.
 
 ## Pendências reais, não resolvidas aqui
 Valores de `max_photos`/`max_videos` por nível; se "Destaque" precisa de um nível Premium
