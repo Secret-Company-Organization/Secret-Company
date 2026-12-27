@@ -333,3 +333,43 @@ rodada (preparado, não aplicado):
   `userFrom(req)` — nenhuma mudança de contrato para o frontend (as rotas HTTP continuam as mesmas).
 - Integração segue com `PRONTOID_FEATURE_ENABLED=false`; nenhum custo, credencial ou contratação
   nesta rodada.
+
+## 15. Correções da Ordem 10 (issue #71, commit 55f3118 do Codex) — todas em produção
+
+- **`is_demo`/`verified_badge` agora legíveis por `anon`/`authenticated`** — essas duas colunas de
+  `sc_public_listings` foram criadas sem grant de coluna (só `postgres`/`service_role` liam),
+  diferente de toda outra coluna pública; qualquer select das duas por um visitante retornava
+  42501. Corrigido com `grant select (is_demo, verified_badge) on sc_public_listings to anon,
+  authenticated` (migration `20261230100000_demo_catalog_public_badge_grants.sql`) — só essas
+  duas colunas, nenhuma outra (continuam restritas `cover_storage_path`, `race_color`,
+  `profile_category`, estes dois últimos já eram uma pendência anterior, não tocada aqui).
+- **`state_code`/`neighborhood`/`displayed_age` de um `sc_public_listings` publicado vêm sempre de
+  `advertiser_drafts` aprovado** — gatilho `sc_copy_listing_location` (`BEFORE INSERT OR UPDATE OF
+  city, published_at`), preexistente, pensado para anunciantes reais (impede editar localização
+  sem passar por moderação). Qualquer novo perfil `is_demo` inserido direto por SQL (sem passar por
+  `advertiser_drafts`) terá esses três campos nulados ao publicar — é exatamente o que causou o
+  achado "todos sem UF e bairro" do Codex. Corrigido para os 20 TESTE criando a linha `approved`
+  correspondente em `advertiser_drafts` para cada um e forçando o gatilho a rodar de novo
+  (`update sc_public_listings set published_at = now() where is_demo`). **Para qualquer novo perfil
+  demonstrativo futuro**: sempre inserir a linha em `advertiser_drafts` (`review_status='approved'`)
+  antes de publicar, ou os três campos saem nulos silenciosamente (sem erro).
+- **20 estados brasileiros distintos** (ver `docs/v30-final-homologation-checklist.md` §2) para
+  homologar os filtros geográficos da Busca V30 — substituindo a distribuição anterior, que repetia
+  poucos estados.
+- **Capas das 20 fotos de demonstração**: ligadas ao mesmo mecanismo real dos 2 anunciantes (linha
+  aprovada `is_cover=true` em `advertiser_media` + `sc_public_listings.cover_storage_path` +
+  `sc_public_cover_source`/edge function `catalog-cover`, sem nenhum atalho). O lado do banco já
+  está 100% ligado; falta só o upload físico dos 20 arquivos no bucket privado
+  `advertiser-gallery-private` (ação humana fora do SQL — ver checklist §0).
+- **Presença online/offline**: confirmada funcionando (TESTE 01–05/11–15 → online; 06–10/16–20 →
+  offline), mas expira naturalmente 2 minutos após o último `last_seen_at` — por desenho, igual a
+  qualquer anunciante real (`sc_touch_advertiser_presence()`, chamado por `assets/js/routes.js`
+  enquanto a aba está visível). Cada conta TESTE 01–20 agora tem uma linha `approved` em
+  `advertiser_applications` (pré-requisito da própria RPC de presença e da política de upload de
+  galeria, nenhuma das quais era satisfeita antes) — uma sessão real logada como TESTE NN mantém a
+  presença viva como qualquer acompanhante real. **Isso não habilita Secret Live real**: `verified()`
+  continua `false` para as 20 (nenhuma linha em `sc_identity_reviews`), e `advertiserEligible()`
+  exige os dois; nenhuma sala de transmissão real pode ser aberta por uma conta demo.
+- Nenhuma mudança nas funções/colunas administrativas (`sc_admin_demo_profiles_status` etc.) e
+  nenhuma alteração do gatilho em si — só dados novos (drafts/applications/media) e um grant
+  estritamente adicional.

@@ -1385,3 +1385,78 @@ Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arqu
 - Status: CONCLUÍDO — perfis demonstrativos configurados, publicados e validados em produção
   dentro do escopo autorizado; nenhuma mudança de frontend, nenhum custo gerado, nenhuma senha
   manuseada.
+
+## 27/12/2026 — #66/#71 — Ordem 10: correção definitiva dos dados de homologação V30
+- Agente / branch: Claude Code, dev/claude-backend. Ordem de Max: corrigir em produção, só nos
+  perfis demonstrativos, os problemas do relatório do Codex na issue #71 (commit 55f3118) —
+  localização nacional, fotos de capa 404, presença online/offline, vitrine do Secret Life V22 e
+  o erro 42501 em `is_demo`/`verified_badge`.
+- Investigação e causas raiz encontradas (nenhuma tinha sido causada por escrita direta errada de
+  valor — todas eram efeito de mecanismos reais pré-existentes não considerados ao semear direto
+  por SQL na Ordem 9):
+  1. **UF/bairro/idade nulos**: gatilho `sc_copy_listing_location` (`BEFORE INSERT OR UPDATE OF
+     city, published_at`, preexistente, pensado para anunciantes reais) sobrescreve
+     `state_code`/`neighborhood`/`displayed_age` a partir da linha aprovada em
+     `advertiser_drafts` do mesmo `user_id` sempre que a listing é publicada — como os 20 TESTE
+     nunca tiveram linha em `advertiser_drafts`, o `select ... into` não encontrava nada e os três
+     campos ficavam `null` silenciosamente (sem erro), tanto na Ordem 9 quanto numa primeira
+     tentativa de correção que só fez `update ... set published=true` (não dispara o gatilho,
+     que só escuta `city`/`published_at`).
+  2. **42501 em `is_demo`/`verified_badge`**: as duas colunas foram criadas na Ordem 9 sem nenhum
+     grant de coluna para `anon`/`authenticated` (confirmado via `information_schema.column_privileges`
+     — todas as outras 15 colunas públicas tinham o grant, só essas duas não).
+  3. **Capas 404**: `cover_storage_path` nunca foi preenchido nem existia linha em
+     `advertiser_media`/arquivo no bucket `advertiser-gallery-private` para nenhum dos 20.
+  4. **Presença 0/20 online**: tinha expirado naturalmente (mais de 2 minutos desde o
+     `last_seen_at` setado na Ordem 9, comportamento correto do desenho, não um bug) — e, à parte,
+     nenhum dos 20 tinha linha em `advertiser_applications`, pré-requisito que a própria RPC real
+     `sc_touch_advertiser_presence()` exige para funcionar numa sessão autenticada de verdade.
+- Correções aplicadas em produção (projeto mqtzyuusvninahljvvwf), só nos 20 perfis `is_demo`:
+  1. Inserida linha `approved` em `advertiser_drafts` para cada um dos 20, com os novos
+     UF/cidade/bairro/idade; `update sc_public_listings set published_at=now() where is_demo` para
+     redisparar o gatilho — confirmado: os 20 campos saíram corretos.
+  2. Redistribuídos os 20 perfis entre os 20 estados pedidos por Max (RS/MA/RN/GO/SP/PR/MT/ES/RJ/
+     MG/SC/BA/PE/CE/PA/DF/AM/MS/PB/AL), um por perfil, cada um com bairro real da cidade,
+     preservando a mesma categoria/online-offline já atribuída na Ordem 9.
+  3. Migration `20261230100000_demo_catalog_public_badge_grants.sql` (`apply_migration`,
+     `demo_catalog_public_badge_grants`): `grant select (is_demo, verified_badge) on
+     sc_public_listings to anon, authenticated` — só essas duas colunas; confirmado ao vivo
+     simulando `set local role anon` (antes 42501, depois leitura correta).
+  4. 20 imagens PNG abstratas geradas localmente (`supabase/seed/generate_demo_covers.mjs`, sem
+     dependências externas, zlib puro) — ilustrativas, sem nenhuma semelhança com pessoa real, uma
+     cor/matiz distinto por perfil — salvas em `supabase/seed/demo-covers/teste-01..20.png` e
+     versionadas no repositório. Lado do banco já ligado por completo: linha `approved`/
+     `is_cover=true` em `advertiser_media` e `cover_storage_path` preenchido para os 20, usando
+     exatamente o mesmo mecanismo dos 2 anunciantes reais (`sc_public_cover_source`/edge function
+     `catalog-cover`, sem atalho). **Falta só o upload físico dos 20 arquivos** no bucket privado
+     — ação que não precisa de nenhuma chave/segredo (painel do Supabase, igual ao que a Roxane já
+     fez para as contas, ou o script opcional `supabase/seed/demo_cover_photos_seed.mjs` com a
+     service role key só no terminal local de Max) — documentado em
+     `docs/v30-final-homologation-checklist.md` §0 com a tabela exata de 20 caminhos.
+  5. Linha `approved` inserida em `advertiser_applications` para os 20 acompanhantes demo
+     (pré-requisito real da RPC de presença e da política de upload de galeria) — confirmado que
+     `verified()`/`advertiserEligible()` continuam `false` para todos (nenhum tem
+     `sc_identity_reviews`), ou seja, Secret Live real permanece bloqueado por desenho mesmo com
+     essa linha; só habilita o heartbeat de presença e upload de galeria de uma sessão real.
+  6. Presença (`sc_private.advertiser_presence.last_seen_at`) reatualizada para os 10 perfis
+     "online" (TESTE 01–05, 11–15); confirmada expiração natural depois de ~2 minutos sem novo
+     heartbeat durante a própria investigação — documentado como comportamento esperado, não falha.
+- Validação: `sc_catalog_online`/`sc_catalog_identity_verified` reconferidos para os 20 após todas
+  as correções — online/offline corretos no momento do refresh, identidade real ainda separada do
+  selo demo (`identity_verified=false` para os 20, inclusive os `verified_badge=true`); os 2
+  anunciantes reais (Mjunior posição 1 sem expiração, Pedro maia sem posição) seguem intocados;
+  `sc_public_cover_source` resolve corretamente para os 20 (só falta o arquivo físico).
+- Arquivos: `supabase/migrations/20261230100000_demo_catalog_public_badge_grants.sql` (novo),
+  `supabase/seed/generate_demo_covers.mjs` (novo), `supabase/seed/demo-covers/teste-01..20.png`
+  (novos, 20 arquivos), `supabase/seed/demo_cover_photos_seed.mjs` (novo, alternativa local
+  opcional), `docs/v30-integration-contract.md` (§15 novo), `docs/v30-final-homologation-checklist.md`
+  (reescrito com a distribuição real pós-correção e o passo pendente), `docs/demo-homologation-profiles.md`
+  (§8 novo), este log.
+- Não testado / limitações: upload físico das 20 capas (ação humana, fora do SQL, não exige
+  segredo); presença volta a ficar offline se ninguém reconfirmar o heartbeat perto da validação
+  do Codex (comportamento correto, documentado); ProntoID inalterado, sem contratação.
+- Dependências / próximo passo: Max/Roxane sobem os 20 PNGs (checklist §0); Codex revalida a
+  busca geográfica, o selo demonstrativo e as capas.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado — nenhuma mudança de frontend, nenhum custo
+  gerado, ProntoID mantido desativado, anunciantes reais preservados.

@@ -133,3 +133,14 @@ a chave em um arquivo rastreado pelo Git:
   public.sc_admin_remove_demo_profiles();`. Para apagar as 22 contas por completo, usar a Admin API
   (`supabase.auth.admin.deleteUser(id)` para cada `user_id` de `sc_demo_accounts`) — cascade cuida
   do resto (mídia, favoritos, presença, etc.).
+
+## 8. Ordem 10 (27/12/2026) — correções pós-homologação do Codex (#71, commit 55f3118)
+
+UF/bairro/idade dos 20 perfis estavam nulos (um gatilho preexistente de publicação só preenche
+esses campos a partir de `advertiser_drafts` aprovado, que os TESTE nunca tinham); `is_demo`/
+`verified_badge` davam 42501 para visitantes (faltava grant de coluna); as 20 capas davam 404
+(nunca haviam sido ligadas); presença tinha expirado naturalmente. Tudo corrigido em produção —
+detalhe técnico completo em `docs/v30-integration-contract.md` §15 e
+`docs/v30-final-homologation-checklist.md` §0–1. Os 20 perfis agora estão em 20 estados brasileiros
+distintos (tabela na checklist §2). Único passo que resta: upload físico das 20 imagens de capa
+(já geradas em `supabase/seed/demo-covers/`, ligação no banco já pronta) — checklist §0.
