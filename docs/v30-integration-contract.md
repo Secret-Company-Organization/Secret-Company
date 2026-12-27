@@ -274,7 +274,8 @@ exceção, mesmo padrão já usado em todo o projeto desde antes desta rodada.
 8. ~~Gap de cobertura das 4 tabelas de chat~~ — **resolvido nesta rodada**: migration
    `20261126170000_reconstitute_chat_core_tables.sql` reconstitui as 4 tabelas via DDL capturado ao
    vivo (ainda não aplicada, ver item 6).
-9. **Confirmar antes da migration `20261229090000`**: se o frontend lê/escreve `sc_profile_comment_reports`
-   diretamente (fora da RPC `sc_report_profile_comment`), já que essa migration aperta o grant da
-   tabela — ver `docs/pre-production-deployment-plan.md` seção 3. Este agente não pôde inspecionar o
-   frontend nesta rodada (fora de escopo).
+9. ~~Confirmar se o frontend lê/escreve `sc_profile_comment_reports` diretamente~~ — **resolvido**:
+   Roxane verificou o frontend (`dev/v2-experiencia` e `dev/codex-frontend`) e confirmou uso
+   exclusivo da RPC `sc_report_profile_comment`, sem acesso direto à tabela. Compatibilidade também
+   confirmada ao vivo (a RPC é `SECURITY DEFINER`, imune ao hardening de grant). Ver
+   `docs/pre-production-deployment-plan.md` seção 8.
