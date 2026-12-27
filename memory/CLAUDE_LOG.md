@@ -1101,3 +1101,24 @@ Investigação (leitura): `sc_public_listings` **não tem nenhuma coluna de veri
 - Arquivos editados: `docs/pre-production-deployment-plan.md` (marcado como aplicado), este log.
 - PR ou SHA: commit a seguir, push para `dev/claude-backend`; aplicação em si foi direta no Supabase/Railway (sem PR, mesmo padrão da #45).
 - Status: **BACKEND DO SECRET COMPANY EM PRODUÇÃO. 7 migrations aplicadas e validadas, Node redeployado e saudável, zero perda de dado, zero falha. Achado não-crítico registrado (políticas duplicadas em `sc_conversation_reports`, drift fora de qualquer migration rastreada — candidato a cleanup futuro). Achado real sobre verificação de identidade: não há hoje nenhum indicador público de identidade verificada — recomenda-se nova RPC pública mínima numa rodada futura autorizada, para o selo dourado do Codex ter dado real por trás.**
+
+## 27/12/2026 (continuação 8) — Perfis de homologação (issue #66): preparado e testado, SEM inserção em produção
+
+**Escopo**: 20 perfis fictícios (TESTE 01–20) + 2 assinantes (ASSINANTE TESTE 1/2) para homologação do V30, conforme ordem de Max. Nada aplicado/executado em produção nesta rodada — aguardando autorização.
+
+### Entregue
+- `supabase/migrations/20261230090000_demo_homologation_profiles_infrastructure.sql`: colunas `sc_public_listings.is_demo`/`verified_badge`, tabela `sc_demo_accounts`, 3 RPCs staff-only (`aal2`+`sc_is_staff()`): status, ativar/desativar em massa, remover em massa. Testado em container Postgres 17 isolado: rejeição correta sem staff/aal2, toggle afeta só `is_demo`, remoção em cascata sem violar FK, listing real nunca tocado.
+- `supabase/seed/demo_profiles_seed.mjs`: cria as 22 contas via Admin API (idempotente) + 20 listings + presença online para 10; senhas só impressas uma vez no terminal, nunca em arquivo/commit. Sem `--activate`, tudo fica `published=false` (invisível).
+- `docs/demo-homologation-profiles.md`: contas (sem senha), distribuição, cenários por funcionalidade, procedimento de ativação/remoção, e 3 pendências que só Max decide (nível de visibilidade pública vs. restrita a testadores; sandbox de verificação para os 2 assinantes teste; autorização para rodar o seed em produção).
+
+### Decisões de segurança (por construção, não por checagem extra)
+- `verified_badge` é só um campo de exibição, nunca escrito a partir de `sc_identity_reviews`/`identity_verification_requests` — nenhuma verificação real é falsificada.
+- Contas demo nunca recebem `sc_identity_reviews` real nem `advertiser_applications` aprovada → `advertiserEligible()` (`apps/api/server.js`) sempre nega → impossível essas contas hospedarem uma sala real do Secret Live: elimina por construção o risco de "transmissão simulada perante visitantes reais".
+- "Online/offline" interpretado como o indicador de presença existente (`sc_private.advertiser_presence`), não uma sala ativa — reaproveita mecanismo já existente, zero código novo.
+- "Destaque" reaproveita `sc_assign_home_featured()` já existente, sem mecanismo paralelo.
+- Visibilidade: perfis ativados ficam `published=true` e aparecem pelo mesmo caminho público de qualquer anunciante real (claramente rotulados "TESTE NN"/"[PERFIL DEMONSTRATIVO]") — alternativa mais restrita (visível só a testadores) exigiria alterar ~8 RPCs públicas já testadas; não implementada, fica como decisão pendente de Max (documentada).
+
+### Encerramento
+- Nenhuma alteração em produção; nenhuma conta/dado real tocado; nenhum custo gerado.
+- Arquivos: migration, seed script, docs, este log — commit a seguir, push para `dev/claude-backend`.
+- Status: **pronto para autorização de Max.** Sem autorização adicional, nada será inserido em produção.
