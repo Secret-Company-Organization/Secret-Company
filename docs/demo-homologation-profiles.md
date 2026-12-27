@@ -65,14 +65,30 @@ script) para exercitar os filtros da Busca V30.
 | Estatísticas | `sc_advertiser_stats()` logado como um TESTE NN mostra views/favoritos/mensagens reais gerados no teste |
 | Salas Secret Live | **Não** testar com os 20 TESTE — usar uma conta já elegível e verificada de verdade (fora deste lote), por design (seção 3) |
 
-## 5. Procedimento (quando Max autorizar)
+## 5. Procedimento — execução local por Max (a chave nunca deve passar por este agente)
 
-```
-cd apps/api   # ou raiz do repo, onde supabase/seed estiver acessível
-SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node supabase/seed/demo_profiles_seed.mjs --activate
-```
-Copiar as 22 senhas impressas no terminal para um cofre (1Password/etc.) — nunca para um arquivo do
-repositório. Rodar de novo sem `--activate` é idempotente (pula e-mails já existentes).
+A `SUPABASE_SERVICE_ROLE_KEY` de produção dá acesso total ao banco (ignora RLS). Por isso este
+agente não deve manuseá-la, e o script deve ser executado por Max, localmente, sem nunca escrever
+a chave em um arquivo rastreado pelo Git:
+
+1. Pegue a `service_role key` real só no painel do Supabase (Project Settings → API) — nunca cole
+   a chave no chat ou em qualquer arquivo do repositório.
+2. Rode o comando abaixo em um terminal local, passando a chave **só como variável de ambiente da
+   própria chamada** (nunca em `.env` versionado; `.gitignore` deste repositório já exclui
+   `.env`/`.env.*`, mas o jeito mais seguro continua sendo nunca escrevê-la em arquivo):
+   ```
+   cd apps/api   # ou raiz do repo, onde supabase/seed estiver acessível
+   SUPABASE_URL=https://mqtzyuusvninahljvvwf.supabase.co SUPABASE_SERVICE_ROLE_KEY=<cole aqui, só no terminal> node supabase/seed/demo_profiles_seed.mjs --activate
+   ```
+3. Copie as 22 senhas impressas no terminal para um cofre (1Password/etc.) — nunca para um arquivo
+   do repositório, nunca para o chat.
+4. Feche o terminal/limpe o histórico do shell depois (`history -c` ou equivalente), já que a chave
+   ficou visível no comando digitado.
+5. Rodar de novo sem `--activate` é idempotente (pula e-mails já existentes) — útil para
+   reexecutar caso algo falhe no meio.
+6. Avise aqui quando terminar, com a contagem de contas criadas (não a chave) — este agente então
+   valida os 20 perfis publicamente e a contagem de contas, só com leitura (sem jamais precisar da
+   chave).
 
 ## 6. Pendências exclusivas de Max
 
@@ -92,6 +108,15 @@ repositório. Rodar de novo sem `--activate` é idempotente (pula e-mails já ex
    uma escolha deste agente) nem existe em nenhuma ferramenta MCP do Supabase (por desenho, essa
    chave nunca é exposta). **Caminho recomendado**: Max roda o comando da seção 5 localmente, com a
    sua própria cópia da service role key — nenhuma outra ação é necessária deste lado.
+4. **Achado confirmado em 27/12/2026 — `verified_badge` NÃO está (e não deve ser confundido com)
+   verificação real**: consulta direta mostrou que os 2 anunciantes reais (Mjunior, Pedro maia),
+   ambos genuinamente `identity_verified=true`/`age_verified=true` em `sc_identity_reviews`, têm
+   `verified_badge=false` — porque essa coluna é exclusivamente decorativa/demo, nunca escrita a
+   partir de dados reais de KYC. **Atenção para o Codex**: usar `verified_badge` como "o" selo
+   verificado geral do produto faria anunciantes reais verificados aparecerem como não-verificados.
+   Ele deve ser lido só para linhas `is_demo=true` (os 10 perfis TESTE 11–20). Para um selo público
+   real ligado a `sc_identity_reviews`, é necessária uma RPC pública nova e dedicada (recomendação
+   já registrada desde a aplicação em produção do backend, issue #66, item 6) — não existe hoje.
 
 ## 7. Remoção/desativação coletiva
 - Pausar sem apagar: `select public.sc_admin_set_demo_profiles_active(false);` (staff, aal2).

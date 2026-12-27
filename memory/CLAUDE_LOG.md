@@ -1167,3 +1167,41 @@ ProntoID Sandbox só se disponível/sem custo (senão não simular).
 - Arquivos: `docs/demo-homologation-profiles.md` (atualizado), este log.
 - Status: **migration em produção, validada. Criação das contas aguardando a service role key —
   ação recomendada para Max, fora do alcance seguro desta sessão.**
+
+## 27/12/2026 (continuação 11) — 4 pendências da issue #66: orientação de credencial, revisão ProntoID (#28), achado real sobre "verificado"
+
+### 1) Orientação para Max rodar o seed localmente, sem expor a chave
+`docs/demo-homologation-profiles.md` §5 reescrita: chave só como variável de ambiente da própria
+chamada do terminal (nunca em arquivo versionado), senhas impressas só uma vez e guardadas em
+cofre, `history -c` após o comando. Adicionado `.gitignore` na raiz do repositório (não existia
+nenhum) cobrindo `.env`/`.env.*` como rede de segurança adicional. Este agente não solicitou nem
+recebeu a chave em nenhum momento.
+
+### 2) Execução do seed — ainda não feita
+Depende da ação de Max (item 1). Assim que ele confirmar que rodou, este agente valida os 20
+perfis (contagem, publicação, categorias) só por leitura, sem precisar da chave.
+
+### 3) Revisão de prontidão do ProntoID (#28) — novo arquivo `docs/prontoid-deployment-readiness.md`
+Confirmado por leitura: migration `20261223150000` segue não aplicada em produção (tabelas não
+existem); código já integrado desde PR #30–#33, sempre com flag desligada; não há caminho de
+código para modo "ao vivo" (sandbox obrigatório quando habilitado). **Achado aberto nunca
+corrigido**: `sc_create_prontoid_session` é `grant`ada a `authenticated` — qualquer usuário pode
+reservar uma vaga de cota direto, sem passar pelo `apps/api` (sinalizado desde a PR #33, nunca
+corrigido). Webhook de KYC segue recusando tudo (`PRONTOID_KYC_SIGNATURE_CONFIRMED=false`) até
+confirmação do esquema de assinatura com a própria ProntoID (dependência externa). Sem caminho de
+cobrança: sandbox obrigatório, idade com 100/mês grátis (recusa ao exceder, nunca cobra), KYC
+cap=0 por padrão. Preparado o roteiro de implantação (7 passos) — **nada aplicado**, aguardando
+autorização específica e separada de Max.
+
+### 4) Achado real — indicador "verificado" não está ligado a verificação real
+Consulta direta confirmou: os 2 anunciantes reais (identity_verified=true de verdade) têm
+`verified_badge=false` — a coluna nova é só para os 10 perfis demo "Verificado", nunca escrita a
+partir de `sc_identity_reviews`. Risco documentado para o Codex: não tratar `verified_badge` como
+selo geral do produto (faria reais verificados parecerem não-verificados); só usar para
+`is_demo=true`. Selo público real ligado a dado de KYC segue como recomendação pendente (sem RPC
+hoje), já registrada antes.
+
+### Encerramento
+Nenhuma alteração em produção nesta parte (só leitura e documentação). Arquivos: `.gitignore` (novo),
+`docs/demo-homologation-profiles.md` (atualizado), `docs/prontoid-deployment-readiness.md` (novo),
+este log.
