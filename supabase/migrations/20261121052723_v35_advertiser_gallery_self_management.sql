@@ -1,0 +1,3 @@
+-- RECONSTRUCTED from supabase_migrations.schema_migrations.statements. Already live; do not reapply.
+-- See docs/migrations-reconciliation-45.md.
+alter table public.advertiser_media add column if not exists display_order integer not null default 0, add column if not exists is_cover boolean not null default false;create unique index if not exists advertiser_media_one_cover on public.advertiser_media(user_id) where is_cover;grant update(display_order,is_cover) on public.advertiser_media to authenticated;create policy "owner organize gallery" on public.advertiser_media for update to authenticated using ((select auth.uid())=user_id) with check ((select auth.uid())=user_id);
