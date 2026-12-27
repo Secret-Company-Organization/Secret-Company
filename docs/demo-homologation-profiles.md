@@ -40,13 +40,12 @@ script) para exercitar os filtros da Busca V30.
 - **"Online"/"offline" nos 20 perfis é o indicador de presença** (`sc_private.advertiser_presence`,
   o ponto verde do catálogo), não uma sala do Secret Live — mecanismo já existente, zero código novo.
 - **"Destaque" usa a RPC real `sc_assign_home_featured`**, sem nenhum mecanismo paralelo.
-- **Visibilidade pública**: os 20 cartões ficam com `published=true` quando ativados (mesmo caminho
-  real de RLS/catálogo que qualquer anunciante publicado) — aparecem na página inicial/Busca V30
-  para qualquer visitante, mas **claramente identificados** (`stage_name` "TESTE NN" + bio com
-  `[PERFIL DEMONSTRATIVO]`), nunca de forma enganosa. Se Max preferir que fiquem visíveis só para
-  contas de homologação autorizadas (não para o público geral), isso exige alterar ~8 RPCs públicas
-  já testadas (`sc_catalog_online`, `sc_public_gallery_items` etc.) para checar um allowlist de
-  testador — **decisão pendente de Max**, não implementada nesta rodada (ver seção 6).
+- **Visibilidade pública — decidido por Max em 27/12/2026**: os 20 cartões ficam com `published=true`
+  quando ativados (mesmo caminho real de RLS/catálogo que qualquer anunciante publicado) — aparecem
+  na vitrine, nos Destaques, na Busca V30 e nas categorias demonstrativas Online/Offline do Secret
+  Life, para qualquer visitante, **claramente identificados** (`stage_name` "TESTE NN" + bio com
+  `[PERFIL DEMONSTRATIVO]`), sem possibilidade de confusão com acompanhantes reais, sem representar
+  verificação de identidade real, transmissão ativa ou disponibilidade para contratação (ver acima).
 
 ## 4. Cenários de homologação (reaproveitam os mesmos perfis em todas as telas)
 
@@ -74,15 +73,17 @@ repositório. Rodar de novo sem `--activate` é idempotente (pula e-mails já ex
 
 ## 6. Pendências exclusivas de Max
 
-1. **Confirmar o nível de visibilidade pública** (seção 3, último parágrafo): catálogo público para
-   todo visitante (implementado, menor risco/escopo) vs. restrito a contas de homologação
-   (requereria alterar ~8 RPCs públicas já testadas — escopo maior, não implementado).
+1. ~~Confirmar o nível de visibilidade pública~~ — **decidido em 27/12/2026**: visibilidade pública
+   em produção (vitrine, Destaques, Busca V30, categorias demonstrativas Online/Offline do Secret
+   Life), conforme já implementado (seção 3).
 2. **Contas de assinante de teste e verificação**: hoje `teste.assinante01/02` ficam **sem**
    `sc_identity_reviews` (não verificadas) — não falsificamos KYC. Isso bloqueia testar fluxos que
    exigem `sc_is_verified_subscriber()` (contato, galeria). Se a Prontoid tiver um modo
    sandbox/teste genuíno, essas 2 contas podem passar por ele de verdade; senão, ficam limitadas aos
-   fluxos não-verificados.
+   fluxos não-verificados. **Ainda pendente.**
 3. **Autorizar a execução do script** contra produção (seção 5) — nada foi inserido ainda.
+   **Ainda pendente** (a autorização de visibilidade pública define o design; a inserção em si
+   requer uma ordem própria, por envolver criação de contas reais e alteração de schema em produção).
 
 ## 7. Remoção/desativação coletiva
 - Pausar sem apagar: `select public.sc_admin_set_demo_profiles_active(false);` (staff, aal2).

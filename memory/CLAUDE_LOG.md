@@ -1122,3 +1122,17 @@ Investigação (leitura): `sc_public_listings` **não tem nenhuma coluna de veri
 - Nenhuma alteração em produção; nenhuma conta/dado real tocado; nenhum custo gerado.
 - Arquivos: migration, seed script, docs, este log — commit a seguir, push para `dev/claude-backend`.
 - Status: **pronto para autorização de Max.** Sem autorização adicional, nada será inserido em produção.
+
+## 27/12/2026 (continuação 9) — Decisão de Max registrada: visibilidade pública dos perfis demonstrativos (issue #66)
+
+Max autorizou a **visibilidade pública** dos 20 perfis TESTE em produção (vitrine, Destaques, Busca
+V30, categorias demonstrativas Online/Offline do Secret Life), claramente identificados como
+PERFIL DEMONSTRATIVO, sem representar verificação real, transmissão ativa ou disponibilidade para
+contratação. Isso resolve a pendência 1 de `docs/demo-homologation-profiles.md` (confirma o design
+já implementado na migration/seed — nenhuma mudança de código necessária).
+
+**Ainda não autorizado**: inserção real em produção (rodar `supabase/seed/demo_profiles_seed.mjs`
+e aplicar a migration contra o projeto) e a decisão sobre verificação sandbox dos 2 assinantes
+teste (pendências 2 e 3 do mesmo documento). Nenhuma ação em produção nesta rodada.
+
+Arquivos: `docs/demo-homologation-profiles.md` (seções 3 e 6 atualizadas), este log.
