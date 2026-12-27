@@ -1289,3 +1289,34 @@ HEAD local. Processos `git-credential-manager.exe` travados finalizados.
 ### Encerramento
 Única alteração em produção nesta rodada: a função nova (sem risco, sem dado alterado). Arquivos:
 `docs/v30-integration-contract.md` (seção 13 finalizada), este log.
+
+## 27/12/2026 (continuação 14) — Checklist definitivo de homologação; seed ainda pendente de Max (issue #66)
+
+**Ordem de Max, a partir do commit 771e90b**: priorizar o seed (orientando credencial local),
+validar distribuição dos 20 TESTE, disponibilizar acessos com segurança, confirmar integrações já
+vivas (sem repetir auditoria), reconfirmar indicador real separado do demo, entregar checklist
+definitivo. ProntoID seguir desativado.
+
+### 1) Seed — confirmado ainda não executado
+`sc_demo_accounts`=0, perfis `is_demo`=0 em produção. Orientação já documentada
+(`docs/demo-homologation-profiles.md` §5) reiterada no novo checklist; aguardando Max rodar
+localmente (chave nunca passa por este agente). Itens 2/3 da ordem ficam bloqueados até lá.
+
+### 2) Integrações — confirmação leve (não repete a auditoria de 27/12 "continuação 7")
+Checado ao vivo: 10 gatilhos de notificação ativos, Realtime com as 3 tabelas esperadas, RPCs de
+favoritos/estatísticas/galeria(2)/moderação(7)/auditoria(2)/planos-quota(3) presentes com grant
+correto. Tudo igual ao estado já validado e reportado na aplicação original.
+
+### 3) Indicador real de identidade — reconfirmado, separado do demo
+`sc_catalog_identity_verified`: os 2 anunciantes reais → `true`; `verified_badge` (decorativo)
+→ `false` para eles (correto, coluna é exclusiva dos perfis demo). Separação confirmada pela
+própria leitura cruzada.
+
+### 4) Entregue: `docs/v30-final-homologation-checklist.md`
+Consolida: passo pendente (seed), tabela de distribuição dos 20 TESTE por categoria/tela, 
+procedimento seguro de entrega de acesso ao Codex (cofre, nunca issue/commit/chat), tabela de
+integrações já vivas, status do ProntoID, checklist final de assinatura para Codex/Max.
+
+### Encerramento
+Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arquivo novo:
+`docs/v30-final-homologation-checklist.md`; este log.
