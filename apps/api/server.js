@@ -348,6 +348,19 @@ async function audit(roomId,actor,event){
  const {error}=await db.from('sc_live_audit_events').insert({room_id:roomId,actor_id:actor,event_type:event});
  if(error)console.error('Secret Live audit failure',error.code);
 }
+// sc_live_participants existed since the original schema (migration 20261121070157) but nothing
+// ever wrote to it — issue #66 audit finding. Tracked best-effort alongside token minting: never
+// blocks or fails the media flow itself (same fire-and-forget pattern as audit() above), since
+// this is bookkeeping for moderation/stats, not an authorization gate.
+async function touchParticipant(roomId,userId,role){
+ const {error}=await db.from('sc_live_participants').upsert({room_id:roomId,user_id:userId,role,joined_at:new Date().toISOString(),left_at:null},{onConflict:'room_id,user_id'});
+ if(error)console.error('Secret Live participant tracking failure',error.code);
+}
+async function mintAndTrack(room,userId,host){
+ const token=await mintRoomToken(room,userId,host);
+ await touchParticipant(room.id,userId,host?'host':'viewer');
+ return token;
+}
 async function acceptedRequest(roomId){
  const {data,error}=await db.from('sc_live_private_requests').select('viewer_id,requested_minutes').eq('room_id',roomId).eq('status','accepted').maybeSingle();
  if(error)throw error;
@@ -382,6 +395,8 @@ async function disconnectEndedRoom(room){
   const {error}=await db.from('sc_live_private_requests').update({status:'completed'}).eq('room_id',room.id).eq('status','accepted');
   if(error)throw error;
  }
+ const {error:participantError}=await db.from('sc_live_participants').update({left_at:new Date().toISOString()}).eq('room_id',room.id).is('left_at',null);
+ if(participantError)console.error('Secret Live participant tracking failure',participantError.code);
 }
 async function endRoom(room,actor){
  const now=new Date().toISOString();
@@ -454,7 +469,7 @@ async function handleMedia(req,res,user){
    if(error)throw error;
    if(!data)return fail(res,404,'Room unavailable');
   }
-  return send(res,200,await mintRoomToken(room,user.id,false));
+  return send(res,200,await mintAndTrack(room,user.id,false));
  }
  if(!host)return fail(res,403,'Only the host may publish media');
  if(room.mode==='private'&&!(await verified(privateRequest.viewer_id)))return fail(res,403,'Viewer not eligible');
@@ -477,11 +492,11 @@ async function handleMedia(req,res,user){
   await audit(room.id,user.id,'media_live');
   return send(res,200,{status:'live'});
  }
- if(onAir(room))return send(res,200,await mintRoomToken(room,user.id,true));
+ if(onAir(room))return send(res,200,await mintAndTrack(room,user.id,true));
  if(room.status==='live')return fail(res,409,'Room expired');
  if(room.provider_room_name){
   if(Date.parse(room.media_expires_at)<=Date.now())return fail(res,409,'Room expired');
-  return send(res,200,await mintRoomToken(room,user.id,true));
+  return send(res,200,await mintAndTrack(room,user.id,true));
  }
  const name='sc-'+room.id;
  await provider.createRoom({name,emptyTimeout:60,departureTimeout:20,maxParticipants:room.mode==='private'?2:50});
@@ -490,12 +505,12 @@ async function handleMedia(req,res,user){
  if(error)throw error;
  if(!data){
   const current=await withMediaRoom(room.id);
-  if(current?.provider_room_name===name&&activeRoomStates.includes(current.status)&&Date.parse(current.media_expires_at)>Date.now())return send(res,200,await mintRoomToken(current,user.id,true));
+  if(current?.provider_room_name===name&&activeRoomStates.includes(current.status)&&Date.parse(current.media_expires_at)>Date.now())return send(res,200,await mintAndTrack(current,user.id,true));
   await deleteProviderRoom(name);
   return fail(res,409,'Room already changed');
  }
  await audit(room.id,user.id,'media_prepared');
- return send(res,200,await mintRoomToken(data,user.id,true));
+ return send(res,200,await mintAndTrack(data,user.id,true));
 }
 
 let sweeping=false;
@@ -613,6 +628,23 @@ http.createServer(async (req,res) => {
    }
    if(!activeRoomStates.includes(room.status)||!(await endRoom(room,user.id)))return fail(res,409,'Room already changed');
    return send(res,200,{id:room.id,status:'ended',mediaEnabled});
+  }
+  if (req.url === '/v1/live/reports' && req.method === 'POST') {
+   const input=await body(req);
+   if(!uuid(input.roomId))return fail(res,400,'Invalid room');
+   const reason=typeof input.reason==='string'?input.reason.trim():'';
+   if(reason.length<5||reason.length>500)return fail(res,400,'Reason must be 5-500 characters');
+   const room=await withMediaRoom(input.roomId);
+   if(!room)return fail(res,404,'Room not found');
+   if(room.advertiser_id!==user.id){
+    const {data:participant,error:participantError}=await db.from('sc_live_participants').select('user_id').eq('room_id',room.id).eq('user_id',user.id).maybeSingle();
+    if(participantError)throw participantError;
+    if(!participant)return fail(res,403,'Only room participants may report this room');
+   }
+   const {data,error}=await db.from('sc_live_reports').insert({room_id:room.id,reporter_id:user.id,reason}).select('id,status,created_at').single();
+   if(error)throw error;
+   await audit(room.id,user.id,'room_reported');
+   return send(res,201,data);
   }
   return fail(res,404,'Not found');
  } catch(e) {

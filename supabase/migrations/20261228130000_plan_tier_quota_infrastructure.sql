@@ -33,7 +33,7 @@ revoke all on public.sc_plan_media_quota from anon, authenticated;
 create or replace function public.sc_admin_set_advertiser_tier(p_user_id uuid, p_tier text, p_expires_at timestamptz default null)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
-  if auth.uid() is null or not public.sc_is_staff() then
+  if auth.uid() is null or coalesce((select auth.jwt()->>'aal'),'') <> 'aal2' or not public.sc_is_staff() then
     raise exception 'not authorized' using errcode = '42501';
   end if;
   if p_tier not in ('gratuito','premium') then

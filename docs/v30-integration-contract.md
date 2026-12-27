@@ -167,7 +167,93 @@ Contadores reais, zerados até existir evento de verdade — nada fabricado.
   `sc_advertiser_favorites`) nascem vazias; os números só existem quando o frontend efetivamente
   chamar essas RPCs.
 
-## 9. O que depende exclusivamente de autorização/decisão de Max
+## 10. Moderação de denúncias, participantes do Secret Live e status de quota — infraestrutura pronta, preparada, não aplicada (issue #66, rodada 29/12/2026)
+Migrations preparadas, **não aplicadas**: `supabase/migrations/20261126170000_reconstitute_chat_core_tables.sql`,
+`supabase/migrations/20261229090000_reports_moderation_and_audit_visibility.sql`,
+`supabase/migrations/20261229092000_media_quota_status_rpc.sql`. Mais a edição (também não implantada)
+de `apps/api/server.js` (requer redeploy do serviço Node, não é migration Supabase).
+
+- **Denúncia de conversa (Assinante/Acompanhante)**: `sc_conversation_reports` tinha RLS habilitada
+  sem nenhuma política — a submissão de denúncia estava **de fato quebrada** em produção. Corrigido:
+  insert direto na tabela (ou via RPC própria, se o frontend preferir expor uma) agora funciona para
+  qualquer participante da conversa. Owner só lê a própria denúncia.
+- **Denúncia de comentário de perfil**: `sc_profile_comment_reports` já funcionava via
+  `sc_report_profile_comment(p_comment_id, p_reason)` (RPC já existente, sem mudança de assinatura).
+  O que mudou foi o grant de tabela (antes `GRANT ALL` a `anon`+`authenticated`, agora só `SELECT` a
+  `authenticated`, com política de leitura só do próprio denunciante) — hardening, não é breaking
+  change para quem já usa a RPC.
+- **Denúncia de sala do Secret Live (nova)**: `POST /v1/live/reports` (Node, `apps/api/server.js`) —
+  body `{roomId, reason}` (reason 5–500 chars); exige ser o anfitrião ou ter participado da sala
+  (ver participantes abaixo); `403` se não participou, `404` se a sala não existir, `201` com
+  `{id, status, created_at}` em sucesso. Antes desta rodada **não existia nenhum caminho de
+  submissão** para denúncia de sala.
+- **Fila/decisão administrativa (Administrativo), todas staff-only com aal2 (2FA) obrigatório**:
+  `sc_admin_conversation_reports_queue(p_status='open')`,
+  `sc_admin_conversation_report_messages(p_report_id, p_limit=50)`,
+  `sc_admin_resolve_conversation_report(p_report_id, p_decision, p_note=null)` (`decision` em
+  `'resolved'|'dismissed'`),
+  `sc_admin_profile_comment_reports_queue(p_status='open')`,
+  `sc_admin_resolve_profile_comment_report(p_report_id, p_decision, p_note=null)`,
+  `sc_admin_live_reports_queue(p_status='pending')`,
+  `sc_admin_resolve_live_report(p_report_id, p_decision, p_note=null)`. Resolver qualquer denúncia
+  notifica o denunciante (`kind='report_resolved'`, `payload.domain` em
+  `'conversation'|'profile_comment'|'live_room'`).
+- **Auditoria para o Administrativo (bonus, não pedido explicitamente mas lacuna encontrada)**:
+  `sc_admin_listing_audit(p_user_id=null, p_limit=100)` e `sc_admin_live_audit_events(p_room_id=null,
+  p_limit=100)` — essas tabelas já existiam e já eram escritas, mas não tinham nenhuma RPC de leitura
+  para staff; agora têm.
+- **Participantes do Secret Live (correção de funcionalidade adormecida)**: `sc_live_participants`
+  existia desde a primeira migration do Secret Live mas **nunca foi escrito por nada no projeto**.
+  Agora toda entrada/saída de sala (viewer ou host, em qualquer dos 5 pontos de `handleMedia`) grava
+  `joined_at`/`left_at`. Isso também é o que torna o `403` de `/v1/live/reports` confiável (checa se
+  o chamador é host ou tem linha em `sc_live_participants` para aquela sala).
+- **`public.sc_my_media_quota_status()`** → linhas `{media_type: 'image'|'video', used, max_allowed,
+  tier}` — chamar na tela de upload de mídia do Acompanhante para mostrar "X de Y usados" antes de
+  tentar o envio (o próprio `INSERT` em `advertiser_media` já é a fonte de verdade/bloqueio real, via
+  o gatilho de `sc_plan_media_quota` da rodada anterior; esta RPC é só para a UI mostrar o número
+  com antecedência). `max_allowed=null` significa "sem limite" (nenhuma linha de quota configurada
+  para o tier efetivo) — mesmo comportamento "preservar acesso atual" do item 3.
+- Testado em container isolado (8 cenários + 2 checagens de aal2 isoladas, ver
+  `memory/CLAUDE_LOG.md` 29/12): ver `docs/pre-production-deployment-plan.md` seção 7 para a lista
+  completa.
+- **Atenção antes de integrar `sc_profile_comment_reports` diretamente no frontend**: se V30 hoje lê
+  ou escreve essa tabela diretamente (fora da RPC `sc_report_profile_comment`), confirmar com Max
+  antes da aplicação da migration 6 — ver `docs/pre-production-deployment-plan.md` seção 3.
+
+## 11. Mapa por tela — função/API/RPC/evento disponível para cada uma (consolidado)
+
+| Tela | Fonte de dados | Ação do usuário | RPC / rota | Evento Realtime |
+|---|---|---|---|---|
+| Assinante — Catálogo/busca | `sc_public_listings`, `sc_catalog_online`, `sc_catalog_specialty_*` | navegar/filtrar | SELECT direto (RLS pública) | — |
+| Assinante — Perfil do anúncio | `sc_public_listings`, `sc_public_contact_links`, `sc_public_profile_comments`, `sc_public_listing_sensitive_attributes` | abrir perfil | `sc_track_profile_view(listing_id)` ao carregar | — |
+| Assinante — Contato | `sc_public_contact_links` | revelar contato | `sc_public_contact_links` + `sc_track_contact_click(listing_id)` | — |
+| Assinante — Favoritos | `sc_advertiser_favorites` | favoritar/listar | `sc_toggle_favorite(listing_id)`, `sc_my_favorites()` | — |
+| Assinante — Chat | `sc_conversations`, `sc_conversation_messages` | enviar/ler mensagem | `INSERT` direto (RLS) | `postgres_changes` em `sc_conversation_messages` filtrado por `conversation_id` |
+| Assinante — Denunciar conversa | `sc_conversation_reports` | denunciar | `INSERT` direto (RLS participante) | — |
+| Assinante — Denunciar comentário | `sc_profile_comment_reports` | denunciar | `sc_report_profile_comment(comment_id, reason)` | — |
+| Assinante/Acompanhante — Notificações | `sc_notifications` | ler/marcar lida | `sc_my_notifications()`, `sc_unread_notification_count()`, `sc_mark_notification_read(id)`, `sc_mark_all_notifications_read()` | `postgres_changes` em `sc_notifications` filtrado por `user_id` |
+| Acompanhante — Meu perfil/autosserviço | `advertiser_applications`, listing próprio | editar | `sc_set_advertiser_{bio,specialty,contact_channel,contact_consent,self_service_fields}`, `sc_submit_advertiser_draft` | — |
+| Acompanhante — Galeria/mídia | `advertiser_media` | upload | fluxo `catalog-gallery` (edge function, exige assinante verificado p/ leitura; upload próprio do anunciante) + `sc_my_media_quota_status()` p/ exibir limite | — |
+| Acompanhante — Estatísticas | `sc_profile_interactions`, `sc_advertiser_favorites`, conversas, `sc_live_*` | abrir painel | `sc_advertiser_stats()` | — |
+| Acompanhante — Meu plano | `sc_advertiser_plan` | consultar | `sc_my_plan()` | — |
+| Acompanhante — Secret Live (host) | `sc_live_rooms`, `sc_live_participants` | abrir/encerrar sala | `POST /v1/live/rooms/public`, `POST /v1/live/media/{start,activate}`, `POST /v1/live/rooms/end`, `GET /v1/live/rooms/mine` | — |
+| Assinante — Secret Live (espectador) | `sc_live_rooms` | assistir/pedir privado | `GET /v1/live/public-directory`, `POST /v1/live/media/join`, `POST /v1/live/private-requests` | — |
+| Assinante/Acompanhante — Denunciar sala | `sc_live_reports` | denunciar | `POST /v1/live/reports` | — |
+| Assinante/Acompanhante — Suporte | `sc_subscriber_tickets`/mensagens | abrir/responder ticket | RPCs de suporte já existentes (`sc_admin_support_*` para staff; autosserviço já existente para o usuário) | `sc_notifications` (`support_reply`) |
+| Administrativo — Fila de documentos/identidade | `identity_verification_requests` | aprovar/recusar | `sc_admin_document_queue`, `sc_admin_decide_comment`, `sc_review_media` (já existentes) | — |
+| Administrativo — Moderação (casos/apelos) | `sc_moderation_cases`, `sc_advertiser_appeals` | decidir | `sc_admin_*` já existentes | `sc_notifications` (`moderation_case_resolution`/`appeal_decision`) |
+| Administrativo — Fila de denúncias (conversa) | `sc_conversation_reports` | revisar/resolver | `sc_admin_conversation_reports_queue`, `sc_admin_conversation_report_messages`, `sc_admin_resolve_conversation_report` | `sc_notifications` (`report_resolved`) |
+| Administrativo — Fila de denúncias (comentário) | `sc_profile_comment_reports` | revisar/resolver | `sc_admin_profile_comment_reports_queue`, `sc_admin_resolve_profile_comment_report` | `sc_notifications` (`report_resolved`) |
+| Administrativo — Fila de denúncias (Secret Live) | `sc_live_reports` | revisar/resolver | `sc_admin_live_reports_queue`, `sc_admin_resolve_live_report` | `sc_notifications` (`report_resolved`) |
+| Administrativo — Auditoria de listagem | `sc_listing_audit` | consultar | `sc_admin_listing_audit(user_id, limit)` | — |
+| Administrativo — Auditoria Secret Live | `sc_live_audit_events` | consultar | `sc_admin_live_audit_events(room_id, limit)` | — |
+| Administrativo — Planos/tiers | `sc_advertiser_plan` | atribuir tier | `sc_admin_set_advertiser_tier(user_id, tier, expires_at)` | — |
+| Administrativo — Destaque na home | `home_featured_position` | atribuir posição | `sc_assign_home_featured` (já existente) | — |
+
+Toda RPC `sc_admin_*` desta tabela exige staff (`sc_is_staff()`) **e** segundo fator (`aal2`) — sem
+exceção, mesmo padrão já usado em todo o projeto desde antes desta rodada.
+
+## 12. O que depende exclusivamente de autorização/decisão de Max
 1. ~~Aplicar a migration + redeploy da edge function do item #45~~ — **feito em 2026-12-27**, com
    autorização expressa de Max.
 2. Confirmar se "Destaque" (tier comercial) exige Premium ativo, e o que acontece com o destaque se o
@@ -178,19 +264,17 @@ Contadores reais, zerados até existir evento de verdade — nada fabricado.
 5. Ativar "Leaked Password Protection" no Auth do Supabase (achado do advisor de segurança desta
    etapa, `get_advisors`; é um toggle de configuração, sem deploy, zero risco — recomendado, mas é
    uma mudança de configuração do projeto e por isso fica para Max decidir/aplicar).
-6. **Autorizar a aplicação em produção das 4 migrations preparadas nesta rodada**
-   (`20261228100000`, `20261228110000`, `20261228120000`, `20261228130000`) — nenhuma foi aplicada;
-   todas testadas isoladamente (ver `memory/CLAUDE_LOG.md`).
+6. **Autorizar a aplicação em produção das 7 migrations + o redeploy do Node preparados até agora**
+   (`20261126170000`, `20261228100000`, `20261228110000`, `20261228120000`, `20261228130000`,
+   `20261229090000`, `20261229092000`, mais `apps/api/server.js`) — nenhuma foi aplicada; sequência
+   definitiva, backup e rollback em `docs/pre-production-deployment-plan.md`.
 7. Atribuir o primeiro tier/quota real em `sc_advertiser_plan`/`sc_plan_media_quota` quando Max
    decidir os números do item 3 — até lá a infraestrutura fica tecnicamente pronta e sem nenhum
    efeito (ver item 3 acima).
-8. **Gap de cobertura, ainda não resolvido**: `sc_conversations`, `sc_conversation_messages`,
-   `sc_conversation_blocks` e `sc_conversation_reports` existem em produção e têm política RLS
-   alterada na migration `20261126175136`, mas o `CREATE TABLE` original delas não existe em
-   nenhuma migration local nem no ledger remoto (60 versões cobertas, nenhuma contém a criação).
-   Diferente do caso das 22 migrations já recuperadas em `docs/migrations-reconciliation-45.md`
-   (essas tinham `statements` recuperável no ledger), aqui não há nada a recuperar — a única fonte
-   é o schema ao vivo, já extraído via `information_schema`/`pg_policies` nesta rodada. Não é um
-   risco de segurança (RLS e comportamento estão corretos e testados), é só uma lacuna de
-   documentação/reprodutibilidade. Fica para Max decidir se vale escrever uma migration
-   "reconstituída" (mesmo padrão das 22 já feitas) numa rodada futura.
+8. ~~Gap de cobertura das 4 tabelas de chat~~ — **resolvido nesta rodada**: migration
+   `20261126170000_reconstitute_chat_core_tables.sql` reconstitui as 4 tabelas via DDL capturado ao
+   vivo (ainda não aplicada, ver item 6).
+9. **Confirmar antes da migration `20261229090000`**: se o frontend lê/escreve `sc_profile_comment_reports`
+   diretamente (fora da RPC `sc_report_profile_comment`), já que essa migration aperta o grant da
+   tabela — ver `docs/pre-production-deployment-plan.md` seção 3. Este agente não pôde inspecionar o
+   frontend nesta rodada (fora de escopo).
