@@ -32,7 +32,15 @@
  background:radial-gradient(ellipse at top left,#30241a,transparent 60%),#100f12;
  border:1px solid #675338; border-radius:22px; line-height:1.6; color:#e3dad1;
 }
-#anunciar h1 { font:500 clamp(36px,5vw,68px)/1.07 'Playfair Display',serif; color:#f6deb1; margin:20px 0 }
+#anunciar h1 { text-wrap:balance; font:500 clamp(36px,5vw,68px)/1.07 'Playfair Display',serif; color:#f6deb1; margin:20px 0 }
+#anunciar .sc-tools-row :is(a,button) {min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+@media(max-width:520px){
+ #anunciar .sc-tools-row:has(#adCreate) {gap:9px}
+ #anunciar .sc-tools-row button {width:100%}
+ #anunciar .sc-tools-row {margin:12px 0 0}
+ #anunciar h1 {font-size:clamp(29px,8.6vw,36px);margin-block:14px}
+ #anunciar .sc-tools-row a {font-size:.9rem}
+}
 #anunciar .sc-kicker { color:var(--gold); letter-spacing:.16em; font-size:12px }
 #anunciar a { color:#eed5a7; text-decoration:underline; text-underline-offset:4px }
 #anunciar ol { list-style:decimal-leading-zero; padding-left:30px; margin:0 }

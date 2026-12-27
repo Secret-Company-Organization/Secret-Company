@@ -232,10 +232,7 @@ function renderDirectory(target,items,active){
   imageFrame.append(photo);
   const info=el('div','sc-live-directory-info');
   const profile=el('a','sc-live-directory-name',item.name);profile.href='#/perfil/'+encodeURIComponent(item.listingId);
-  // public-directory inclui somente anúncios publicados.
-  const check=el('span','sc-card-verified');
-  check.setAttribute('role','img');check.setAttribute('aria-label','Perfil verificado');
-  profile.append(check);
+  appendIdentityCheck(profile,item);
   const state=el('span',active?'sc-live-tag sc-live-tag-active':'sc-live-tag',active?'Online':'Offline');
   info.append(state,profile);
   if(item.city)info.append(el('span','sc-live-directory-meta',item.city));

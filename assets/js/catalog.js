@@ -2,6 +2,16 @@ const catalogBase='https://mqtzyuusvninahljvvwf.supabase.co';
 const catalogHeaders={apikey:'sb_publishable_aX8C6tmf-uACmKm1uz--iw_e9ijyhNh'};
 const brazilianStates=[["AC","Acre"],["AL","Alagoas"],["AP","Amapá"],["AM","Amazonas"],["BA","Bahia"],["CE","Ceará"],["DF","Distrito Federal"],["ES","Espírito Santo"],["GO","Goiás"],["MA","Maranhão"],["MT","Mato Grosso"],["MS","Mato Grosso do Sul"],["MG","Minas Gerais"],["PA","Pará"],["PB","Paraíba"],["PR","Paraná"],["PE","Pernambuco"],["PI","Piauí"],["RJ","Rio de Janeiro"],["RN","Rio Grande do Norte"],["RS","Rio Grande do Sul"],["RO","Rondônia"],["RR","Roraima"],["SC","Santa Catarina"],["SP","São Paulo"],["SE","Sergipe"],["TO","Tocantins"]];
 const stateNames=new Map(brazilianStates);
+// #66: publicação e presença não comprovam identidade. Não consultar dados privados.
+function hasVerifiedIdentity(item){return item.identity_verified===true}
+function appendIdentityCheck(parent,item){
+ if(!hasVerifiedIdentity(item))return;
+ const check=catalogNode('span','sc-card-verified');
+ check.setAttribute('role','img');
+ check.setAttribute('aria-label','Perfil verificado');
+ check.title='Perfil verificado';
+ parent.append(check);
+}
 const catalogName=item=>[item.stage_name||'Acompanhante',Number.isInteger(item.displayed_age)?item.displayed_age:null].filter(value=>value!==null).join(', ');
 const coverUrl=id=>catalogBase+'/functions/v1/catalog-cover?listing='+encodeURIComponent(id);
 const locationText=item=>[item.neighborhood,[item.city,item.state_code].filter(Boolean).join(' - ')].filter(Boolean).join(' · ');
@@ -286,14 +296,7 @@ function catalogDistanceLabel(km){
   const distance=Number.isFinite(item.distanceKm)?'≈ '+catalogDistanceLabel(item.distanceKm):'';
   caption.append(catalogNode('strong','',catalogName(item)),catalogNode('span','sc-card-location',district),badge);
   if(distance)caption.append(catalogNode('span','sc-card-distance',distance));
-  // Publicação é revogada quando a identidade perde a elegibilidade.
-  if(item.published===true){
-   const verified=catalogNode('span','sc-card-verified');
-   verified.setAttribute('role','img');
-   verified.setAttribute('aria-label','Perfil verificado');
-   verified.title='Perfil verificado';
-   caption.querySelector('strong').append(verified);
-  }
+  appendIdentityCheck(caption.querySelector('strong'),item);
   if(showcase){
    initialRank.set(card,showcaseProfiles.size);
    caption.querySelector('.sc-card-location').textContent=[item.neighborhood?.trim(),item.state_code].filter(Boolean).join(' · ')||'Local não informado';
@@ -629,7 +632,7 @@ function catalogDistanceLabel(km){
    page.classList.toggle('sc-featured-profile',featured);
    portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));extras.load(item);
    galleryPreviewButton.append(catalogPhoto(item));
-   trust.hidden=identityVerified.hidden=item.published!==true;
+   trust.hidden=identityVerified.hidden=!hasVerifiedIdentity(item);
    const bodyType=typeof item.body_type==='string'?item.body_type.trim():'';
    attributes.hidden=!bodyType;bodyChip.textContent=bodyType?'Tipo físico: '+bodyType:'';
    bio.textContent=item.bio||'Apresentação ainda não informada.';
