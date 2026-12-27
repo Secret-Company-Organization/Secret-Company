@@ -23,8 +23,9 @@ produção.** Aguardando autorização de Max para aplicar a migration e redeplo
   `sc_is_verified_subscriber()` às duas funções e muda o grant de `service_role` para `authenticated`
   (a função PostgREST precisa rodar como o chamador real para que `auth.uid()` funcione).
 - `supabase/functions/catalog-gallery/index.ts`: exige `Authorization`, cria um client Supabase com a
-  publishable key + o JWT do chamador para as duas RPCs, mantém a service-role key só para o
-  download final do Storage.
+  chave anônima (`SUPABASE_ANON_KEY`, injetada automaticamente pelo runtime de Edge Functions —
+  nenhum secret novo precisa ser configurado antes do deploy) + o JWT do chamador para as duas RPCs,
+  mantém a service-role key só para o download final do Storage.
 
 ## Testes positivos e negativos (concluído nesta etapa)
 Executados em container Postgres 17 descartável, com schema sintético mínimo reproduzindo as tabelas

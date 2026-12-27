@@ -1,12 +1,15 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.57.0';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
-// Anon/publishable project key — not a secret, same one already embedded client-side in
-// index.html and used by apps/api/server.js's userClient(). Needed here so the gallery-items and
+// Anon-level project key — not a secret, same one already embedded client-side in index.html and
+// used by apps/api/server.js's userClient(). Read from SUPABASE_ANON_KEY, which the Supabase Edge
+// Runtime injects automatically into every function (same mechanism that already provides
+// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY above, confirmed live for this exact function) — no
+// new project secret needs to be configured before deploy. Needed here so the gallery-items and
 // gallery-item-source RPCs run as the real caller (auth.uid()/sc_is_verified_subscriber() must see
 // the browser's own JWT), never as the service role. Storage download below is unaffected and
 // keeps using the service-role client, same as before.
-const SUPABASE_PUBLISHABLE_KEY = Deno.env.get('SUPABASE_PUBLISHABLE_KEY')!;
+const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const db = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
  auth: { persistSession: false, autoRefreshToken: false }
 });
@@ -35,7 +38,7 @@ Deno.serve(async (request) => {
  // below) — a caller with no Authorization header can never be one, so reject before any lookup.
  const authHeader = request.headers.get('Authorization');
  if (!authHeader) return new Response(null, { status: 401, headers });
- const userDb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+ const userDb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   global: { headers: { Authorization: authHeader } },
   auth: { persistSession: false, autoRefreshToken: false }
  });
