@@ -1,8 +1,9 @@
 # Issue #45 — galeria autorizada expunha mídia privada sem autenticação
 
 ## Status
-Correção pronta em `dev/claude-backend` (commit `b925e24` + testes desta etapa). **Não aplicada em
-produção.** Aguardando autorização de Max para aplicar a migration e redeploy da edge function.
+**APLICADA EM PRODUÇÃO em 2026-12-27**, com autorização expressa de Max. Migration e redeploy da
+edge function executados; evidências de validação (grants, corpo das funções, smoke tests ao vivo,
+logs) em `docs/gallery-fix-45-production-runbook.md` seção 8 e no comentário da issue #66.
 
 ## Alcance confirmado (dados reais, leitura apenas)
 - `sc_public_gallery_items`/`sc_public_gallery_item_source` (migration

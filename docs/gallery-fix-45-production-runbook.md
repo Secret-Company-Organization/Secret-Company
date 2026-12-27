@@ -1,9 +1,10 @@
 # Runbook de aplicação em produção — Issue #45 (vinculada à #66)
 
-**Status: PRONTO PARA AUTORIZAÇÃO DE PRODUÇÃO.** Nada neste runbook foi executado. Todo comando
-abaixo é para ser rodado por Max (ou por uma sessão explicitamente autorizada por Max) quando a
-autorização for dada. Projeto Supabase: `mqtzyuusvninahljvvwf` (`sa-east-1`, Postgres 17.12,
-`ACTIVE_HEALTHY` em 2026-12-27).
+**Status: APLICADO EM PRODUÇÃO em 2026-12-27, com autorização expressa de Max.** A migration
+`20261227100000` e o redeploy da edge function `catalog-gallery` (v2) foram executados exatamente
+como descrito abaixo. Evidências de validação na seção 3 e no comentário da issue #66. Este documento
+permanece como registro do procedimento seguido; os comandos abaixo descrevem o que foi feito.
+Projeto Supabase: `mqtzyuusvninahljvvwf` (`sa-east-1`, Postgres 17.12, `ACTIVE_HEALTHY`).
 
 ## 0. O que muda (consolidado)
 1. `supabase/migrations/20261227100000_gallery_requires_verified_subscriber.sql` — já no repositório,
@@ -202,3 +203,28 @@ da vulnerabilidade, nunca silenciosa.
 - Se qualquer outro consumidor não documentado neste repositório (ex.: um script interno, um teste
   manual do painel administrativo) chamar essas RPCs esperando a service-role key, ele passará a
   receber erro de permissão após a migration — não identificado nenhum candidato nesta verificação.
+
+## 8. Execução real — 2026-12-27 (registro do que de fato aconteceu)
+- Migration aplicada via MCP (`apply_migration`, nome `gallery_requires_verified_subscriber`),
+  conteúdo idêntico ao arquivo `20261227100000_gallery_requires_verified_subscriber.sql`. Confirmado
+  logo em seguida por leitura: grants das duas funções passaram de `postgres,service_role` para
+  `postgres,authenticated`; `pg_get_functiondef` confirmou os dois corpos com
+  `and public.sc_is_verified_subscriber()`, byte-idêntico ao já testado 10/10 vezes.
+- Edge function redeployada via MCP (`deploy_edge_function`, `verify_jwt=false` — mantido
+  deliberadamente igual ao valor já em produção, a função faz sua própria checagem de
+  `Authorization`). Nova versão: 2 (anterior: 1, nunca redeployada desde a criação do projeto).
+  Fonte confirmada byte-idêntica ao arquivo local `supabase/functions/catalog-gallery/index.ts`.
+- Smoke tests reais (não destrutivos, sem impersonar nenhum usuário real): sem `Authorization` → 401;
+  `Authorization` malformado/inválido → 503 (também fail-closed — o erro do PostgREST ao validar um
+  JWT inválido é tratado pelo mesmo caminho de erro genérico da função, nunca retorna dados); UUID de
+  listing inválido sem `Authorization` → 401 (confirma que a checagem de auth roda antes da checagem
+  de formato). Os três resultados foram confirmados de novo via `function_edge_logs`.
+- **Não testado ao vivo**: o caminho positivo (assinante verificado real recebendo 200 com dados).
+  Evitei deliberadamente simular a identidade de qualquer assinante real (mesmo só para leitura) por
+  ser uma ação que toca dados de um usuário real sem o conhecimento dele, fora do escopo exato
+  autorizado ("executar exclusivamente a migration e a atualização da função"). A evidência para o
+  caminho positivo é indireta, porém forte: o corpo da função agora em produção é byte-idêntico ao
+  que os testes T1/T7 (assinante verificado mantém acesso completo) já validaram 10/10 vezes num
+  ambiente isolado com o mesmo corpo de função. Se Max quiser uma prova end-to-end com uma conta real,
+  pode testar diretamente pelo site, ou autorizar a criação de uma conta de teste isolada numa
+  próxima rodada.

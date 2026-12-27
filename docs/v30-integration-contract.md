@@ -33,10 +33,12 @@ para o frontend V30 poder planejar a integração sem esperar os preços definit
 - Nenhuma mudança de frontend foi feita nesta etapa; estes contratos já existiam e foram só
   revisados/confirmados.
 
-## 2. O que está corrigido mas ainda não está em produção (depende só de Max apertar o botão)
-- **Galeria privada (#45)**: migration + edge function prontas, testadas (10/10 positivo/negativo),
-  com bloqueio preventivo e plano de rollback documentados em `docs/gallery-security-fix-45.md`. V30
-  **não deve** assumir que `catalog-gallery` já está seguro em produção até Max autorizar o deploy.
+## 2. O que já foi corrigido e está em produção
+- **Galeria privada (#45)**: **aplicada em produção em 2026-12-27**, com autorização expressa de Max
+  (migration `20261227100000` + redeploy de `catalog-gallery`, v2). Testada (10/10 positivo/negativo
+  antes do deploy; grants, corpo das funções e smoke tests ao vivo confirmados depois). V30 já pode
+  assumir que `catalog-gallery` exige assinante verificado — qualquer chamada sem `Authorization`
+  recebe 401. Detalhes em `docs/gallery-security-fix-45.md` e `docs/gallery-fix-45-production-runbook.md`.
 - **Histórico de migrations**: as 22 migrations que só existiam no Supabase agora têm arquivo local
   (`docs/migrations-reconciliation-45.md`) — isso não muda nenhum comportamento em produção, só torna
   o Git uma fonte de verdade completa para qualquer ambiente novo que V30 (ou outro agente) precise
@@ -73,8 +75,8 @@ TypeScript foi escrita** — é puramente um contrato de referência para quando
 repasse ao anunciante e política de estorno. **V30 não tem nada para integrar aqui ainda.**
 
 ## 6. O que depende exclusivamente de autorização/decisão de Max
-1. Aplicar a migration + redeploy da edge function do item #45 em produção (ou, antes disso, decidir
-   se pausa `catalog-gallery` preventivamente).
+1. ~~Aplicar a migration + redeploy da edge function do item #45~~ — **feito em 2026-12-27**, com
+   autorização expressa de Max.
 2. Confirmar se "Destaque" (tier comercial) exige Premium ativo, e o que acontece com o destaque se o
    Premium expirar no meio do período contratado.
 3. Números: quotas de mídia por tier, preços por tier/período, limites de Destaque por estado, moeda.
