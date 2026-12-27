@@ -1136,3 +1136,34 @@ e aplicar a migration contra o projeto) e a decisão sobre verificação sandbox
 teste (pendências 2 e 3 do mesmo documento). Nenhuma ação em produção nesta rodada.
 
 Arquivos: `docs/demo-homologation-profiles.md` (seções 3 e 6 atualizadas), este log.
+
+## 27/12/2026 (continuação 10) — Migration dos perfis demonstrativos aplicada em produção; seed pendente de credencial (issue #66)
+
+**Autorização de Max**: aplicar a migration, executar o seed, manter visibilidade pública, usar
+ProntoID Sandbox só se disponível/sem custo (senão não simular).
+
+### Feito
+- `20261230090000_demo_homologation_profiles_infrastructure` **aplicada em produção**
+  (`mqtzyuusvninahljvvwf`). Validado: 2 colunas novas (`is_demo`/`verified_badge`), tabela
+  `sc_demo_accounts`, 3 RPCs staff-only presentes; `sc_public_listings`=2, `auth.users`=7 —
+  idênticos à linha de base, zero perda de dado.
+- **ProntoID**: consulta direta confirmou que `sc_prontoid_verifications`/`sc_prontoid_quota_config`
+  **não existem em produção** — a integração (issue #28) nunca foi implantada lá. Logo, o sandbox
+  não está disponível; conforme instruído, nenhuma verificação foi simulada para os 2 assinantes
+  teste (permanecem sem `sc_identity_reviews`, limitação documentada).
+
+### Pendente — não é escolha deste agente
+- **Criação das 22 contas (seed script)**: requer a `SUPABASE_SERVICE_ROLE_KEY` de produção para
+  usar a Admin API do Supabase. Esta sessão não tem permissão para ler variáveis do serviço no
+  Railway (bloqueio do próprio ambiente de execução, "Unauthorized Access") e nenhuma ferramenta
+  MCP do Supabase expõe essa chave (por desenho de segurança). Não foi feita nenhuma tentativa de
+  contornar isso via SQL direto em `auth.users` — inserir usuários reais fora da Admin API é frágil
+  e arriscado para uma tabela central do sistema de autenticação. Recomendação registrada na issue:
+  Max roda `node supabase/seed/demo_profiles_seed.mjs --activate` localmente com sua própria cópia
+  da chave (comando já documentado em `docs/demo-homologation-profiles.md`, seção 5).
+
+### Encerramento
+- Nenhum dado real alterado; nenhuma conta real tocada; nenhum custo gerado.
+- Arquivos: `docs/demo-homologation-profiles.md` (atualizado), este log.
+- Status: **migration em produção, validada. Criação das contas aguardando a service role key —
+  ação recomendada para Max, fora do alcance seguro desta sessão.**

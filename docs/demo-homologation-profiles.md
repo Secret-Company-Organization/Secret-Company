@@ -1,14 +1,17 @@
 # Perfis de homologação — Secret Company V30 (issue #66)
 
-Preparado e testado em container isolado. **Não aplicado em produção** — requer autorização de Max
-para rodar `supabase/seed/demo_profiles_seed.mjs` contra o projeto real.
+Testado em container isolado; migration aplicada em produção em 27/12/2026 (autorizada por Max).
+**As 22 contas ainda não foram criadas** — a execução do seed script contra produção segue em
+andamento (ver seção 5/6: depende da service role key, que este agente não pode extrair sozinho).
 
 ## 1. O que existe
 
-- Migration `supabase/migrations/20261230090000_demo_homologation_profiles_infrastructure.sql`:
-  colunas `sc_public_listings.is_demo`/`verified_badge`, tabela `sc_demo_accounts` e 3 RPCs
-  staff-only (aal2 + `sc_is_staff()`): `sc_admin_demo_profiles_status()`,
-  `sc_admin_set_demo_profiles_active(boolean)`, `sc_admin_remove_demo_profiles()`.
+- Migration `supabase/migrations/20261230090000_demo_homologation_profiles_infrastructure.sql` —
+  **aplicada em produção**: colunas `sc_public_listings.is_demo`/`verified_badge`, tabela
+  `sc_demo_accounts` e 3 RPCs staff-only (aal2 + `sc_is_staff()`): `sc_admin_demo_profiles_status()`,
+  `sc_admin_set_demo_profiles_active(boolean)`, `sc_admin_remove_demo_profiles()`. Validado após a
+  aplicação: 2 novas colunas, tabela e 3 RPCs presentes, `sc_public_listings`=2 e `auth.users`=7
+  inalterados (zero perda de dado).
 - Script `supabase/seed/demo_profiles_seed.mjs`: cria as 22 contas (Admin API) + 20 listings +
   presença online para 10 delas. `node supabase/seed/demo_profiles_seed.mjs --activate` já publica
   e atribui Destaque. Sem `--activate`, cria tudo com `published=false` (invisível) até alguém
@@ -76,14 +79,19 @@ repositório. Rodar de novo sem `--activate` é idempotente (pula e-mails já ex
 1. ~~Confirmar o nível de visibilidade pública~~ — **decidido em 27/12/2026**: visibilidade pública
    em produção (vitrine, Destaques, Busca V30, categorias demonstrativas Online/Offline do Secret
    Life), conforme já implementado (seção 3).
-2. **Contas de assinante de teste e verificação**: hoje `teste.assinante01/02` ficam **sem**
-   `sc_identity_reviews` (não verificadas) — não falsificamos KYC. Isso bloqueia testar fluxos que
-   exigem `sc_is_verified_subscriber()` (contato, galeria). Se a Prontoid tiver um modo
-   sandbox/teste genuíno, essas 2 contas podem passar por ele de verdade; senão, ficam limitadas aos
-   fluxos não-verificados. **Ainda pendente.**
-3. **Autorizar a execução do script** contra produção (seção 5) — nada foi inserido ainda.
-   **Ainda pendente** (a autorização de visibilidade pública define o design; a inserção em si
-   requer uma ordem própria, por envolver criação de contas reais e alteração de schema em produção).
+2. ~~Contas de assinante de teste e verificação~~ — **resolvido em 27/12/2026**: confirmado por
+   consulta direta à produção que `sc_prontoid_verifications`/`sc_prontoid_quota_config` **não
+   existem no banco** (a integração ProntoID — issue #28 — nunca foi implantada em produção; o
+   feature flag está indisponível por construção, não só desligado). Conforme autorizado, **nenhuma
+   verificação será simulada**: `teste.assinante01/02` permanecem sem `sc_identity_reviews`,
+   documentado como limitação funcional (fluxos que exigem `sc_is_verified_subscriber()` — contato,
+   galeria — não são testáveis com essas 2 contas).
+3. **Execução do seed script em produção** — migration já aplicada (seção 1); a criação das 22
+   contas via Admin API requer `SUPABASE_SERVICE_ROLE_KEY` de produção, que este agente não tem
+   permissão para extrair da configuração do Railway (bloqueio de acesso do próprio ambiente, não
+   uma escolha deste agente) nem existe em nenhuma ferramenta MCP do Supabase (por desenho, essa
+   chave nunca é exposta). **Caminho recomendado**: Max roda o comando da seção 5 localmente, com a
+   sua própria cópia da service role key — nenhuma outra ação é necessária deste lado.
 
 ## 7. Remoção/desativação coletiva
 - Pausar sem apagar: `select public.sc_admin_set_demo_profiles_active(false);` (staff, aal2).
