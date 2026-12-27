@@ -1,6 +1,11 @@
 // Issue #66 — cria/ativa os 20 perfis demonstrativos (TESTE 01..20) + 2 contas de assinante de
 // teste. NÃO EXECUTAR sem autorização expressa de Max para inserir em produção.
 //
+// Status (27/12/2026, Ordem 9): as 22 contas e os 20 perfis já foram configurados e publicados em
+// produção (via SQL direto, pelas mesmas regras deste script). Rodar este script de novo é seguro
+// e idempotente — ele só reafirma o mesmo estado — mas não é necessário a menos que as contas
+// precisem ser recriadas do zero.
+//
 // Requer env SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY (nunca commitar). Gera senhas aleatórias
 // fortes, imprime cada uma UMA VEZ no stdout local (nunca grava em arquivo/log) — copiar para um
 // cofre de senhas antes de fechar o terminal. Idempotente: pula contas cujo e-mail já existe.
@@ -21,9 +26,12 @@ const CITIES = [
   ['RS','Porto Alegre','Moinhos de Vento'], ['BA','Salvador','Barra'], ['PE','Recife','Boa Viagem'],
   ['DF','Brasília','Asa Sul'],
 ];
-const BODY_TYPES = ['magra','media','curvilinea','atletica'];
-const RACE_COLORS = ['branca','parda','preta','amarela','indigena'];
-const CATEGORIES = ['mulher','homem','trans','casal'];
+// Valores precisam bater com as check constraints reais de sc_public_listings em produção
+// (confirmado na homologação #66 de 27/12/2026 — a versão anterior deste script usava valores
+// em minúsculas e uma 4ª categoria "casal" que não existe no constraint real).
+const BODY_TYPES = ['Magro','Mediano','Corpulento','Atlético'];
+const RACE_COLORS = ['Branca','Parda','Preta','Amarela','Indígena'];
+const CATEGORIES = ['Mulheres','Homens','Pessoas trans'];
 
 // category: 'destaque' | 'verificado'; online: boolean
 function buildCompanion(n, category, online) {
@@ -39,7 +47,7 @@ function buildCompanion(n, category, online) {
     displayed_age: 21 + (n % 15),
     body_type: BODY_TYPES[n % BODY_TYPES.length],
     race_color: RACE_COLORS[n % RACE_COLORS.length],
-    profile_category: CATEGORIES[n % CATEGORIES.length],
+    profile_category: CATEGORIES[(n - 1) % CATEGORIES.length],
   };
 }
 
@@ -97,14 +105,23 @@ async function main() {
     const { data, error } = await db.rpc('sc_admin_set_demo_profiles_active', { p_active: true });
     if (error) throw error;
     console.log(`[ativado] ${data} listings publicadas`);
+    // Nunca ocupar uma posição já usada por um anunciante real (is_demo=false) — achado da
+    // homologação #66 de 27/12/2026: a posição 1 já pertencia a um anunciante real em produção.
+    const { data: takenRows, error: takenError } = await db.from('sc_public_listings')
+      .select('home_featured_position').eq('is_demo', false).not('home_featured_position', 'is', null);
+    if (takenError) throw takenError;
+    const taken = new Set(takenRows.map(r => r.home_featured_position));
+    const freePositions = [];
+    for (let p = 1; p <= 20 && freePositions.length < 10; p++) if (!taken.has(p)) freePositions.push(p);
+
     const destaqueOnline = companions.filter(c => c.category === 'destaque' && c.online);
     const destaqueOffline = companions.filter(c => c.category === 'destaque' && !c.online);
-    let position = 1;
+    let i = 0;
     for (const c of [...destaqueOnline, ...destaqueOffline]) {
       const { data: listing } = await db.from('sc_public_listings').select('id').eq('advertiser_id', (await db.from('sc_demo_accounts').select('user_id').eq('label', c.label).single()).data.user_id).single();
-      await db.rpc('sc_assign_home_featured', { p_listing: listing.id, p_position: position++, p_days: 7 });
+      await db.rpc('sc_assign_home_featured', { p_listing: listing.id, p_position: freePositions[i++], p_days: 7 });
     }
-    console.log('[destaque] posições 1-10 atribuídas aos 10 perfis "destaque" por 7 dias');
+    console.log(`[destaque] posições ${freePositions.join(',')} atribuídas aos 10 perfis "destaque" por 7 dias (posições de anunciantes reais preservadas)`);
   } else {
     console.log('[info] perfis criados com published=false. Para publicar: sc_admin_set_demo_profiles_active(true) ou rode novamente com --activate');
   }

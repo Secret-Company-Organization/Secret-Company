@@ -1,8 +1,10 @@
 # Perfis de homologação — Secret Company V30 (issue #66)
 
 Testado em container isolado; migration aplicada em produção em 27/12/2026 (autorizada por Max).
-**As 22 contas ainda não foram criadas** — a execução do seed script contra produção segue em
-andamento (ver seção 5/6: depende da service role key, que este agente não pode extrair sozinho).
+**Ordem 9 (27/12/2026): concluído.** As 22 contas foram criadas por Roxane diretamente no painel
+do Supabase (confirmadas 22/22 autenticadas); os 20 perfis demonstrativos + presença online/offline
+foram configurados e publicados em produção, preservando os 2 anunciantes reais e suas posições de
+Destaque. Ver `docs/v30-final-homologation-checklist.md` §0–2 para o resultado completo.
 
 ## 1. O que existe
 
@@ -15,7 +17,11 @@ andamento (ver seção 5/6: depende da service role key, que este agente não po
 - Script `supabase/seed/demo_profiles_seed.mjs`: cria as 22 contas (Admin API) + 20 listings +
   presença online para 10 delas. `node supabase/seed/demo_profiles_seed.mjs --activate` já publica
   e atribui Destaque. Sem `--activate`, cria tudo com `published=false` (invisível) até alguém
-  chamar `sc_admin_set_demo_profiles_active(true)`.
+  chamar `sc_admin_set_demo_profiles_active(true)`. **Corrigido em 27/12/2026** (achado ao aplicar
+  em produção pela primeira vez): os valores de `body_type`/`race_color`/`profile_category`
+  usavam rótulos e uma 4ª categoria ("casal") que não existem nas check constraints reais; e a
+  atribuição de Destaque assumia posições 1–10 livres, quando a posição 1 já pertencia a um
+  anunciante real. O script agora usa os valores reais e calcula as posições livres dinamicamente.
 
 ## 2. Contas (e-mails; senhas geradas na hora, nunca commitadas — ver seção 5)
 
@@ -25,7 +31,7 @@ andamento (ver seção 5/6: depende da service role key, que este agente não po
 | TESTE 06–10 | teste.acompanhante06..10@secretcompany.test | acompanhante | Destaque, offline |
 | TESTE 11–15 | teste.acompanhante11..15@secretcompany.test | acompanhante | Verificado (demo), online |
 | TESTE 16–20 | teste.acompanhante16..20@secretcompany.test | acompanhante | Verificado (demo), offline |
-| ASSINANTE TESTE 1/2 | teste.assinante01/02@secretcompany.test | assinante | contas autenticadas de teste |
+| ASSINANTE TESTE 1/2 | teste.assinante1/2@secretcompany.test | assinante | contas autenticadas de teste |
 
 Cidades/bairros/idade/corpo/cor/categoria variados entre as 20 (ver `CITIES`/`BODY_TYPES`/etc. no
 script) para exercitar os filtros da Busca V30.
@@ -55,7 +61,7 @@ script) para exercitar os filtros da Busca V30.
 | Funcionalidade | Como testar |
 |---|---|
 | Página inicial / Busca V30 | Após ativar, os 20 aparecem na grade/carrossel; filtrar por cidade/idade/categoria usando as variações semeadas |
-| Destaque | TESTE 01–10 aparecem no carrossel de Destaque (posições 1–10, 7 dias) |
+| Destaque | TESTE 01–10 aparecem no carrossel de Destaque (posições 2–11, 7 dias — posição 1 é de um anunciante real, preservada) |
 | Verificado (demo) | TESTE 11–20 mostram `verified_badge=true` — Codex usa esse campo para estilizar o selo dourado |
 | Favoritos | Logar como ASSINANTE TESTE 1/2 → `sc_toggle_favorite`/`sc_my_favorites` sobre qualquer TESTE NN |
 | Mensagens | ASSINANTE TESTE inicia conversa com um TESTE NN (listing publicado) |
@@ -65,7 +71,12 @@ script) para exercitar os filtros da Busca V30.
 | Estatísticas | `sc_advertiser_stats()` logado como um TESTE NN mostra views/favoritos/mensagens reais gerados no teste |
 | Salas Secret Live | **Não** testar com os 20 TESTE — usar uma conta já elegível e verificada de verdade (fora deste lote), por design (seção 3) |
 
-## 5. Procedimento — execução local por Max (a chave nunca deve passar por este agente)
+## 5. Procedimento — execução local por Max (histórico; tornou-se desnecessário na Ordem 9)
+
+As 22 contas acabaram sendo criadas por Roxane diretamente no painel do Supabase, então o
+procedimento abaixo não chegou a ser executado — a configuração dos perfis (seção 1) foi feita
+depois, ligando os perfis às contas já existentes, sem jamais tocar em senhas. Mantido aqui só como
+referência para uma eventual recriação total das contas do zero.
 
 A `SUPABASE_SERVICE_ROLE_KEY` de produção dá acesso total ao banco (ignora RLS). Por isso este
 agente não deve manuseá-la, e o script deve ser executado por Max, localmente, sem nunca escrever
@@ -99,15 +110,12 @@ a chave em um arquivo rastreado pelo Git:
    consulta direta à produção que `sc_prontoid_verifications`/`sc_prontoid_quota_config` **não
    existem no banco** (a integração ProntoID — issue #28 — nunca foi implantada em produção; o
    feature flag está indisponível por construção, não só desligado). Conforme autorizado, **nenhuma
-   verificação será simulada**: `teste.assinante01/02` permanecem sem `sc_identity_reviews`,
+   verificação será simulada**: `teste.assinante1/2` permanecem sem `sc_identity_reviews`,
    documentado como limitação funcional (fluxos que exigem `sc_is_verified_subscriber()` — contato,
    galeria — não são testáveis com essas 2 contas).
-3. **Execução do seed script em produção** — migration já aplicada (seção 1); a criação das 22
-   contas via Admin API requer `SUPABASE_SERVICE_ROLE_KEY` de produção, que este agente não tem
-   permissão para extrair da configuração do Railway (bloqueio de acesso do próprio ambiente, não
-   uma escolha deste agente) nem existe em nenhuma ferramenta MCP do Supabase (por desenho, essa
-   chave nunca é exposta). **Caminho recomendado**: Max roda o comando da seção 5 localmente, com a
-   sua própria cópia da service role key — nenhuma outra ação é necessária deste lado.
+3. ~~Execução do seed script em produção~~ — **resolvido em 27/12/2026 (Ordem 9)**: as 22 contas
+   foram criadas por Roxane via painel do Supabase; os 20 perfis + presença foram configurados e
+   publicados em produção, com os 2 anunciantes reais e suas posições de Destaque preservados.
 4. **Achado confirmado em 27/12/2026 — `verified_badge` NÃO está (e não deve ser confundido com)
    verificação real**: consulta direta mostrou que os 2 anunciantes reais (Mjunior, Pedro maia),
    ambos genuinamente `identity_verified=true`/`age_verified=true` em `sc_identity_reviews`, têm

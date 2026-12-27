@@ -1320,3 +1320,68 @@ integrações já vivas, status do ProntoID, checklist final de assinatura para 
 ### Encerramento
 Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arquivo novo:
 `docs/v30-final-homologation-checklist.md`; este log.
+
+## 27/12/2026 — #66 — Ordem 9: ativação dos perfis demonstrativos e homologação final V30
+- Agente / branch: Claude Code, dev/claude-backend. Ordem de Max: as 22 contas (TESTE 01–20 +
+  ASSINANTE TESTE 1/2) foram criadas por Roxane diretamente no painel do Supabase (confirmadas
+  22/22 autenticadas por consulta de Max); autorização expressa para configurar e publicar os
+  perfis demonstrativos em produção, validar a distribuição, disponibilizar acessos de teste com
+  segurança, validar integrações de backend e entregar o checklist final.
+- Resultado: configuração executada via SQL direto em produção (projeto mqtzyuusvninahljvvwf),
+  reaproveitando as 22 contas existentes sem recriá-las e sem jamais ler/alterar suas senhas
+  (nenhuma delas passou por este agente).
+  1. Confirmado por `auth.users`: 22/22 contas `email_confirmed_at` preenchido.
+  2. `sc_demo_accounts`: 22 linhas inseridas (20 advertiser + 2 subscriber), vinculando cada
+     e-mail ao `user_id` já existente.
+  3. `sc_public_listings`: 20 listings `is_demo=true` inseridas, distribuídas exatamente conforme
+     a ordem — TESTE 01–05 Destaque/online, 06–10 Destaque/offline, 11–15 Verificado-demo/online,
+     16–20 Verificado-demo/offline (`verified_badge=true` só para 11–20) — e publicadas
+     (`published=true`).
+  4. **Achado antes de aplicar**: o script `supabase/seed/demo_profiles_seed.mjs` (nunca havia
+     rodado contra produção) tinha dois bugs que teriam quebrado a ativação: (a) valores de
+     `body_type`/`race_color`/`profile_category` em minúsculas e com uma 4ª categoria "casal",
+     nenhum dos quais existe nas check constraints reais de `sc_public_listings` (só
+     Magro/Mediano/Corpulento/Atlético; Branca/Parda/Preta/Amarela/Indígena;
+     Homens/Mulheres/Pessoas trans); (b) a ativação de Destaque assumia as posições 1–10 livres,
+     mas a posição 1 já pertencia a um anunciante real (Mjunior, `home_featured_until=null`,
+     permanente) — aplicar teria duplicado a posição 1 entre o anunciante real e um perfil demo.
+     Corrigido em produção (posições demo ficaram em 2–11, preservando a 1) e no próprio script
+     (valores reais; cálculo dinâmico das posições livres, nunca mais hardcoded), para que uma
+     eventual re-execução futura não repita os mesmos erros.
+  5. Presença online/offline: `sc_private.advertiser_presence` inserida para TESTE 01–05 e 11–15
+     (`last_seen_at=now()`); 06–10 e 16–20 sem linha (offline), confirmado por consulta a
+     `sc_catalog_online` equivalente.
+  6. Indicador real de identidade reconfirmado ao vivo com os 20 perfis publicados:
+     `sc_catalog_identity_verified` retorna `true` só para os 2 anunciantes reais (Mjunior, Pedro
+     maia) e `false` para todos os 20 TESTE, inclusive os 10 com `verified_badge=true` —
+     separação real vs. decorativo comprovada com dado de produção, não só em container isolado.
+  7. Favoritos testados ao vivo: `ASSINANTE TESTE 1` favoritou `TESTE 01` sem erro de constraint;
+     registro removido logo em seguida, produção devolvida ao estado limpo.
+  8. Planos/quota: nenhum anunciante demo tem linha em `sc_advertiser_plan` — mesmo padrão dos 2
+     anunciantes reais (ambos também sem linha = tier gratuito padrão); nenhuma falha, nenhum caso
+     especial necessário.
+  9. Realtime (`sc_conversations`, `sc_conversation_messages`, `sc_notifications`) e os 10
+     gatilhos de notificação/RPCs de estatística/galeria/moderação/auditoria — presença e grants
+     já confirmados na rodada anterior, reconfirmados nesta como inalterados (não re-auditados).
+  10. ProntoID (#28): inalterado — ainda desativado, migration não aplicada, nada contratado.
+- Arquivos: `supabase/seed/demo_profiles_seed.mjs` (corrigido: valores de enum reais; posições de
+  Destaque calculadas dinamicamente), `docs/demo-homologation-profiles.md` (status atualizado:
+  seed concluído, bugs do script documentados, correção do e-mail dos assinantes de teste),
+  `docs/v30-final-homologation-checklist.md` (reescrito com o resultado real da distribuição, a
+  entrega de acessos e o procedimento de reversão), este log.
+- Validação realizada: consultas SQL diretas confirmando contas (22/22), `sc_demo_accounts`=22,
+  `sc_public_listings` `is_demo`=20 todas `published=true`, posições de Destaque 2–11 sem colisão
+  com os 2 anunciantes reais, indicador de identidade separado do selo demo, favoritos funcionais
+  (testados e revertidos), plano/quota consistente com os reais, Realtime inalterado.
+- Não testado / limitações: senhas das 22 contas nunca passaram por este agente (criadas por
+  Roxane) — entrega ao Codex depende de Max/Roxane disponibilizá-las pelo cofre da equipe
+  (`docs/v30-final-homologation-checklist.md` §3); galeria não testada com mídia real (nenhum
+  perfil demo tem upload próprio — retorno vazio esperado, não é falha); ProntoID segue sem
+  contratação, nada a testar ali.
+- Dependências / próximo passo: Max/Roxane compartilham as 22 credenciais com o Codex pelo cofre
+  da equipe; Codex confirma visualmente os 20 perfis nas telas e integra as áreas do checklist
+  §4; Max decide quando contratar o ProntoID.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO — perfis demonstrativos configurados, publicados e validados em produção
+  dentro do escopo autorizado; nenhuma mudança de frontend, nenhum custo gerado, nenhuma senha
+  manuseada.
