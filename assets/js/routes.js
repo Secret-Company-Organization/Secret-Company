@@ -89,6 +89,7 @@ async function resolveAccess(n,route,admin){
   status('Acesso de desenvolvimento indisponível.');
   return;
  }
+ window.scV4Show?.(null);
  status('Verificando acesso…');
  const client=window.scClient;
  if(!client){status('Autenticação indisponível.');return}
@@ -181,7 +182,7 @@ window.addEventListener('DOMContentLoaded',()=>{
  navigate();
  window.scClient?.auth.onAuthStateChange((event,session)=>{
   if(event==='SIGNED_IN'&&session?.user?.id===displayedWorkspaceUser)return;
-  if(event==='SIGNED_OUT'){displayedWorkspaceUser=null;renderDeveloperNavigation(false)}
+  if(event==='SIGNED_OUT'){window.scV4Show?.(null);displayedWorkspaceUser=null;renderDeveloperNavigation(false)}
   if(event==='SIGNED_IN'||event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='MFA_CHALLENGE_VERIFIED')setTimeout(navigate,0);
  });
 });
