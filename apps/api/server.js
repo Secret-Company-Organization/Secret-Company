@@ -357,9 +357,18 @@ function onAir(room){
  return room.status==='live'&&room.media_expires_at&&Date.parse(room.media_expires_at)>Date.now();
 }
 async function mintRoomToken(room,userId,host){
+ // Public rooms stay one-way (host publishes, public viewers only subscribe; the host never
+ // receives a public viewer's camera/mic). Private rooms are the one exception: by the time this
+ // runs, the caller has already confirmed the identity is either the room's own advertiser_id or
+ // the single viewer_id with an 'accepted' sc_live_private_requests row for this room (see
+ // handleMedia), so both of those two parties — and no one else — publish and subscribe to each
+ // other. Track sources stay restricted to camera+microphone either way; no new source is granted.
+ const bidirectional=room.mode==='private';
+ const canPublish=host||bidirectional;
+ const canSubscribe=!host||bidirectional;
  const token=new AccessToken(LIVEKIT_API_KEY,LIVEKIT_API_SECRET,{identity:userId,ttl:'60s'});
- token.addGrant({room:room.provider_room_name,roomJoin:true,canSubscribe:!host,canPublish:host,
-  canPublishData:true,...(host?{canPublishSources:[TrackSource.CAMERA,TrackSource.MICROPHONE]}:{})});
+ token.addGrant({room:room.provider_room_name,roomJoin:true,canSubscribe,canPublish,
+  canPublishData:true,...(canPublish?{canPublishSources:[TrackSource.CAMERA,TrackSource.MICROPHONE]}:{})});
  return {url:LIVEKIT_URL,token:await token.toJwt(),expiresAt:room.media_expires_at};
 }
 async function deleteProviderRoom(name){

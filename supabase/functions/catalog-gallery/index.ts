@@ -1,6 +1,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.57.0';
 
-const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
+// Anon/publishable project key — not a secret, same one already embedded client-side in
+// index.html and used by apps/api/server.js's userClient(). Needed here so the gallery-items and
+// gallery-item-source RPCs run as the real caller (auth.uid()/sc_is_verified_subscriber() must see
+// the browser's own JWT), never as the service role. Storage download below is unaffected and
+// keeps using the service-role client, same as before.
+const SUPABASE_PUBLISHABLE_KEY = Deno.env.get('SUPABASE_PUBLISHABLE_KEY')!;
+const db = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
  auth: { persistSession: false, autoRefreshToken: false }
 });
 // Only the site's own origin may read this JSON over fetch(); media bytes (img/video src)
@@ -19,17 +26,26 @@ Deno.serve(async (request) => {
  if (request.method === 'OPTIONS') {
   return new Response(null, {
    status: 204,
-   headers: { ...headers, 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' }
+   headers: { ...headers, 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' }
   });
  }
  if (request.method !== 'GET') return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, OPTIONS' } });
+ // Gallery media (beyond the single public cover handled by catalog-cover) is restricted to
+ // identity/age-verified subscribers (sc_is_verified_subscriber(), enforced inside the two RPCs
+ // below) — a caller with no Authorization header can never be one, so reject before any lookup.
+ const authHeader = request.headers.get('Authorization');
+ if (!authHeader) return new Response(null, { status: 401, headers });
+ const userDb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  global: { headers: { Authorization: authHeader } },
+  auth: { persistSession: false, autoRefreshToken: false }
+ });
  const params = new URL(request.url).searchParams;
  const listing = params.get('listing');
  if (!listing || !uuid.test(listing)) return unavailable();
  const media = params.get('media');
 
  if (!media) {
-  const { data: items, error } = await db.rpc('sc_public_gallery_items', { p_listing_id: listing });
+  const { data: items, error } = await userDb.rpc('sc_public_gallery_items', { p_listing_id: listing });
   if (error) {
    console.error('Gallery listing failed', error.code);
    return new Response(null, { status: 503, headers });
@@ -44,7 +60,7 @@ Deno.serve(async (request) => {
  }
 
  if (!uuid.test(media)) return unavailable();
- const { data: source, error } = await db
+ const { data: source, error } = await userDb
   .rpc('sc_public_gallery_item_source', { p_listing_id: listing, p_media_id: media })
   .maybeSingle();
  if (error) {
