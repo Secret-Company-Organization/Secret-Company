@@ -6,6 +6,7 @@ const specs={
  anunciante:{title:'Painel do acompanhante',subtitle:'Meu Estúdio · Perfil e publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotos, vídeos e áudios'],['verificacao','Verificação e documentos'],['live','Secret Life Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade e bloqueios'],['avisos','Notificações'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
  admin:{title:'Central administrativa',subtitle:'Cadastros e moderação',sections:[['inicio','Visão geral'],['anuncios','Fila de aprovação'],['aprovados','Perfis aprovados'],['identidade','Documentos para revisar'],['midias','Mídias em análise'],['denuncias','Denúncias e recursos']]}
 };
+specs.admin.sections.push(['auditoria','Auditoria operacional']);
 const notes={
  favoritos:'Suas listas privadas de perfis favoritos ficarão disponíveis aqui após a integração de dados.',
  busca:'Explore anúncios publicados e verificados no catálogo público.',
@@ -93,6 +94,7 @@ function select(role,id){
   scProntoPanel(role);
   loadVerificationStatus();
  }
+ if(role==='admin'&&id==='auditoria')loadAdminAudit();
  const slot=root.querySelector('[data-slot="'+id+'"]');
  if(slot&&!slot.hasChildNodes()){const text=document.createElement('p');text.textContent=notes[id]||'Esta seção está preparada para integração com dados e operações reais.';slot.append(text)}
 }
@@ -172,7 +174,21 @@ async function loadNotifications(client,user,pref){
    else{line(card,'Não foi possível marcar a notificação.');button.disabled=false}
   });
  }
+ pref._scRealtimeCleanup?.();
+ pref._scRealtimeCleanup=window.scV30SubscribeRealtime?.(client,user,null, null, ()=>loadNotifications(client,user,pref));
 }
+function subscribeRealtime(client,user,conversationId,onMessage,onNotification){
+ if(!client?.channel||!user)return ()=>{};
+ const channels=[];
+ if(conversationId){
+  const channel=client.channel('sc-v30-conversation-'+conversationId).on('postgres_changes',{event:'INSERT',schema:'public',table:'sc_conversation_messages',filter:'conversation_id=eq.'+conversationId},payload=>onMessage?.(payload.new));
+  channel.subscribe();channels.push(channel);
+ }
+ const notice=client.channel('sc-v30-notifications-'+user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'sc_notifications',filter:'user_id=eq.'+user.id},payload=>onNotification?.(payload.new));
+ notice.subscribe();channels.push(notice);
+ return ()=>channels.forEach(channel=>client.removeChannel?.(channel));
+}
+window.scV30SubscribeRealtime=subscribeRealtime;
 
 async function loadSupport(client,user,ticketSlot,sourceRole){
 ticketSlot.replaceChildren();line(ticketSlot,'Envie uma solicitação à equipe. Não inclua documentos, senhas ou informações financeiras.');
@@ -309,11 +325,12 @@ async function loadSubscriberFeatures(){
  const {data:{user}}=await client.auth.getUser();
  if(!slot('inicio').isConnected||root.classList.contains('auth-hidden'))return;
  if(!user){slot('inicio').textContent='Não foi possível consultar a conta.';return}
- const [favorites,preferences,requests]=await Promise.all([
-  client.from('sc_subscriber_favorites').select('listing_id,created_at').eq('user_id',user.id),
+ const [favoriteRpc,preferences,requests]=await Promise.all([
+  client.rpc('sc_my_favorites'),
   client.from('sc_subscriber_preferences').select('city,notifications_enabled').eq('user_id',user.id).maybeSingle(),
   client.from('sc_live_private_requests').select('id,status').eq('viewer_id',user.id)
  ]);
+ const favorites=favoriteRpc.error?await client.from('sc_subscriber_favorites').select('listing_id,created_at').eq('user_id',user.id):{data:(favoriteRpc.data||[]).map(item=>({listing_id:item.listing_id,created_at:item.favorited_at})),error:null};
  if(!slot('inicio').isConnected)return;
  const home=slot('inicio');
  const cards=overview('assinante',home,[
@@ -330,14 +347,14 @@ async function loadSubscriberFeatures(){
   const {data:listings,error}=await client.from('sc_public_listings').select('id,stage_name,city').eq('published',true).in('id',ids);
   if(error)line(fav,'Não foi possível carregar os anúncios favoritos.');
   else if(!listings?.length)line(fav,'Nenhum favorito disponível no catálogo.');
-  else for(const item of listings){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Remover',async()=>{const {error}=await client.from('sc_subscriber_favorites').delete().eq('user_id',user.id).eq('listing_id',item.id);if(error)line(card,'Não foi possível remover o favorito.').setAttribute('role','alert');else subscriberFeatures()});fav.append(card)}
+  else for(const item of listings){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Remover',async()=>{let result=await client.rpc('sc_toggle_favorite',{p_listing_id:item.id});if(result.error)result=await client.from('sc_subscriber_favorites').delete().eq('user_id',user.id).eq('listing_id',item.id);if(result.error)line(card,'Não foi possível remover o favorito.').setAttribute('role','alert');else subscriberFeatures()});fav.append(card)}
  }
  const search=slot('busca');search.replaceChildren();
  const geography=document.createElement('a');geography.href='#explorar';geography.className='sc-v4-action';geography.textContent='Filtrar por estado, cidade e bairro';search.append(geography);
  const input=document.createElement('input');input.type='search';input.placeholder='Buscar nome ou cidade';input.setAttribute('aria-label','Buscar anúncios');search.append(input);
  const results=document.createElement('div');search.append(results);
  const {data:published,error:publishedError}=await client.from('sc_public_listings').select('id,stage_name,city,bio,advertiser_id').eq('published',true).order('published_at',{ascending:false}).limit(100);
- const render=()=>{results.replaceChildren();if(publishedError){line(results,'Não foi possível consultar o catálogo.');return}const q=input.value.trim().toLocaleLowerCase('pt-BR');const rows=(published||[]).filter(x=>(x.stage_name+' '+x.city).toLocaleLowerCase('pt-BR').includes(q));if(!rows.length)line(results,'Nenhum anúncio encontrado.');for(const item of rows){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Mensagem',async()=>{const {data:existing,error:lookupError}=await client.from('sc_conversations').select('id').eq('subscriber_id',user.id).eq('listing_id',item.id).maybeSingle();if(lookupError){alert('Não foi possível abrir conversa.');return}if(!existing){const {error}=await client.from('sc_conversations').insert({subscriber_id:user.id,advertiser_id:item.advertiser_id,listing_id:item.id});if(error){alert('Não foi possível iniciar conversa.');return}}await subscriberFeatures();window.scV4Select?.('assinante','mensagens')});action(card,'Favoritar',async()=>{const {error}=await client.from('sc_subscriber_favorites').upsert({user_id:user.id,listing_id:item.id},{onConflict:'user_id,listing_id',ignoreDuplicates:true});if(error)alert('Não foi possível favoritar.');else subscriberFeatures()});results.append(card)}};input.addEventListener('input',render);render();
+ const render=()=>{results.replaceChildren();if(publishedError){line(results,'Não foi possível consultar o catálogo.');return}const q=input.value.trim().toLocaleLowerCase('pt-BR');const rows=(published||[]).filter(x=>(x.stage_name+' '+x.city).toLocaleLowerCase('pt-BR').includes(q));if(!rows.length)line(results,'Nenhum anúncio encontrado.');for(const item of rows){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Mensagem',async()=>{const {data:existing,error:lookupError}=await client.from('sc_conversations').select('id').eq('subscriber_id',user.id).eq('listing_id',item.id).maybeSingle();if(lookupError){alert('Não foi possível abrir conversa.');return}if(!existing){const {error}=await client.from('sc_conversations').insert({subscriber_id:user.id,advertiser_id:item.advertiser_id,listing_id:item.id});if(error){alert('Não foi possível iniciar conversa.');return}}await subscriberFeatures();window.scV4Select?.('assinante','mensagens')});action(card,'Favoritar',async()=>{let result=await client.rpc('sc_toggle_favorite',{p_listing_id:item.id});if(result.error)result=await client.from('sc_subscriber_favorites').upsert({user_id:user.id,listing_id:item.id},{onConflict:'user_id,listing_id',ignoreDuplicates:true});if(result.error)alert('Não foi possível favoritar.');else subscriberFeatures()});results.append(card)}};input.addEventListener('input',render);render();
  const pref=slot('avisos');pref.replaceChildren();const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=!!preferences.data?.notifications_enabled;const label=document.createElement('label');label.append(checkbox,document.createTextNode(' Receber notificações quando disponíveis'));pref.append(label);const feedback=line(pref,'Preferência de notificações da sua conta.');
  feedback.setAttribute('role','status');
  if(preferences.error){
@@ -444,7 +461,13 @@ async function refreshCompanionOverview(includeOperations=false){
    loadNotifications(client,user,notices),
    loadSupport(client,user,support,'advertiser')
   ]);
- }
+  slot('perfil').querySelector('.sc-v30-plan-status')?.remove();
+  const planBox=node(slot('perfil'),'div',null,'sc-v30-plan-status');
+  const [plan,quota]=await Promise.all([client.rpc('sc_my_plan'),client.rpc('sc_my_media_quota_status')]);
+  if(!plan.error){const row=Array.isArray(plan.data)?plan.data[0]:plan.data;if(row)line(planBox,'Plano atual · '+(row.tier||row.plan||'gratuito'));}
+  if(!quota.error&&Array.isArray(quota.data))for(const item of quota.data)line(planBox,(item.media_type==='video'?'Vídeos':'Imagens')+' · '+item.used+' de '+(item.max_allowed??'sem limite'));
+  if(!planBox.childElementCount)planBox.textContent='Plano e quota ainda não disponíveis nesta instalação.';
+}
 }
 
 function operationHost(slot,reload){
@@ -454,6 +477,16 @@ function operationHost(slot,reload){
  line(host,'Carregando…').dataset.notificationsLoading='';
  slot.append(host);
  return host;
+}
+async function loadAdminAudit(){
+ const root=document.getElementById('scPanel-admin'),slot=root?.querySelector('[data-slot="auditoria"]'),client=window.scClient;
+ if(!slot||!client)return;
+ slot.replaceChildren();line(slot,'Consultando auditoria operacional…');
+ const [listings,live]=await Promise.all([client.rpc('sc_admin_listing_audit',{p_limit:100}),client.rpc('sc_admin_live_audit_events',{p_limit:100})]);
+ slot.replaceChildren();
+ if(listings.error&&live.error){line(slot,'Auditoria V30 ainda não disponível nesta instalação.');return}
+ if(!listings.error){line(slot,'Auditoria de listagens');for(const item of listings.data||[])line(slot,JSON.stringify(item));}
+ if(!live.error){line(slot,'Auditoria Secret Life');for(const item of live.data||[])line(slot,JSON.stringify(item));}
 }
 
 window.addEventListener('sc:companion-status-changed',()=>refreshCompanionOverview().catch(console.error));

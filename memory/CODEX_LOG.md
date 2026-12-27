@@ -1,4 +1,8 @@
 # Registro do Codex
+## 27/12/2026 Â· IntegraÃ§Ã£o final V30 Â· #71 / PR #65
+- `assets/js/workspaces.js` prioriza RPCs V30 de favoritos, notificaÃ§Ãµes, estatÃ­sticas, plano e quota, com fallback legado apenas quando a RPC nÃ£o existe. Realtime passivo para mensagens/notificaÃ§Ãµes e seÃ§Ã£o administrativa de auditoria preservando autenticaÃ§Ã£o/MFA.
+- Sem seed autorizado para os 20 perfis demonstrativos, nenhum dado fictÃ­cio foi publicado. Selo dourado segue oculto sem indicador pÃºblico de identidade. ProntoID permanece desativado.
+- `node --check assets/js/workspaces.js` passou. Playwright nÃ£o estÃ¡ instalado no ambiente atual, portanto o teste visual anterior nÃ£o foi repetido. Sem backend, merge ou deploy.
 Append-only operacional; apenas Codex edita este arquivo na branch dev/codex-frontend. Consulte o log do Claude na branch remota antes de trabalhar em dependências. Não registrar segredos/dados pessoais.
 
 ## 17/12/2026 — Inicialização
