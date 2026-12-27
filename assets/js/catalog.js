@@ -108,6 +108,8 @@ function catalogDistanceLabel(km){
  const guidance=catalogNode('p','sc-nearby-guidance');guidance.setAttribute('role','status');
  nearbyControls.append(nearby,radiusLabel,refresh,guidance);
  section.append(form,catalogNode('p','sc-catalog-status','Alguns filtros estão temporariamente indisponíveis por privacidade.'),nearbyControls,catalogNode('h2','','Explorar perfis'),status,results,more);
+ const searchHeading=host.querySelector('.sc-explore-heading');
+ section.prepend(searchHeading);
  host.append(section);
  const option=(name,value)=>new Option(name,value);
  const reset=(select,label,disabled=false)=>{select.replaceChildren(option(label,''));select.disabled=disabled};
@@ -290,7 +292,7 @@ function catalogDistanceLabel(km){
    verified.setAttribute('role','img');
    verified.setAttribute('aria-label','Perfil verificado');
    verified.title='Perfil verificado';
-   (showcase?caption.querySelector('strong'):photo).append(verified);
+   caption.querySelector('strong').append(verified);
   }
   if(showcase){
    initialRank.set(card,showcaseProfiles.size);
@@ -310,11 +312,11 @@ function catalogDistanceLabel(km){
    card.append(link);
    return card;
   }
-  const link=catalogNode('a','sc-card-link','Ver perfil');
+  const link=catalogNode('a','sc-result-link');
   link.href='#/perfil/'+item.id;
   link.setAttribute('aria-label','Ver perfil de '+item.stage_name);
   const live=catalogLiveLink(item.id);live.dataset.liveListing=item.id;
-  card.append(photo,caption,link,live);return card;
+  link.append(photo,caption);card.append(link,live);return card;
  }
  let filters={},offset=0,searchSequence=0;
  async function findNearby(filters,sequence,origin){
@@ -390,7 +392,7 @@ function catalogDistanceLabel(km){
  const homeSearch=document.getElementById('scHomeSearch');
  function placeSearch(){
   if(homeSearch&&(!location.hash||location.hash==='#inicio'))homeSearch.append(form);
-  else section.prepend(form);
+  else searchHeading.after(form);
  }
  window.addEventListener('hashchange',placeSearch);
  placeSearch();
@@ -525,6 +527,7 @@ function catalogDistanceLabel(km){
  function showPhoto(show){
   if(!show)photoPanel.querySelectorAll('video').forEach(video=>video.pause());
   about.hidden=show;photoPanel.hidden=!show;
+  if(show)extras.openGallery();
   aboutLink.setAttribute('aria-pressed',String(!show));photoLink.setAttribute('aria-pressed',String(show));
  }
  aboutLink.onclick=()=>showPhoto(false);

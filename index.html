@@ -34,7 +34,7 @@
   if(menu&&!menu.contains(event.target))menu.open=false;
  });
 })();
-</script><link rel="stylesheet" href="/assets/css/brand.css?v=1"><link rel="stylesheet" href="/assets/css/luxury.css?v=6"><link rel="stylesheet" href="/assets/css/home-v1.css?v=68"><link rel="stylesheet" href="/assets/css/profile-v1.css?v=1"></head>
+</script><link rel="stylesheet" href="/assets/css/brand.css?v=1"><link rel="stylesheet" href="/assets/css/luxury.css?v=6"><link rel="stylesheet" href="/assets/css/home-v1.css?v=69"><link rel="stylesheet" href="/assets/css/profile-v1.css?v=1"></head>
 <body>
 <header id="scSiteHeader"><div class="nav"><a class="brand sc-brand-home" href="#inicio" onclick="showHome()"><span class="sc-crown" aria-hidden="true"></span><span class="sc-signature">Secret Company</span></a><a class="sc-nav-action sc-profile-back" href="#inicio">Voltar à vitrine</a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar">Buscar</a><a href="#ao-vivo">Ao Vivo</a><a href="#planos">Planos</a><a href="#anunciar">Anunciar</a><a class="btn sc-header-action" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
  <details class="sc-mobile-menu" onclick="if(event.target.closest('a'))this.open=false">
@@ -99,7 +99,7 @@
   </article>
  </div>
 </section>
-<section id="explorar" class="sc-explore-page hidden" aria-label="Explorar acompanhantes"><header class="sc-explore-heading"><h1>Explorar</h1><a class="sc-nav-action" href="#inicio" onclick="showHome()" aria-label="Voltar ao início">Voltar</a></header></section>
+<section id="explorar" class="sc-explore-page hidden" aria-label="Explorar acompanhantes"><header class="sc-explore-heading"><h1>Buscar perfil</h1><a class="sc-nav-action" href="#inicio" onclick="showHome()" aria-label="Voltar ao início">Voltar</a></header></section>
 <section id="anunciar" class="hidden" aria-labelledby="adTitle">
  <div>
   <p class="sc-kicker">SECRET COMPANY · ACOMPANHANTES</p>
@@ -116,7 +116,7 @@
   <li><strong>Moderação</strong>Envie o perfil para aprovação inicial e acompanhe o resultado no painel.</li>
  </ol>
 </section>
-<section id="ao-vivo" class="sc-live-page hidden" aria-label="Secret Live"><div class="sc-live-page-heading"><h1>Ao vivo</h1><a class="sc-nav-action" href="#explorar" aria-label="Voltar para explorar">Voltar</a></div></section>
+<section id="ao-vivo" class="sc-live-page hidden" aria-label="Secret Life"><div class="sc-live-page-heading"><h1>Secret Life</h1><a class="sc-nav-action" href="#explorar" aria-label="Voltar para explorar">Voltar</a></div></section>
 <div id="profilePage" class="hidden"><button type="button" class="sc-nav-action" onclick="showHome()" aria-label="Voltar ao início">Voltar</button><div class="detail"><div class="detail-photo" role="img" aria-label="Ilustração abstrata de perfil fictício">♟</div><div><div class="eyebrow" id="detailTier">Destaque</div><h1 id="detailName">Perfil</h1><p id="detailMeta"></p><span class="pill">Perfil fictício • não verificado</span><div class="actions"><button class="btn" onclick="demo('Chat')">Conversar</button><button class="btn outline" onclick="demo('Solicitar sala privada')">Solicitar Sala Privada</button></div><div class="tabs" role="tablist" aria-label="Informações do perfil"><button class="active" onclick="tab('sobre',this)">Sobre</button><button onclick="tab('galeria',this)">Galeria</button><button onclick="tab('aovivo',this)">Ao Vivo</button><button onclick="tab('planos',this)">Planos</button><button onclick="tab('avaliacoes',this)">Avaliações</button></div><div class="tab-panel" id="tabContent" role="tabpanel" aria-live="polite"></div></div></div></div>
 <dialog id="demoDialog" class="demo-dialog" aria-labelledby="demoTitle" aria-describedby="demoDescription"><button class="dialog-close" type="button" onclick="document.getElementById('demoDialog').close()" aria-label="Fechar janela">✕</button><div class="sc-dialog-brand"><img class="sc-brand-logo" src="/assets/images/secret-company-logo.webp" width="1200" height="375" alt="Secret Company"></div><div class="dialog-eyebrow">Prévia 18+</div><h2 id="demoTitle">Funcionalidade em desenvolvimento</h2><p id="demoDescription"></p><div class="dialog-actions"><button class="btn" type="button" onclick="document.getElementById('demoDialog').close()">Entendi</button></div></dialog></main>
 <footer><div class="container">© Secret Company — versão de demonstração. Acesso destinado exclusivamente a maiores de 18 anos. Nenhum perfil real ou serviço ativo. Os destaques são posições publicitárias, não certificações de qualidade.<p><label><input type="checkbox" autocomplete="off" id="home-metrics" style="width:auto;height:auto"> Permitir que o PostHog conte aberturas da página inicial neste navegador.</label> Opcional. O PostHog recebe seu IP na conexão e um código aleatório por abertura. Desmarque para interromper os próximos envios. <span id="metrics-status" role="status"></span></p></div></footer>
@@ -132,9 +132,9 @@
 <div id="staffMediaPane" class="account-interest"><div id="staffMedia" class="draft-grid"></div></div>
 </section><p class="auth-note">Conteúdo adulto, recursos Premium e publicação de anúncios permanecem indisponíveis até verificação de idade, identidade e aprovação.</p></section><p class="auth-note">O cadastro e o login utilizam Supabase Auth. A declaração de 18 anos não substitui a verificação de idade; perfis de acompanhantes e recursos adultos permanecem bloqueados até validação e aprovação.</p></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.min.js"></script><script defer src="/assets/js/password-reset-feedback.js?v=1"></script><script defer src="/assets/js/app.js?v=27-support"></script>
 
-<script defer src="/assets/js/profile-tools.js?v=profile-v1"></script>
-<script defer src="/assets/js/catalog.js?v=68"></script>
+<script defer src="/assets/js/profile-tools.js?v=69"></script>
+<script defer src="/assets/js/catalog.js?v=69"></script>
 <link rel="stylesheet" href="/assets/css/live.css?v=live-compact-1">
-<link rel="stylesheet" href="/assets/css/experience.css?v=53-homolog">
-<script defer src="/assets/js/live.js?v=issue50"></script>
+<link rel="stylesheet" href="/assets/css/experience.css?v=69">
+<script defer src="/assets/js/live.js?v=69"></script>
 <script defer src="/assets/js/workspaces.js?v=27-support"></script><script defer src="/assets/js/routes.js?v=issue50"></script></body></html>

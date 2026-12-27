@@ -152,10 +152,11 @@
 }
 #home .sc-home-card-link .sc-card-caption strong {font-size:.82rem;color:#fff;overflow-wrap:anywhere}
 #home #scHomeFeaturedProfiles strong {font-size:clamp(.9rem,1.32vw,1.2rem)}
-#home .sc-home-card-link .sc-card-caption .sc-card-verified {
+#home .sc-home-card-link .sc-card-caption .sc-card-verified,
+:is(#scPublicListings,#scLiveExplorer) .sc-card-verified {
  display:inline-grid;position:static;vertical-align:-.11em;margin-left:4px;width:1.08em;height:1.08em;font-size:.93em;
 }
-:is(#home,#scPublicListings) .sc-card-verified {
+:is(#home,#scPublicListings,#scLiveExplorer) .sc-card-verified {
  place-items:center;border:0;border-radius:0;
  background:linear-gradient(135deg,#fff2bd,#e6ad44 75%,#ffe8a5);color:#271602;text-shadow:none;
  clip-path:polygon(50% 0,66% 8%,82% 10%,90% 26%,100% 50%,91% 68%,82% 87%,65% 91%,50% 100%,30% 92%,14% 85%,8% 66%,0 50%,10% 28%,17% 12%,35% 9%);
@@ -179,7 +180,7 @@
  #home #scHomeFeatured .sc-featured-ad {font-size:.77rem;padding:6px 10px}
  #home :is(#scHomeFeatured,#scExplorePreview) .sc-explore-heading {margin-bottom:12px;gap:6px}
 }
-:is(#home,#scPublicListings) .sc-card-verified::after {
+:is(#home,#scPublicListings,#scLiveExplorer) .sc-card-verified::after {
  content:"";width:.56em;height:.31em;border:solid #301d08;border-width:0 0 .13em .13em;transform:translateY(-.055em) rotate(-45deg);
 }
 #home .sc-home-card-link .sc-home-card-live:not([hidden]) {
