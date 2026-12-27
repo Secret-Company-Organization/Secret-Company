@@ -140,9 +140,9 @@ async function prontoidSyncQuotaConfig(kind, monthlyCap) {
  const { error } = await db.from('sc_prontoid_quota_config').upsert({ kind, monthly_cap: monthlyCap }, { onConflict: 'kind' });
  if (error) throw error;
 }
-async function createProntoidSession(res, token, kind) {
+async function createProntoidSession(res, user, kind) {
  // Fast path only: cap<=0 is a static config value (no DB read), so no concurrent request can
- // race it — safe to reject before ever touching userClient/the provider. The actual quota
+ // race it — safe to reject before ever touching the provider. The actual quota
  // *reservation* against concurrent and merely-pending attempts (not just confirmed approvals)
  // happens atomically inside sc_create_prontoid_session() itself, under a row lock, in the same
  // transaction as the pending-session insert (integrator correction: the previous "count
@@ -153,12 +153,15 @@ async function createProntoidSession(res, token, kind) {
   return fail(res, 503, 'Limite mensal de verificações automáticas atingido. Tente novamente no próximo mês ou use a verificação manual.');
  }
  await prontoidSyncQuotaConfig(kind, cap);
- // Runs as the calling user (auth.uid() must resolve inside sc_create_prontoid_session) —
- // integrator-flagged bug: the service-role client has no user JWT, so auth.uid() would be
- // null and every call would fail "not authorized" for real users. The cap itself is read by
- // the function from sc_prontoid_quota_config (synced above), never accepted as an argument —
- // a direct, unauthorized call to this RPC can no longer control its own limit.
- const { data, error } = await userClient(token).rpc('sc_create_prontoid_session', { p_kind: kind });
+ // Correction (#28, security review before activation, 27/12/2026): this now runs on the
+ // service-role client `db`, not userClient(token). Previously it ran as the calling user's own
+ // JWT (so auth.uid() would resolve inside the RPC) — but that meant any authenticated user could
+ // call the RPC directly with their own JWT, outside apps/api entirely, and reserve a quota slot
+ // without ever completing a real verification: enough, in a loop, to exhaust the whole platform's
+ // monthly cap. The RPC now requires auth.role() = 'service_role' (a claim only the service role
+ // key can produce) and takes the user id explicitly, since a service-role call carries no uid of
+ // its own. `user` here is already validated by userFrom(req) before handleProntoid is reached.
+ const { data, error } = await db.rpc('sc_create_prontoid_session', { p_kind: kind, p_user_id: user.id });
  if (error) {
   if (error.message?.includes('session already pending')) return fail(res, 409, 'Já existe uma verificação em andamento.');
   if (error.message?.includes('already verified')) return fail(res, 409, 'Verificação já concluída.');
@@ -327,8 +330,8 @@ async function handleProntoid(req, res, user) {
  // (the status route below) and both webhook endpoints — which only ever complete a session
  // reserved before the cutoff — are deliberately never gated by this check.
  if (isNewSessionRoute && prontoidTrialExpired()) return fail(res, 503, 'Período de teste do ProntoID expirado. Novas verificações automáticas estão bloqueadas; resultados anteriores e a verificação manual continuam disponíveis.');
- if (req.url === '/v1/verification/prontoid/age/session' && req.method === 'POST') return await createProntoidSession(res, token, 'subscriber_age');
- if (req.url === '/v1/verification/prontoid/kyc/session' && req.method === 'POST') return await createProntoidSession(res, token, 'companion_kyc');
+ if (req.url === '/v1/verification/prontoid/age/session' && req.method === 'POST') return await createProntoidSession(res, user, 'subscriber_age');
+ if (req.url === '/v1/verification/prontoid/kyc/session' && req.method === 'POST') return await createProntoidSession(res, user, 'companion_kyc');
  if (req.url === '/v1/verification/prontoid/status' && req.method === 'GET') {
   const { data, error } = await userClient(token).rpc('sc_my_prontoid_status');
   if (error) throw error;

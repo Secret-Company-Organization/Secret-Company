@@ -1205,3 +1205,43 @@ hoje), já registrada antes.
 Nenhuma alteração em produção nesta parte (só leitura e documentação). Arquivos: `.gitignore` (novo),
 `docs/demo-homologation-profiles.md` (atualizado), `docs/prontoid-deployment-readiness.md` (novo),
 este log.
+
+## 27/12/2026 (continuação 12) — ProntoID (#28) ainda não contratado: correção de segurança preparada; indicador real de identidade verificada priorizado (issue #66)
+
+**Esclarecimento de Max**: ProntoID não contratado. Ordem: finalizar a técnica e corrigir falhas,
+preparar migrations/configs/contratos/testes isolados, manter desativado sem prejudicar verificação
+atual, documentar ativação pós-contratação, não contratar/gastar/ativar. Priorizar o indicador real
+de verificação para o selo dourado, independente do ProntoID.
+
+### ProntoID — falha de segurança corrigida (código preparado, nada aplicado)
+`sc_create_prontoid_session` era `grant`ada a `authenticated` e rodava como `auth.uid()` do próprio
+chamador — qualquer usuário autenticado podia chamá-la direto, fora do `apps/api`, reservando uma
+vaga de cota (sem alterar o limite) sem nunca concluir verificação real; em loop, esgotava sozinho
+a cota mensal inteira da plataforma. Sinalizado desde a PR #33 (dez/2026), nunca corrigido.
+**Correção**: função agora exige `auth.role() = 'service_role'` e recebe `p_user_id` explícito;
+grant trocado para `service_role`. `apps/api/server.js` ajustado para chamar via client de service
+role com o `user.id` já validado por `userFrom(req)` — nenhuma mudança de rota HTTP. Testado em
+container Postgres 17 isolado: 7/7 cenários aprovados (bloqueio da chamada direta 42501, criação via
+service role, duplicata pendente 55000, cota KYC fechada 55001, user_id nulo 22023, status própria
+intacta, contagens corretas). `node --check` OK. Arquivos: migration
+`20261223150000_prontoid_verification.sql` (editada), `apps/api/server.js`.
+`docs/prontoid-deployment-readiness.md` reescrito com o roteiro de ativação pós-contratação (o que
+só a ProntoID pode confirmar vs. a sequência técnica). Nada aplicado a nenhum banco; nenhum
+flag/credencial/custo.
+
+### Indicador real de identidade verificada — pronto, aguardando autorização para aplicar
+Nova migration (não aplicada) `20261227160000_public_verified_identity_indicator.sql`:
+`sc_catalog_identity_verified(p_ids uuid[])`, mesmo padrão de `sc_catalog_online` (SECURITY
+DEFINER, só listings publicados, limite 40 ids, grant anon+authenticated+service_role). Deriva
+estritamente de `sc_identity_reviews` (idêntico a `verified()` do server.js) — nunca de
+`verified_badge` (decorativo/demo) nem de ProntoID. Testado em container isolado (4 cenários:
+anunciante real totalmente verificado → true; parcial → false; conta demo com verified_badge mas
+sem sc_identity_reviews → false; não publicado → ausente; guarda de 41 ids → zero linhas).
+Confirmado por simulação direta em produção (só leitura) que os 2 anunciantes reais hoje
+verificados retornariam `true` assim que aplicada. **Não aplicada** — aguardando autorização
+específica de Max (migration aditiva, só cria uma função nova, zero risco a dado existente).
+
+### Encerramento
+Nenhuma alteração em produção. Arquivos: migration `20261223150000` (editada), migration nova
+`20261227160000`, `apps/api/server.js` (editado), `docs/prontoid-deployment-readiness.md`,
+`docs/v30-integration-contract.md` (seções 12–14), este log.

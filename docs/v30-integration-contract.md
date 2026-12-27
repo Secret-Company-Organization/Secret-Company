@@ -279,3 +279,42 @@ exceção, mesmo padrão já usado em todo o projeto desde antes desta rodada.
    exclusivo da RPC `sc_report_profile_comment`, sem acesso direto à tabela. Compatibilidade também
    confirmada ao vivo (a RPC é `SECURITY DEFINER`, imune ao hardening de grant). Ver
    `docs/pre-production-deployment-plan.md` seção 8.
+10. **Autorizar a aplicação em produção de `20261227160000_public_verified_identity_indicator.sql`**
+    (seção 13 abaixo) — migration nova, aditiva, só leitura, testada em container isolado; não
+    aplicada. Zero risco a dado existente (não altera nenhuma tabela, só cria uma função).
+
+## 13. Indicador público real de identidade verificada (selo dourado V30) — pronto, não aplicado
+Migration `supabase/migrations/20261227160000_public_verified_identity_indicator.sql`, prioridade
+de Max independente do ProntoID (#28). Nova RPC pública, mesmo padrão de `sc_catalog_online`:
+
+```
+sc_catalog_identity_verified(p_ids uuid[]) returns table(listing_id uuid, identity_verified boolean)
+```
+- Deriva exclusivamente de `sc_identity_reviews` (`age_verified AND identity_verified AND
+  verified_at is not null` — idêntico ao `verified()` de `apps/api/server.js`). Nunca lê
+  `sc_public_listings.verified_badge` nem `sc_prontoid_verifications`.
+- Só retorna listings publicados; no máximo 40 ids por chamada (mesmo limite de `sc_catalog_online`).
+- Grant: `anon`, `authenticated`, `service_role` — chamável sem login, igual ao resto do catálogo
+  público.
+- Testado em container isolado (4 cenários: anunciante real totalmente verificado → `true`;
+  parcialmente verificado → `false`; conta demo com `verified_badge=true` mas sem
+  `sc_identity_reviews` → `false`; listing não publicado → ausente do resultado; guarda de
+  cardinalidade de 41 ids → zero linhas). Simulação da mesma consulta direto em produção (somente
+  leitura, sem criar a função) confirma que os 2 anunciantes reais hoje verificados retornariam
+  `true` assim que aplicada.
+- **Atenção para o Codex**: este é o selo real. `sc_public_listings.verified_badge` é só decorativo,
+  exclusivo dos perfis demonstrativos (issue #66) — nunca usar como selo geral do produto.
+
+## 14. ProntoID (#28) — correção de segurança preparada, integração segue desativada
+Max confirmou que o serviço ainda não foi contratado. Nada foi ativado; `docs/prontoid-deployment-readiness.md`
+tem o roteiro completo e a lista do que falta confirmar com o fornecedor. Resumo do que mudou nesta
+rodada (preparado, não aplicado):
+- **Falha corrigida**: `sc_create_prontoid_session` aceitava qualquer chamada autenticada
+  (`auth.uid()`), permitindo que um usuário comum reservasse cota diretamente, fora do `apps/api`, o
+  bastante para esgotar sozinho a cota mensal da plataforma. Agora exige `auth.role() = 'service_role'`
+  e recebe `p_user_id` explícito — só o `apps/api` (service role) consegue chamá-la. Testado em
+  container isolado (7 cenários, incluindo a rejeição da chamada direta). `apps/api/server.js`
+  ajustado para chamar a RPC pelo client de service role, usando o usuário já autenticado por
+  `userFrom(req)` — nenhuma mudança de contrato para o frontend (as rotas HTTP continuam as mesmas).
+- Integração segue com `PRONTOID_FEATURE_ENABLED=false`; nenhum custo, credencial ou contratação
+  nesta rodada.

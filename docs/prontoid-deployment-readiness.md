@@ -1,8 +1,10 @@
-# ProntoID (#28/#29) — revisão de prontidão para implantação (não aplicado)
+# ProntoID (#28/#29) — revisão de prontidão para implantação (não aplicado, não contratado)
 
-Revisão feita a pedido de Max em 27/12/2026. **Nada foi alterado em produção nesta revisão** —
-migration não aplicada, nenhum flag/credencial/serviço configurado. Aguarda autorização própria e
-específica para a implantação em si.
+Revisão feita a pedido de Max em 27/12/2026, **atualizada no mesmo dia** após Max confirmar
+expressamente que **o serviço ainda não foi contratado**. Nada foi alterado em produção —
+migration não aplicada, nenhum flag/credencial/serviço configurado, nenhuma contratação ou custo
+gerado. A única mudança real desta rodada é uma correção de segurança no **código preparado**
+(abaixo), testada em container isolado — nunca em produção.
 
 ## 1. Estado atual confirmado
 - Migration `supabase/migrations/20261223150000_prontoid_verification.sql` **não aplicada** em
@@ -29,13 +31,21 @@ específica para a implantação em si.
   liveness/limite 18+ corrigido, verificação KYC obrigatória corrigida, condição de corrida na
   sessão pendente corrigida (índice único parcial), cota mensal com reserva atômica corrigida
   (trava de linha), HMAC em bytes crus corrigido.
-- **Achado ainda aberto, nunca corrigido**: `sc_create_prontoid_session(text)` tem
-  `grant execute ... to authenticated` — qualquer usuário autenticado pode chamá-la diretamente
-  (sem passar pelo `apps/api`), o que ainda reserva uma vaga de cota (mesmo não podendo alterar o
-  limite). Isso foi sinalizado no review da PR #33 como algo a restringir **antes de qualquer
-  ativação pública**, e segue sem correção. Se Max autorizar a implantação, recomenda-se uma
-  migration focal adicional para isso antes de ligar o flag — não incluída nesta revisão, que é só
-  leitura.
+- **Achado corrigido nesta rodada (27/12/2026)**: `sc_create_prontoid_session(text)` tinha
+  `grant execute ... to authenticated` e rodava como o próprio chamador (`auth.uid()`) — qualquer
+  usuário autenticado podia chamá-la diretamente, fora do `apps/api`, reservando uma vaga de cota
+  (sem poder alterar o limite) sem nunca concluir uma verificação real; em loop, isso esgotava
+  sozinho toda a cota mensal da plataforma. Sinalizado desde a PR #33, nunca corrigido até agora.
+  **Correção aplicada ao arquivo da migration (ainda não aplicada a nenhum banco)**: a função passou
+  a exigir `auth.role() = 'service_role'` (claim do JWT que só a service role key produz; nenhum
+  usuário comum consegue forjá-la) e recebe `p_user_id` explícito em vez de `auth.uid()`. Grant
+  trocado de `authenticated` para `service_role`. `apps/api/server.js` ajustado para chamar a RPC
+  pelo client de service role (`db.rpc(...)`), passando o `user.id` já resolvido por `userFrom(req)`
+  — nenhuma mudança de contrato HTTP para o frontend. Testado em container Postgres 17 isolado: 7
+  cenários (chamada direta autenticada rejeitada 42501; chamada via service role cria sessão;
+  sessão duplicada pendente rejeitada 55000; KYC com cota fechada rejeitada 55001; `p_user_id` nulo
+  rejeitado 22023; `sc_my_prontoid_status` — não alterada, intocada — segue funcionando; contagens
+  finais batem). `node --check apps/api/server.js` OK.
 
 ## 3. Segurança
 - Webhook de idade: assinatura HMAC verificada contra `PRONTOID_AGE_WEBHOOK_SECRET` (esquema
@@ -67,17 +77,39 @@ específica para a implantação em si.
 - Condições comerciais (franquia, cancelamento, cobrança após o trial) não confirmadas com a
   ProntoID — pendência comercial/jurídica de Max, não técnica.
 
-## 5. O que "implantar" exigiria, quando Max autorizar especificamente
-1. Corrigir o achado aberto da seção 2 (restringir a reserva direta de cota) numa migration focal.
-2. Aplicar `20261223150000_prontoid_verification.sql` (+ a correção acima) em produção.
-3. Max obter e configurar no Railway as credenciais sandbox reais da ProntoID (`PRONTOID_AGE_*`,
-   `PRONTOID_KYC_*`) e `PRONTOID_FEATURE_ENABLED=true`.
-4. Confirmar com a ProntoID o esquema de assinatura do webhook KYC e só então
-   `PRONTOID_KYC_SIGNATURE_CONFIRMED=true`.
-5. Definir `PRONTOID_TRIAL_EXPIRES_AT` (início real do trial de 14 dias) e o cap de KYC desejado.
-6. Redeploy do Node; validação ponta-a-ponta com conta de teste autenticada antes de qualquer uso
-   real.
-7. Decisão separada, ainda não tomada: se/como ligar o resultado do ProntoID a
-   `verified()`/`advertiserEligible()`.
+## 5. Procedimento de ativação — só depois da contratação com a ProntoID
 
-**Nenhum destes passos foi executado.** Esta revisão é só leitura e preparação documental.
+Pré-requisito de Max, fora do alcance de qualquer agente: **contratar o serviço com a ProntoID**
+(conta comercial, condições de franquia/cancelamento/cobrança após o trial, confirmadas por
+contrato). Nenhum dos passos abaixo pode começar antes disso.
+
+### 5.1 O que confirmar/obter diretamente com a ProntoID (depende só do fornecedor)
+1. Credenciais de sandbox reais (`pk_test_`/`sk_test_`) para idade e para KYC.
+2. Esquema de assinatura do webhook de KYC (o de idade já é documentado pelo fornecedor;
+   `apps/api/server.js` recusa todo webhook de KYC até isso ser confirmado e
+   `PRONTOID_KYC_SIGNATURE_CONFIRMED=true` ser definido).
+3. Confirmar se `verification_url` realmente vem na resposta da sessão de idade (a documentação da
+   ProntoID é inconsistente sobre isso — o código tem um fallback construído a partir do padrão de
+   redirect documentado, nunca confirmado contra uma resposta real de sandbox).
+4. Confirmar o `platform_id` da integração, se a ProntoID atribuir um (opcional,
+   `PRONTOID_AGE_PLATFORM_ID` — sem ele, essa checagem cruzada é só pulada, não é vulnerabilidade).
+5. Condições comerciais por escrito: franquia gratuita real (hoje documentada como 100
+   verificações de idade/mês, KYC sem tier gratuito), o que acontece ao fim do trial de 14 dias, e
+   como cancelar sem renovação automática.
+
+### 5.2 Sequência técnica, só depois de 5.1 resolvido e Max autorizar especificamente
+1. Aplicar `20261223150000_prontoid_verification.sql` (já com a correção de segurança desta
+   rodada) em produção.
+2. Configurar no Railway (nunca neste chat/commit): `PRONTOID_FEATURE_ENABLED=true`,
+   `PRONTOID_SANDBOX=true`, as credenciais reais de sandbox (idade e KYC), `PRONTOID_AGE_PLATFORM_ID`
+   se houver, `PRONTOID_KYC_SIGNATURE_CONFIRMED=true` (só após 5.1.2), `PRONTOID_TRIAL_EXPIRES_AT`
+   (início real do trial de 14 dias) e o cap de KYC desejado (`PRONTOID_KYC_MONTHLY_CAP`).
+3. Redeploy do Node.
+4. Validação ponta-a-ponta com uma conta de teste autenticada real (sessão de idade e de KYC,
+   webhook de cada uma, status) antes de qualquer uso por usuário real.
+5. Decisão separada, ainda não tomada: se/como ligar o resultado do ProntoID a
+   `verified()`/`advertiserEligible()` em `apps/api/server.js` — hoje a integração, mesmo ativa, não
+   muda sozinha quem pode anunciar ou transmitir.
+
+**Nenhum passo desta seção foi executado.** O único código que mudou nesta rodada foi a correção de
+segurança da seção 2, preparada e testada isoladamente, não aplicada a nenhum banco.

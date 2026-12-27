@@ -131,11 +131,24 @@ create policy "prontoid self read"
 revoke all on public.sc_prontoid_verifications from anon, authenticated;
 grant select on public.sc_prontoid_verifications to authenticated;
 
--- Creates (or returns the still-pending) verification attempt for the caller. Fails closed on
+-- Creates (or returns the still-pending) verification attempt for a user. Fails closed on
 -- duplicate attempts: an unexpired pending row is reused by apps/api re-reading the error detail
 -- rather than silently issuing a second provider session; an already-approved kind refuses a new
 -- attempt outright (age/identity results are treated as permanent in this delivery).
-create or replace function public.sc_create_prontoid_session(p_kind text)
+--
+-- Correction (#28, revisão de segurança pré-ativação pedida por Max em 27/12/2026): esta função
+-- era concedida a "authenticated" e rodava como o próprio chamador (auth.uid()), porque é exatamente
+-- assim que o apps/api a chamava (via JWT do usuário, nunca o service role). O problema: nada no
+-- Postgres distingue essa chamada legítima, feita pelo apps/api, de uma chamada direta e idêntica
+-- feita pelo navegador/Postman com o mesmo JWT, fora do apps/api. Um usuário autenticado podia
+-- reservar uma vaga de cota chamando a função diretamente — sem poder alterar o limite, mas o
+-- bastante para, em loop, esgotar sozinho toda a cota mensal da plataforma (ex.: as 100
+-- verificações de idade gratuitas/mês) sem nunca concluir uma verificação real, derrubando o
+-- serviço para todo mundo. Correção: a função agora só aceita `auth.role() = 'service_role'` —
+-- essa claim vem de um JWT assinado pelo Supabase; só quem possui a service_role key (o apps/api)
+-- consegue produzi-la, nenhum usuário comum consegue forjá-la. `p_user_id` substitui `auth.uid()`
+-- porque uma chamada via service role não carrega um uid de usuário próprio.
+create or replace function public.sc_create_prontoid_session(p_kind text, p_user_id uuid)
 returns table (id uuid, client_reference text, state text, expires_at timestamptz)
 language plpgsql
 security definer
@@ -151,8 +164,11 @@ declare
   v_used integer;
   v_monthly_cap integer;
 begin
-  if auth.uid() is null then
+  if auth.role() <> 'service_role' then
     raise exception 'not authorized' using errcode = '42501';
+  end if;
+  if p_user_id is null then
+    raise exception 'missing user' using errcode = '22023';
   end if;
   if p_kind not in ('subscriber_age','companion_kyc') then
     raise exception 'invalid kind' using errcode = '22023';
@@ -171,7 +187,7 @@ begin
 
   select * into v_existing
   from public.sc_prontoid_verifications
-  where user_id = auth.uid() and kind = p_kind and status = 'pending'
+  where user_id = p_user_id and kind = p_kind and status = 'pending'
   order by created_at desc
   limit 1
   for update;
@@ -187,7 +203,7 @@ begin
 
   if exists (
     select 1 from public.sc_prontoid_verifications
-    where user_id = auth.uid() and kind = p_kind and status = 'approved'
+    where user_id = p_user_id and kind = p_kind and status = 'approved'
   ) then
     raise exception 'already verified' using errcode = '55000';
   end if;
@@ -221,7 +237,7 @@ begin
 
   begin
     insert into public.sc_prontoid_verifications (user_id, kind, status, client_reference, state, expires_at)
-    values (auth.uid(), p_kind, 'pending', v_client_reference, v_state, v_expires_at)
+    values (p_user_id, p_kind, 'pending', v_client_reference, v_state, v_expires_at)
     returning sc_prontoid_verifications.id into v_id;
   exception when unique_violation then
     -- Lost the race against a concurrent call for the same (user_id, kind): the partial unique
@@ -235,8 +251,10 @@ begin
 end;
 $$;
 
-revoke all on function public.sc_create_prontoid_session(text) from public;
-grant execute on function public.sc_create_prontoid_session(text) to authenticated;
+-- Só o service role chama esta função agora (ver correção acima); "authenticated" não tem mais
+-- nenhum grant sobre ela.
+revoke all on function public.sc_create_prontoid_session(text, uuid) from public, anon, authenticated;
+grant execute on function public.sc_create_prontoid_session(text, uuid) to service_role;
 
 -- Own-user status read, latest attempt per kind. Never returns provider_token, state or
 -- client_reference (correlation secrets stay server-side).
