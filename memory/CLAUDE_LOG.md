@@ -1063,3 +1063,41 @@ Branch: dev/claude-backend. Status: aguardando ordem de Max. Nenhuma tarefa func
 - Nenhum teste repetido (nenhuma mudança de lógica SQL). Arquivos editados: `docs/pre-production-deployment-plan.md`, `docs/v30-integration-contract.md`, este log.
 - PR ou SHA: commit a seguir, push para `dev/claude-backend`, parecer final na issue #66.
 - Status: **PRONTO PARA AUTORIZAÇÃO DEFINITIVA DE MAX. Compatibilidade confirmada, rollback corrigido e garantidamente não-destrutivo para dado real, backup/sequência/validação revisados. Nenhuma alteração aplicada em produção.**
+
+## 27/12/2026 (continuação 7) — #66 — APLICAÇÃO EM PRODUÇÃO (autorização expressa de Max, restrita ao escopo)
+
+- Autorização de Max: aplicar as 7 migrations do plano revisado (commit `e99442e`), redeploy do Node no Railway, validação pós-implantação, rollback seguro se houver falha relevante, e confirmar se o indicador público de verificação é genuíno. Sem alteração de frontend, cobrança, preço, quota ou contratação.
+
+### 1) Backup e recuperabilidade
+- Estado real capturado antes de qualquer aplicação: `sc_conversations`=2, `sc_conversation_messages`=5, `sc_listing_audit`=2, `sc_live_audit_events`=52, `advertiser_media`=6, `sc_public_listings`=2, `identity_verification_requests`=3 (todas as tabelas com dado real tocadas, de alguma forma, pelas 7 migrations) — idêntico à linha de base já capturada na revisão anterior, confirmando zero drift.
+- **Decisão deliberada**: não foi executado `restore_project` (ferramenta de restauração de backup disponível via MCP) para "testar" a recuperação — isso de fato restauraria o projeto ao último backup, uma ação destrutiva e desproporcional só para confirmar que o mecanismo existe, e fora do escopo autorizado (que pede confirmação, não execução). Recuperabilidade confirmada por documentação do mecanismo (backup diário automático do Supabase, dashboard → Database → Backups → Restore) sem executá-la.
+
+### 2) As 7 migrations — todas aplicadas com sucesso, nesta ordem, via `apply_migration`
+`20261126170000_reconstitute_chat_core_tables` → `20261228100000_internal_notifications` → `20261228110000_realtime_chat_and_notifications` → `20261228120000_advertiser_stats_tracking` → `20261228130000_plan_tier_quota_infrastructure` → `20261229090000_reports_moderation_and_audit_visibility` → `20261229092000_media_quota_status_rpc`. Nenhum erro em nenhuma etapa; nenhuma interrupção/rollback necessário.
+- Confirmado por leitura, logo após a migration 1: `sc_conversations`/`sc_conversation_messages` com as mesmas 2/5 linhas (no-op real, como previsto).
+- **Achado de drift não antecipado, sem risco**: `sc_conversation_reports` já tinha 2 políticas RLS pré-existentes (`reports_create_participant`, `reports_read_own`) não registradas em nenhuma migration local nem no ledger — alguém (provavelmente Codex, via SQL direto, fora de qualquer migration rastreada) já havia corrigido a submissão de denúncia antes desta rodada, com lógica logicamente idêntica à que esta migration criou (`conversation_report_participant_insert`, `conversation_report_owner_read`). Resultado: 4 políticas (2 pares duplicados, mesma semântica) na tabela — redundante, mas **não é risco de segurança** (Postgres aplica OR entre políticas permissivas idênticas). Não alterado nesta rodada (fora do escopo autorizado, que é só as 7 migrations); recomenda-se um cleanup leve numa rodada futura autorizada.
+- Logo após a migration 6 (a única de risco médio): grant de `sc_profile_comment_reports` confirmado apertado (`authenticated`/`SELECT` apenas); `sc_conversation_reports`/`sc_profile_comment_reports`/`sc_conversations`/`sc_conversation_messages` com as mesmas contagens de antes — zero perda de dado.
+- `get_advisors(security)` rodado depois das 7 migrations: nenhum achado novo inesperado — todos os 11 "RLS sem política" e todas as funções `SECURITY DEFINER` executáveis por `anon`/`authenticated` são o padrão já conhecido e intencional do projeto (escrita só via RPC). Único achado pré-existente de configuração (Leaked Password Protection) continua pendente de Max, sem mudança.
+
+### 3) Redeploy do Node
+- Serviço `secret-live-api`, projeto Railway "Secret-Company", ambiente `preview` (nome do ambiente no Railway — é o único ambiente do projeto e o que de fato serve produção; achado de nomenclatura, não alterado, só registrado para conhecimento de Max).
+- Redeploy feito via `commitSha` apontando para o commit `e99442e` de `dev/claude-backend` — **não houve push nem merge para `dev/v2-experiencia`** (branch que o serviço rastreia); a ferramenta builda um commit específico do mesmo repositório GitHub sem alterar o que o serviço acompanha, preservando a restrição de branch do CLAUDE.md. Deploy concluído em ~21s, status `SUCCESS`, 1 réplica `online`, zero falhas.
+
+### 4) Validação pós-implantação
+- `GET /health` → `200 {"ok":true,"mediaEnabled":true}`.
+- `POST /v1/live/reports` sem autenticação → `401` (gate de auth confirmado ativo).
+- Todos os 11 gatilhos de notificação + `sc_enforce_media_quota` confirmados `tgenabled='O'` (ativos) via `pg_trigger`.
+- `supabase_realtime` com exatamente as 3 tabelas esperadas (`sc_conversations`, `sc_conversation_messages`, `sc_notifications`).
+- As 10 RPCs admin (9 novas + `sc_admin_set_advertiser_tier`) confirmadas com `aal2` + `sc_is_staff()` no corpo, ao vivo.
+- Contagens finais de todas as tabelas com dado real idênticas à linha de base (nenhuma perda): `sc_conversations`=2, `sc_conversation_messages`=5, `sc_listing_audit`=2, `sc_live_audit_events`=52, `advertiser_media`=6, `sc_public_listings`=2, `identity_verification_requests`=3. Tabelas novas vazias como desenhado: `sc_advertiser_plan`=0, `sc_plan_media_quota`=0, `sc_notifications`=0.
+- Não foi possível testar o fluxo completo (envio de mensagem real, resolução de denúncia real) com uma conta autenticada real — decisão deliberada de não impersonar usuário real, mesma política já aplicada na aplicação da #45; a validação acima é por leitura direta do estado do banco (grants, políticas, gatilhos, defs de função), que confirma que o código aplicado é byte-idêntico ao testado em container isolado.
+
+### 5) Item 6 — indicador público de verificação de identidade: achado real
+Investigação (leitura): `sc_public_listings` **não tem nenhuma coluna de verificação de identidade**, e **não existe nenhuma RPC pública que exponha `sc_identity_reviews.identity_verified` por listing**. O único indicador público hoje é `sc_catalog_online()` (presença/"online", tabela `sc_private.advertiser_presence`) — **não é e nunca foi um indicador de identidade verificada**. Confirmado que os 2 anunciantes reais hoje têm `identity_verified=true`/`age_verified=true` em `sc_identity_reviews` (dado real, aprovado via KYC) — ou seja, a informação correta existe no banco, mas **nada a expõe publicamente hoje**. Conclusão para Codex: **qualquer selo "verificado" que o frontend já mostre hoje não pode estar vindo do backend, porque o backend não publica esse dado** — se existe, é decorativo/estático, não teria lastro real. Nenhuma RPC nova foi criada nesta rodada (fora do escopo autorizado, restrito às 7 migrations); recomenda-se uma migration futura mínima (mesmo padrão de `sc_catalog_online(p_ids)`) expondo só o booleano, nunca o documento, para o selo dourado ter dado real por trás.
+
+### Encerramento
+- Nenhuma falha em nenhuma etapa; rollback não foi necessário em nenhum momento.
+- Nenhuma alteração de frontend, preço, quota, cobrança ou novo serviço contratado.
+- Arquivos editados: `docs/pre-production-deployment-plan.md` (marcado como aplicado), este log.
+- PR ou SHA: commit a seguir, push para `dev/claude-backend`; aplicação em si foi direta no Supabase/Railway (sem PR, mesmo padrão da #45).
+- Status: **BACKEND DO SECRET COMPANY EM PRODUÇÃO. 7 migrations aplicadas e validadas, Node redeployado e saudável, zero perda de dado, zero falha. Achado não-crítico registrado (políticas duplicadas em `sc_conversation_reports`, drift fora de qualquer migration rastreada — candidato a cleanup futuro). Achado real sobre verificação de identidade: não há hoje nenhum indicador público de identidade verificada — recomenda-se nova RPC pública mínima numa rodada futura autorizada, para o selo dourado do Codex ter dado real por trás.**

@@ -1,5 +1,11 @@
 # Plano definitivo de aplicação em produção — issue #66
 
+## APLICADO EM PRODUÇÃO EM 2026-12-27, COM AUTORIZAÇÃO EXPRESSA DE MAX
+As 7 migrations (seção 1.1) e o redeploy do Node (seção 1.2) descritos abaixo **foram aplicados**
+nesta data. Ver `memory/CLAUDE_LOG.md` (entrada "aplicação em produção") para o relato completo com
+evidências. Este documento é mantido como registro do plano que foi seguido; o restante do texto
+abaixo descreve o plano como preparado antes da aplicação.
+
 Consolida TODAS as mudanças preparadas e ainda não aplicadas nas rodadas de 27–29/12/2026
 (notificações, chat em tempo real, estatísticas, planos/quotas, reconciliação das tabelas de
 chat, moderação de denúncias, rastreamento de participantes do Secret Live). Nada neste plano foi
