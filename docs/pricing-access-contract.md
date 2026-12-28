@@ -5,6 +5,15 @@ aplicada, nenhum gateway integrado — por ordem explícita desta rodada. Objeti
 a forma (tabelas/RPCs de configuração e leitura), para Max preencher os números reais depois,
 sem precisar de nova migration estrutural a cada ajuste de preço/prazo/limite.
 
+**Atualização (Ordem 11, #66):** a tabela `sc_pricing_config` proposta abaixo já foi
+implementada (ainda não aplicada em produção) em
+`supabase/migrations/20261228130000_plan_tier_quota_infrastructure.sql`, com `tier` agora
+referenciando o catálogo `sc_plan_tiers` (`gratuito`/`basico`/`premium`/`destaque`) em vez do
+`CHECK` fixo em `('premium','destaque')` original — o `basico` entrou nesta rodada. O resto
+deste documento (períodos de acesso, limites de destaque por estado) continua proposta, não
+implementada. Ver `docs/v30-financial-integration-contract.md` para o contrato financeiro
+completo da Ordem 11 (planos, carteira, cobranças, repasses, relatórios administrativos).
+
 ## Princípio geral
 Preço, prazo e limite nunca são argumento de uma RPC chamada pelo cliente (mesmo bug já
 corrigido uma vez no ProntoID: um valor aceito do chamador deixa de ser um limite real). Todo

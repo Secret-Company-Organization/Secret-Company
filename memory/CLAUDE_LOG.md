@@ -1460,3 +1460,96 @@ Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arqu
 - PR ou SHA: commit nesta branch; SHA no comentário da issue.
 - Status: CONCLUÍDO dentro do escopo autorizado — nenhuma mudança de frontend, nenhum custo
   gerado, ProntoID mantido desativado, anunciantes reais preservados.
+
+---
+
+## 27/12/2026 — #66 — Ordem 11: arquitetura e implementação financeira do Secret Company
+
+- Ordem: "Ordem 11 — Arquitetura e implementação financeira do Secret Company" (Max, despacho
+  colado na issue #66, 5 etapas: planos/assinaturas, carteira/créditos, cobranças/repasses,
+  gestão financeira administrativa, homologação/entrega). Restrições obrigatórias: não ativar
+  ProntoID, não contratar serviços, não realizar cobranças reais, não aplicar migrations
+  financeiras em produção, não alterar layouts aprovados.
+- Etapa 1 (planos e assinaturas): revisada e reaproveitada a infraestrutura existente
+  (`sc_advertiser_plan`/`sc_plan_media_quota`/`sc_my_plan()`/`sc_admin_set_advertiser_tier()`,
+  migration `20261228130000_plan_tier_quota_infrastructure.sql`, nunca aplicada). Editada no
+  próprio arquivo (nunca aplicado em nenhum ambiente, então editar em vez de empilhar correção é
+  seguro, mesma prática já usada neste projeto): novo catálogo `sc_plan_tiers`
+  (`gratuito`/`basico`/`premium`/`destaque` — resolve a ambiguidade de nome com
+  `home_featured_position` ao deixar "destaque" explicitamente como uma das três assinaturas,
+  mantendo o pool de 20 vagas de vitrine como mecanismo técnico separado, não ligado
+  automaticamente); `sc_advertiser_plan` ganhou `status`/`cancel_at_period_end`/`canceled_at`/
+  `auto_renew`; novas RPCs `sc_admin_renew_advertiser_plan` (vigência/renovação, só prazo em
+  dias, nunca preço), `sc_admin_cancel_advertiser_plan` (imediato ou só "não renovar") e
+  `sc_cancel_my_plan` (autocancelamento, mesmo princípio); `sc_pricing_config`/
+  `sc_public_pricing()`/`sc_admin_set_pricing()` implementados a partir do desenho já proposto em
+  `docs/pricing-access-contract.md` (preço nulo/inativo = fail closed, nenhum valor definido).
+- Etapa 2 (carteira e créditos) — nova migration `20261230120000_financial_wallet_credits.sql`:
+  `sc_wallet` (saldo nunca negativo) + `sc_wallet_ledger` (extrato append-only); toda
+  movimentação passa por `sc_private.sc_wallet_apply_entry()` (interna, trava a linha, nunca
+  negativa, idempotente por `user_id+reference_type+reference_id`); créditos para transmissão
+  privada (`sc_live_billing_config` desativado por padrão + `sc_charge_private_broadcast_minute`,
+  idempotente por `room_id:minute_index`, só chamável pelo backend) e presentes virtuais
+  (`sc_virtual_gifts` vazia + `sc_send_gift`, débito/crédito atômico, comissão lida de
+  `sc_commission_rules`, idempotente por `idempotency_key`, bloqueia presente para si mesmo).
+- Etapa 3 (cobranças e repasses) — nova migration
+  `20261230130000_financial_billing_payouts.sql`: arquitetura agnóstica de provedor —
+  `sc_payment_providers` (vazia, nenhum contratado), `sc_commission_rules`,
+  `sc_payment_intents` (`(provider, provider_reference)` único), `sc_webhook_events`
+  (idempotência por `(provider, provider_event_id)`, todo evento gravado antes de qualquer
+  efeito), `sc_refunds`/`sc_chargebacks`/`sc_payouts`; `sc_process_payment_webhook_event()` é o
+  único ponto de entrada (credita carteira ou ativa assinatura via `sc_fulfill_subscription_intent`
+  conforme `purpose`/`metadata` da intenção), sem grant a anon/authenticated — só service_role.
+  Candidatos de PSP levantados (alto risco/conteúdo adulto: CCBill, Segpay, Epoch para
+  internacional; negociação direta local para Pix/boleto) — nenhum com aceite confirmado,
+  decisão pendente de Max, documentado no novo contrato.
+- Etapa 4 (gestão financeira administrativa) — nova migration
+  `20261230140000_financial_admin_reporting.sql`: 8 RPCs de leitura staff+aal2 para o painel do
+  Codex (`sc_admin_financial_overview`, `sc_admin_subscriptions_list`,
+  `sc_admin_pending_payments`, `sc_admin_payouts_list`, `sc_admin_refunds_and_chargebacks`,
+  `sc_admin_commission_summary`, `sc_admin_wallet_statement`, `sc_admin_financial_audit_log`) —
+  sem tabela de auditoria paralela, reaproveita `created_by`/`reference_type`/`reference_id` já
+  gravados nas próprias tabelas.
+- Etapa 5 (homologação) — as quatro migrations foram aplicadas juntas, em ordem, num container
+  Docker `postgres:17` descartável (`docker run --rm`, removido ao final), com um schema
+  sintético mínimo (`auth.uid()`/`auth.jwt()` via `current_setting`, `sc_is_staff()` via tabela
+  stub, `advertiser_media` mínima) — nenhum dado real, nenhuma conexão com o projeto Supabase do
+  Secret Company. Cenários simulados e validados com sucesso: (1) ciclo de vida de plano
+  completo (concessão → renovação → autocancelamento com acesso mantido até o fim do período →
+  expiração automática → tier inválido rejeitado); (2) carteira (recarga simulada; **recarga
+  duplicada com a mesma referência não dobrou o saldo**; ajuste para saldo negativo **rejeitado**
+  — `insufficient balance`); (3) presente virtual (débito/crédito líquido de comissão; **reenvio
+  com a mesma idempotency_key não cobrou/creditou de novo**; presente para si mesmo rejeitado);
+  (4) minuto de transmissão privada (cobrança por `room_id:minute_index`; **retry do mesmo
+  minuto não cobrou de novo**; minuto seguinte cobrado normalmente); (5) webhook de pagamento
+  (recarga confirmada creditou a carteira; **reenvio do mesmo evento não creditou de novo**;
+  assinatura confirmada via webhook ativou tier/vigência corretos a partir do metadata; estorno
+  via webhook reverteu o crédito e registrou `sc_refunds`); (6) todas as 8 RPCs administrativas
+  retornaram dados consistentes e rejeitaram chamada sem aal2/staff. Três bugs reais encontrados
+  e corrigidos durante os testes, todos antes de qualquer aplicação (nenhum chegou perto de
+  produção): tipo `numeric`≠`bigint` em duas RPCs de relatório (cast explícito adicionado) e uma
+  cláusula `ORDER BY` inválida sobre `UNION ALL` sem alias de coluna (corrigida com alias no
+  primeiro `SELECT`).
+- Resultado e arquivos: `supabase/migrations/20261228130000_plan_tier_quota_infrastructure.sql`
+  (editado, nunca aplicado), `supabase/migrations/20261230120000_financial_wallet_credits.sql`
+  (novo), `supabase/migrations/20261230130000_financial_billing_payouts.sql` (novo),
+  `supabase/migrations/20261230140000_financial_admin_reporting.sql` (novo),
+  `docs/v30-financial-integration-contract.md` (novo — contrato completo para o Codex, com
+  seção de decisões comerciais pendentes de Max), `docs/pricing-access-contract.md` (nota de
+  atualização apontando para o novo contrato). Nenhuma migration financeira aplicada em nenhum
+  ambiente além do container descartável já removido; nenhum provedor de pagamento contratado;
+  ProntoID mantido desativado; nenhum valor comercial definido; nenhum layout alterado.
+- Decisões comerciais pendentes de Max: preços de basico/premium/destaque por período; tarifa
+  por minuto de transmissão privada; catálogo e preço dos presentes virtuais; percentual de
+  comissão por escopo; relação comercial entre o tier "destaque" e o pool de 20 posições de
+  vitrine; escolha de provedor(es) de pagamento (nenhum com aceite confirmado do modelo de
+  negócio); moeda além de BRL. Todas documentadas em
+  `docs/v30-financial-integration-contract.md` §5.
+- Dependências / próximo passo: Max decide os valores comerciais e os provedores de pagamento;
+  Codex integra o painel administrativo às RPCs da Etapa 4; quando um provedor real for
+  escolhido, sua Edge Function passa a chamar `sc_process_payment_webhook_event()` depois de
+  validar a assinatura do webhook do lado dela.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado — implementação técnica real (não só
+  documentação), testada em ambiente isolado com valores simulados; nenhuma migration aplicada
+  em produção; nenhuma cobrança real; ProntoID desativado; layouts preservados.
