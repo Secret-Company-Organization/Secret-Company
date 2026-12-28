@@ -133,6 +133,10 @@ $$;
 revoke all on function public.sc_admin_refunds_and_chargebacks(timestamptz) from public, anon;
 grant execute on function public.sc_admin_refunds_and_chargebacks(timestamptz) to authenticated;
 
+-- Ordem 13 (#66) — acrescenta o escopo 'live_minute' (achado da validação de integração: a
+-- comissão de transmissão privada agora é aplicada — ver 20261230120000 — mas não existe uma
+-- tabela de evento própria como sc_gift_events; o valor retido é reconstruído direto do extrato
+-- (débito do pagador menos crédito do anfitrião, por minuto), sem duplicar dado.
 create or replace function public.sc_admin_commission_summary(p_since timestamptz default now() - interval '30 days')
 returns table(scope text, commission_cents bigint, count bigint)
 language plpgsql stable security definer set search_path = '' as $$
@@ -145,7 +149,17 @@ begin
   from public.sc_gift_events g where g.created_at >= p_since
   union all
   select 'payout', coalesce(sum(o.commission_cents), 0)::bigint, count(*)
-  from public.sc_payouts o where o.created_at >= p_since;
+  from public.sc_payouts o where o.created_at >= p_since
+  union all
+  select 'live_minute', coalesce(sum(charge.gross_cents - payout.net_cents), 0)::bigint, count(*)
+  from (
+    select reference_id, -amount_cents as gross_cents from public.sc_wallet_ledger
+    where kind = 'private_call_charge' and created_at >= p_since
+  ) charge
+  join (
+    select reference_id, amount_cents as net_cents from public.sc_wallet_ledger
+    where kind = 'private_call_payout'
+  ) payout on payout.reference_id = charge.reference_id;
 end;
 $$;
 revoke all on function public.sc_admin_commission_summary(timestamptz) from public, anon;

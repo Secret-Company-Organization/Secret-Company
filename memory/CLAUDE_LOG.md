@@ -1652,3 +1652,70 @@ Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arqu
   ativa (não só leitura de código) e efetivamente corrigidos nas próprias migrations, todos
   validados em ambiente isolado antes do commit; nenhuma migration aplicada em produção; nenhuma
   cobrança real; ProntoID desativado; layouts preservados.
+
+## 28/12/2026 — #66 — Ordem 13: preparação para integração (simulador, alertas, referência consolidada, runbook e pacote para o Codex)
+
+- Ordem recebida: preparar a infraestrutura financeira (após a Ordem 12, commit `6f4f2d8`) para
+  integração com o frontend e um futuro provedor de pagamentos — consolidar contratos de
+  API/RPC, implementar simulador de pagamentos para homologação integral sem dinheiro real,
+  validar a integração entre assinatura/carteira/presente/transmissão privada/comissão/repasse,
+  preparar alertas financeiros, elaborar sequência de implantação/backup/validação/rollback, e
+  montar o pacote de integração (telas/campos/ações/permissões) para o Codex — sem aplicar
+  migration em produção, contratar serviço, definir preço, ativar cobrança ou ProntoID.
+- O que foi feito:
+  1. **Simulador de pagamentos** (nova migration `20261231100000_financial_payment_simulator.sql`,
+     Etapa 2): `sc_admin_simulate_payment_intent`/`_outcome`/`_payment` (staff+aal2) — não é um
+     caminho paralelo, orquestra as mesmas RPCs reais (`sc_admin_create_payment_intent`,
+     `sc_process_payment_webhook_event`) com um provedor `simulator` (sandbox,
+     auto-provisionado), sem nenhuma chamada de rede. Homologa o fluxo assíncrono (criar agora,
+     confirmar depois) e estorno parcial (reaproveitando a correção da Ordem 12).
+  2. **Validação de integração completa** (Etapa 3) — um único cenário de ponta a ponta no
+     container Docker isolado, não testes isolados por feature: assinatura (simulada) → tier
+     concedido → recarga de carteira (simulada, em dois passos) → 2 presentes (comissão 10%) →
+     5 minutos de transmissão privada (comissão 20%) → repasse criado e pago (idempotente,
+     limitado ao saldo — correção da Ordem 12 validada dentro de um fluxo real) → chargeback do
+     valor cheio da recarga depois do usuário já ter gastado parte (claw-back parcial —
+     correção da Ordem 12 validada de novo) → relatórios/reconciliação/alertas todos batendo
+     com a conta feita à mão.
+     **Achado real durante essa validação**: `sc_commission_rules` já declarava o escopo
+     `live_minute` desde a Ordem 11, mas `sc_charge_private_broadcast_minute` nunca o consultava
+     — configurar uma comissão de transmissão privada não tinha nenhum efeito. Corrigido em
+     `20261230120000_financial_wallet_credits.sql` (mesmo padrão de `sc_send_gift`);
+     `sc_admin_commission_summary` (`20261230140000_financial_admin_reporting.sql`) passou a
+     reportar também esse escopo, reconstruído do extrato (sem tabela de evento nova).
+  3. **Alertas financeiros** (Etapa 4, mesma migration do simulador): nova RPC
+     `sc_admin_financial_alerts()` — reaproveita `sc_admin_financial_reconciliation()` e
+     acrescenta dois sinais puramente operacionais (pagamento pendente há mais de 24h, repasse
+     pendente há mais de 7 dias), nenhum dependente de valor comercial.
+  4. **Referência consolidada de RPCs** (Etapa 1) e **sequência de implantação/backup/
+     validação/rollback** (Etapa 5): adicionadas como novas seções (§10 e §11) em
+     `docs/v30-financial-integration-contract.md`, sem duplicar o que já estava descrito nas
+     seções por etapa.
+  5. **Pacote de integração para o Codex** (Etapa 6): novo
+     `docs/v30-financial-admin-panel-spec.md` — 10 telas do painel administrativo, cada uma com
+     RPCs, campos e ações mapeados, permissão (sempre staff+aal2) e aviso explícito de onde um
+     valor comercial ainda não definido deve aparecer como "não configurado", nunca como
+     "grátis".
+- Ambiente de teste: container Docker `postgres:17` descartável independente (stub
+  `auth`/`sc_is_staff()` via `current_setting`), removido ao final. Todas as 6 migrations
+  (Ordens 11-13) aplicadas juntas, nesta ordem, sem erro, antes do cenário de integração.
+- Resultado e arquivos: `supabase/migrations/20261231100000_financial_payment_simulator.sql`
+  (novo), `supabase/migrations/20261230120000_financial_wallet_credits.sql` (editado — comissão
+  de `live_minute`), `supabase/migrations/20261230140000_financial_admin_reporting.sql`
+  (editado — comissão de `live_minute` no resumo), `docs/v30-financial-integration-contract.md`
+  (atualizado — simulador, alertas, referência consolidada, runbook, evidência de integração
+  completa), `docs/v30-financial-admin-panel-spec.md` (novo). Nenhuma migration aplicada em
+  nenhum ambiente além do container descartável já removido; nenhum provedor contratado;
+  nenhuma cobrança real; ProntoID desativado; nenhum valor comercial definido; nenhum layout
+  alterado.
+- Decisões comerciais pendentes de Max: inalteradas desde a Ordem 11 (ver
+  `docs/v30-financial-integration-contract.md` §6).
+- Dependências / próximo passo: Codex usa `docs/v30-financial-admin-panel-spec.md` para
+  construir o painel; Max decide valores comerciais e provedor(es) de pagamento antes de
+  qualquer aplicação em produção, seguindo a sequência da §11.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado — implementação técnica real (simulador e
+  alertas, não só documentação), um achado real de integração (comissão de `live_minute` nunca
+  aplicada) encontrado e corrigido, validação de ponta a ponta com todos os valores batendo;
+  nenhuma migration aplicada em produção; nenhuma cobrança real; ProntoID desativado; layouts
+  preservados.

@@ -225,6 +225,14 @@ grant execute on function public.sc_admin_set_live_billing(int,boolean) to authe
 -- isso não há grant para authenticated/anon, só para postgres/service_role (padrão already used
 -- for server-mediated writes in this project). Idempotente por room_id+minuto: um retry de rede
 -- do backend nunca cobra o mesmo minuto duas vezes.
+-- Ordem 13 (#66) — achado real da validação de integração: sc_commission_rules já declarava o
+-- escopo 'live_minute' (Etapa 3 da Ordem 11) mas nenhum código o consultava — configurar uma
+-- comissão para transmissão privada não tinha nenhum efeito. Corrigido abaixo, no mesmo padrão
+-- já usado em sc_send_gift (comissão lida de sc_commission_rules, sem regra ativa = 0%, decisão
+-- comercial continua pendente de Max). Sem tabela de evento própria para o minuto (diferente de
+-- sc_gift_events): a comissão retida fica implícita na diferença entre o débito do pagador e o
+-- crédito do anfitrião no próprio extrato, e sc_admin_commission_summary (Etapa 4) agora
+-- reconstrói esse valor a partir do extrato em vez de duplicar o dado.
 create or replace function public.sc_charge_private_broadcast_minute(
   p_room_id text, p_minute_index int, p_payer_id uuid, p_host_id uuid
 )
@@ -232,6 +240,8 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   v_rate int;
   v_ref text;
+  v_fee_bps int := 0;
+  v_net int;
 begin
   if p_payer_id = p_host_id then
     raise exception 'payer and host must differ' using errcode = '22023';
@@ -241,9 +251,13 @@ begin
   if v_rate is null or v_rate <= 0 then
     raise exception 'private broadcast billing not configured' using errcode = '55000';
   end if;
+  select coalesce(commission_bps, 0) into v_fee_bps
+    from public.sc_commission_rules where scope = 'live_minute' and active
+    order by created_at desc limit 1;
+  v_net := v_rate - (v_rate * coalesce(v_fee_bps, 0)) / 10000;
   v_ref := p_room_id || ':' || p_minute_index::text;
   perform sc_private.sc_wallet_apply_entry(p_payer_id, -v_rate, 'private_call_charge', 'live_minute', v_ref);
-  perform sc_private.sc_wallet_apply_entry(p_host_id, v_rate, 'private_call_payout', 'live_minute', v_ref);
+  perform sc_private.sc_wallet_apply_entry(p_host_id, v_net, 'private_call_payout', 'live_minute', v_ref);
 end;
 $$;
 revoke all on function public.sc_charge_private_broadcast_minute(text,int,uuid,uuid) from public, anon, authenticated;

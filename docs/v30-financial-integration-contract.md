@@ -1,4 +1,4 @@
-# Contrato de integração financeira — Secret Company (Ordens 11 e 12, issue #66)
+# Contrato de integração financeira — Secret Company (Ordens 11, 12 e 13, issue #66)
 
 Status: **implementado, auditado e corrigido em ambiente isolado; nenhuma migration aplicada em
 produção.** Nenhum valor comercial definido, nenhum serviço de pagamento contratado, ProntoID
@@ -15,6 +15,27 @@ abaixo (marcados "Ordem 12"); evidência completa de reprodução e validação 
 defeito chegou a ser aplicado em produção — todos foram encontrados e corrigidos dentro do
 próprio ambiente isolado desta auditoria, antes do commit.
 
+## Atualização (Ordem 13, #66) — preparação para integração
+
+A Ordem 13 prepara a integração com o frontend (Codex) e um futuro provedor real, sem ativar
+nada comercial. Novidades, por seção:
+- **§8** — simulador de pagamentos (nova migration `20261231100000_financial_payment_simulator.sql`):
+  orquestra as RPCs reais já existentes, sem nenhuma chamada de rede, para homologar o fluxo
+  inteiro com valores simulados.
+- **§9** — alertas financeiros (nova RPC `sc_admin_financial_alerts()`).
+- **§10** — referência consolidada de todas as RPCs financeiras (tabela única, para o Codex não
+  precisar vasculhar 6 arquivos de migration).
+- **§11** — sequência de implantação, backup, validação e rollback.
+- `docs/v30-financial-admin-panel-spec.md` (novo arquivo) — pacote de integração para o Codex:
+  telas, campos, ações e permissões do painel administrativo financeiro.
+- **Achado real da validação de integração**: `sc_commission_rules` já declarava o escopo
+  `live_minute` desde a Ordem 11, mas `sc_charge_private_broadcast_minute` nunca o consultava —
+  configurar uma comissão para transmissão privada não tinha nenhum efeito. Corrigido em
+  `20261230120000_financial_wallet_credits.sql`; `sc_admin_commission_summary` (§4) passou a
+  reportar também o escopo `live_minute`, reconstruído do extrato. Evidência de ponta a ponta
+  (assinatura → carteira → presente → transmissão privada → repasse → chargeback após consumo →
+  relatórios) na seção 7.
+
 ## 0. O que existe e onde
 
 | Migration (não aplicada) | Etapa | Conteúdo |
@@ -23,10 +44,11 @@ próprio ambiente isolado desta auditoria, antes do commit.
 | `supabase/migrations/20261230110000_financial_operational_controls.sql` | 5 (Ordem 12) | Interruptor único de suspensão de emergência (`sc_financial_system_config`) + RPCs de ativação/consulta |
 | `supabase/migrations/20261230120000_financial_wallet_credits.sql` | 2 | `sc_wallet`, `sc_wallet_ledger`, créditos para transmissão privada e presentes virtuais + RPCs |
 | `supabase/migrations/20261230130000_financial_billing_payouts.sql` | 3 | `sc_payment_providers`, `sc_commission_rules`, `sc_payment_intents`, `sc_webhook_events`, `sc_refunds`, `sc_chargebacks`, `sc_payouts` + RPCs |
-| `supabase/migrations/20261230140000_financial_admin_reporting.sql` | 4 | RPCs de leitura para o painel administrativo (Codex) + conciliação (Ordem 12) |
+| `supabase/migrations/20261230140000_financial_admin_reporting.sql` | 4 | RPCs de leitura para o painel administrativo (Codex) + conciliação (Ordem 12) + comissão de `live_minute` (Ordem 13) |
+| `supabase/migrations/20261231100000_financial_payment_simulator.sql` | 2/4 (Ordem 13) | Simulador de pagamentos (`sc_admin_simulate_payment*`) + alertas financeiros (`sc_admin_financial_alerts`) |
 
-Todas as cinco foram validadas juntas, em ordem, num container Docker `postgres:17`
-descartável (schema `auth`/`sc_is_staff()` simulados via `current_setting`, sem nenhum dado
+Todas as seis foram validadas juntas, em ordem, em containers Docker `postgres:17`
+descartáveis (schema `auth`/`sc_is_staff()` simulados via `current_setting`, sem nenhum dado
 real nem conexão com o projeto Supabase do Secret Company — mesmo padrão de testes isolados já
 usado em rodadas anteriores). Evidência resumida na seção 7.
 
@@ -73,7 +95,12 @@ usado em rodadas anteriores). Evidência resumida na seção 7.
   `active=false` por padrão — nunca cobra um valor implícito). `sc_charge_private_broadcast_minute
   (room_id, minute_index, payer_id, host_id)` — chamada só pelo backend (sem grant a
   anon/authenticated, só service_role), idempotente por `room_id:minute_index` (um retry de rede
-  do backend nunca cobra o mesmo minuto duas vezes).
+  do backend nunca cobra o mesmo minuto duas vezes). **Ordem 13 — achado real**: a comissão de
+  escopo `live_minute` (já declarada em `sc_commission_rules` desde a Ordem 11) nunca era lida
+  por esta função — configurá-la não tinha nenhum efeito. Corrigido: agora lê a comissão ativa do
+  escopo `live_minute` (mesmo padrão de `sc_send_gift`, sem regra ativa = comissão 0%) e credita
+  o anfitrião só do valor líquido; sem tabela de evento própria, o valor retido é reconstruído do
+  extrato por `sc_admin_commission_summary` (§4).
 - **Presentes virtuais**: catálogo `sc_virtual_gifts` (vazio), `sc_send_gift(recipient, slug,
   idempotency_key)` debita o remetente e credita o destinatário **na mesma transação** (se faltar
   saldo, a função inteira aborta — nunca debita sem creditar), menos a comissão de
@@ -217,11 +244,11 @@ também `partially_refunded`, `refunded` e `chargeback`.
   modelo de negócio do Secret Company.
 - Moeda além de BRL, se houver.
 
-## 7. Evidência de homologação (Ordens 11 e 12)
+## 7. Evidência de homologação (Ordens 11, 12 e 13)
 
 Ambiente: container Docker descartável `postgres:17` oficial, schema `auth`/`sc_is_staff()`
 simulados via `current_setting` (sem Supabase Auth real), removido ao final de cada rodada.
-Nenhum dado real, nenhuma gravação em produção. As cinco migrations foram aplicadas juntas,
+Nenhum dado real, nenhuma gravação em produção. As seis migrations foram aplicadas juntas,
 nesta ordem, sem nenhum erro.
 
 ### Cenários da Ordem 11 (regressão confirmada nesta auditoria)
@@ -282,5 +309,153 @@ nesta ordem, sem nenhum erro.
     bug já visto e corrigido na Ordem 11 em `sc_admin_commission_summary`) — corrigido
     qualificando a referência à tabela antes de qualquer commit.
 
-Nenhuma migration foi aplicada em nenhum ambiente além destes containers descartáveis, ambos
+### Cenário de integração completa da Ordem 13 (todas as peças juntas, não isoladas)
+
+14. **Ponta a ponta, um único fluxo coerente, tudo via simulador** (nenhuma chamada de rede,
+    nenhum valor comercial real):
+    - Staff configura comissão de presente (10%), comissão de transmissão privada (20%) e
+      tarifa de transmissão (50/min) — valores só de teste, nunca aplicados de verdade.
+    - `sc_admin_simulate_payment` confirma na hora uma **assinatura** premium de 30 dias para o
+      anunciante A → `sc_advertiser_plan` gravou `tier='premium'`, `status='active'`,
+      `tier_expires_at` 30 dias à frente.
+    - `sc_admin_simulate_payment_intent` + `sc_admin_simulate_payment_outcome` (em dois passos,
+      simulando o caso assíncrono real) confirmam uma **recarga** de 10000 para o viewer B.
+    - B manda 2 **presentes** de 500 para A (comissão 10% = 100 retidos, A recebe 900 líquidos).
+    - A transmite 5 **minutos** privados pagos por B a 50/minuto (comissão 20% = 50 retidos no
+      total, A recebe 200 líquidos) — usando a correção do achado acima.
+    - Staff cria um **repasse** de 1100 (exatamente 900+200, o que A acumulou) e marca como
+      pago — debita a carteira de A a zero, sem exceder o saldo disponível (correção da Ordem
+      12, agora validada dentro de um fluxo real de ponta a ponta).
+    - Um **chargeback** do valor cheio da recarga de B (10000) chega depois de B já ter gastado
+      1250 em presentes — recupera só os 8750 restantes (`clawed_back_cents=8750`), registra o
+      prejuízo de 1250 não recuperável.
+    - `sc_admin_financial_overview`, `sc_admin_commission_summary` (mostrando corretamente os
+      três escopos — `gift`=100, `payout`=0, `live_minute`=50) e
+      `sc_admin_financial_reconciliation`/`sc_admin_financial_alerts` (mostrando exatamente o
+      prejuízo de 1250 do chargeback e nenhuma falsa divergência) bateram com a conta feita à
+      mão em todos os valores.
+    - Uma chamada sem `aal2`/staff ao simulador foi **rejeitada** (`42501`).
+
+Nenhuma migration foi aplicada em nenhum ambiente além destes containers descartáveis, todos
 removidos ao final.
+
+## 8. Simulador de pagamentos para homologação integral (Ordem 13, Etapa 2)
+
+`supabase/migrations/20261231100000_financial_payment_simulator.sql`. Não é um caminho
+paralelo "de mentira": orquestra as mesmas RPCs reais (`sc_admin_create_payment_intent`,
+`sc_process_payment_webhook_event`) com um provedor fixo `simulator` (sandbox,
+auto-provisionado) — homologar com o simulador exercita exatamente o mesmo código que qualquer
+provedor real vai usar depois (webhook idempotente, estorno/chargeback com claw-back, ativação
+de assinatura), sem nenhuma chamada de rede.
+
+| RPC (staff + aal2) | Uso |
+|---|---|
+| `sc_admin_simulate_payment_intent(user_id, purpose, amount_cents, metadata)` | Cria a intenção simulada (estado `pending`), para testar o caso assíncrono |
+| `sc_admin_simulate_payment_outcome(intent_id, outcome, amount_cents default null)` | Confirma o desfecho depois (`succeeded`/`failed`/`refunded`/`chargeback`); `amount_cents` permite estorno parcial |
+| `sc_admin_simulate_payment(user_id, purpose, amount_cents, outcome default 'succeeded', metadata)` | Atalho: cria e confirma na mesma chamada, para o caso comum |
+
+## 9. Alertas financeiros (Ordem 13, Etapa 4)
+
+`sc_admin_financial_alerts()` (staff + aal2): reaproveita `sc_admin_financial_reconciliation()`
+(nenhuma divergência é recalculada duas vezes) e acrescenta dois sinais puramente operacionais —
+nenhum depende de preço, tarifa ou comissão:
+
+| severity | alert_type | Condição |
+|---|---|---|
+| `critical` | `system_suspended` | Sistema financeiro em suspensão de emergência (§5) |
+| `critical` | (qualquer `check_type` de `sc_admin_financial_reconciliation`) | Ver §4 |
+| `warning` | `payment_intent_stuck_pending` | Intenção de pagamento pendente há mais de 24h |
+| `warning` | `payout_stuck_pending` | Repasse pendente há mais de 7 dias |
+
+## 10. Referência consolidada de RPCs financeiras (Ordem 13, Etapa 1)
+
+Todas expostas via PostgREST, igual a qualquer outra RPC do projeto. "Caller" é quem tem grant
+de execução — a checagem de staff/aal2 (quando aplicável) acontece dentro da função, não no
+grant. `55000` = recusado por configuração/estado (ex.: sistema suspenso, tarifa não
+configurada); `42501` = não autorizado; `22023` = entrada inválida; `23514` = violaria uma
+restrição de integridade (ex.: saldo insuficiente).
+
+| RPC | Caller | O que faz |
+|---|---|---|
+| `sc_my_plan()` | authenticated | Plano do próprio usuário + `effective_tier` |
+| `sc_cancel_my_plan()` | authenticated | Autocancelamento (não renovar) |
+| `sc_public_pricing()` | anon/authenticated | Preços ativos e configurados (vazio até Max definir) |
+| `sc_admin_set_advertiser_tier(user_id, tier, expires_at, auto_renew)` | staff+aal2 | Concede/altera plano |
+| `sc_admin_renew_advertiser_plan(user_id, period_days)` | staff+aal2 | Estende vigência |
+| `sc_admin_cancel_advertiser_plan(user_id, immediate)` | staff+aal2 | Cancela (na hora ou só não renovar) |
+| `sc_admin_set_pricing(tier, period_days, price_cents, active, currency)` | staff+aal2 | Define preço (pendente de Max) |
+| `sc_financial_system_status()` | anon/authenticated | Só o booleano de suspensão (para UI de manutenção) |
+| `sc_admin_financial_system_status()` | staff+aal2 | Suspensão + motivo + quem/quando |
+| `sc_admin_set_financial_suspension(suspended, reason)` | staff+aal2 | Liga/desliga o interruptor de emergência |
+| `sc_wallet_balance()` | authenticated | Saldo do próprio usuário |
+| `sc_wallet_statement(limit, before_id)` | authenticated | Extrato do próprio usuário |
+| `sc_admin_wallet_topup(user_id, amount_cents, reference_id, note)` | staff+aal2 | Recarga manual (homologação/correção) |
+| `sc_admin_wallet_adjust(user_id, amount_cents, reference_id, note)` | staff+aal2 | Ajuste manual (positivo ou negativo) |
+| `sc_admin_set_live_billing(rate_cents_per_minute, active)` | staff+aal2 | Tarifa de transmissão privada (pendente de Max) |
+| `sc_charge_private_broadcast_minute(room_id, minute_index, payer_id, host_id)` | **service_role apenas** (sem grant a cliente) | Cobrança por minuto, chamada só pelo backend |
+| `sc_public_gifts()` | anon/authenticated | Catálogo de presentes ativos |
+| `sc_admin_set_gift(slug, name, price_cents, active)` | staff+aal2 | Cadastra/edita presente (pendente de Max) |
+| `sc_send_gift(recipient_id, gift_slug, idempotency_key)` | authenticated | Envia presente |
+| `sc_admin_set_payment_provider(id, label, mode, active)` | staff+aal2 | Cadastra provedor (nenhum real hoje) |
+| `sc_admin_set_commission_rule(scope, commission_bps, active)` | staff+aal2 | Comissão por escopo (pendente de Max) |
+| `sc_process_payment_webhook_event(provider, event_id, reference, status, payload, amount_cents)` | **service_role apenas** (sem grant a cliente) | Único ponto de entrada de webhook de PSP |
+| `sc_admin_create_payment_intent(user_id, purpose, amount_cents, provider, reference, metadata)` | staff+aal2 | Cria intenção manual (homologação) |
+| `sc_admin_create_payout(advertiser_id, period_start, period_end, gross_cents, commission_cents)` | staff+aal2 | Cria repasse (idempotente por período, limitado ao saldo) |
+| `sc_admin_mark_payout_paid(payout_id)` | staff+aal2 | Marca repasse como pago |
+| `sc_admin_simulate_payment_intent/_outcome/_payment(...)` | staff+aal2 | Simulador (§8) |
+| `sc_admin_financial_overview(since)` | staff+aal2 | Visão geral consolidada |
+| `sc_admin_subscriptions_list(expired)` | staff+aal2 | Assinaturas ativas/vencidas |
+| `sc_admin_pending_payments()` | staff+aal2 | Pagamentos pendentes |
+| `sc_admin_payouts_list(status)` | staff+aal2 | Repasses por status |
+| `sc_admin_refunds_and_chargebacks(since)` | staff+aal2 | Estornos e chargebacks unificados |
+| `sc_admin_commission_summary(since)` | staff+aal2 | Comissão por escopo (gift/payout/live_minute) |
+| `sc_admin_wallet_statement(user_id, limit)` | staff+aal2 | Extrato de qualquer usuário |
+| `sc_admin_financial_audit_log(since, limit)` | staff+aal2 | Trilha de recargas/ajustes/estornos |
+| `sc_admin_financial_reconciliation()` | staff+aal2 | Divergências (§4) |
+| `sc_admin_financial_alerts()` | staff+aal2 | Alertas (§9) |
+
+## 11. Sequência de implantação, backup, validação e rollback (Ordem 13, Etapa 5)
+
+Esta seção é o roteiro para quando Max autorizar a aplicação em produção — nada aqui foi
+executado fora do container isolado desta auditoria.
+
+**1. Backup antes de aplicar.** Snapshot do projeto Supabase (point-in-time recovery já ativo,
+ou `pg_dump` manual do schema `public` antes da janela) — nenhuma das 6 migrations altera ou
+apaga tabela existente, só cria tabelas/funções novas e estende 3 funções já existentes
+(`sc_charge_private_broadcast_minute`, `sc_process_payment_webhook_event`,
+`sc_admin_create_payout`) e 1 `CHECK` (`sc_payment_intents.status`, novo valor
+`partially_refunded`) — risco de perda de dado é baixo, mas o backup é a rede de segurança caso
+algo além do previsto apareça em produção.
+
+**2. Ordem de aplicação** (igual à ordem de timestamp dos arquivos, nunca pular nem inverter):
+`20261228130000` → `20261230110000` → `20261230120000` → `20261230130000` → `20261230140000` →
+`20261231100000`.
+
+**3. Validação pós-aplicação** (smoke test, antes de liberar para o Codex):
+- `select sc_financial_system_status();` → `false` (nada suspenso).
+- `select * from sc_public_pricing();` / `select * from sc_public_gifts();` → vazios (nenhum
+  valor comercial vazou para produção).
+- `select sc_admin_simulate_payment(<um user_id de teste>, 'wallet_topup', 100, 'succeeded');`
+  seguido de `select sc_wallet_balance()` (como esse usuário) → confirma o fluxo ponta a ponta
+  funcionando em produção, com 1 real (100 centavos) de crédito **simulado**, nunca uma cobrança
+  real.
+- `select * from sc_admin_financial_reconciliation();` e `select * from
+  sc_admin_financial_alerts();` → vazios.
+- Reverter o crédito de teste acima com `sc_admin_wallet_adjust` (mesmo valor negativo,
+  referência diferente) para não deixar nenhum saldo de teste "sujando" a conta de um usuário
+  real.
+
+**4. Rollback.** Como nada disto está em produção ainda, hoje "reverter" é só não aplicar o
+arquivo. Depois de aplicado, duas situações diferentes:
+- *Configuração errada* (tarifa, comissão, provedor ativado por engano): sempre a mesma RPC
+  administrativa que a criou — nunca uma migration nova.
+- *Precisar desfazer a migration inteira* (cenário extremo, não esperado): como as 6 migrations
+  só adicionam objetos novos e estendem funções (nunca removem ou alteram dado existente),
+  reverter é `DROP FUNCTION`/`DROP TABLE` na ordem inversa dos arquivos — nenhuma delas tem
+  dependência de volta para o schema anterior à Ordem 11. Antes de qualquer `DROP`, suspender o
+  sistema (`sc_admin_set_financial_suspension(true, 'rollback')`) para garantir que nenhuma
+  operação financeira está em voo.
+
+**5. Suspensão de emergência** (já implementada na Ordem 12, §5): é o primeiro passo de qualquer
+incidente em produção, antes de investigar ou reverter qualquer coisa — para a movimentação
+sem precisar de deploy.
