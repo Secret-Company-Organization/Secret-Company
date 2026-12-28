@@ -334,3 +334,14 @@ Implementação 368915a em dev/codex-frontend sobre o contrato 0fa5ee8 atualizad
 - [x] Chrome com rede interceptada, 24 abas em 390 e 1366 px, estados de carregamento, falha, suspensão e limpeza ao navegar. Testes em tests/financial*.
 - [ ] [Dependências #66](https://github.com/Secret-Company-Organization/Secret-Company/issues/66#issuecomment-8154845168). Resumo por provedor falha em 42702. Confirmar executor da cobrança de minuto. Faltam secundário, métodos e tarifas, checkout do titular, vigência do assinante, solicitação e saldo elegível de repasse, comissão individual de transmissão e valor recuperado direto. Histórico unificado e consulta dos próprios repasses já integrados em 626b467.
 - [ ] Aceite visual de Max e validação com MFA e PostgREST reais. Sem liberação comercial. Preços, tarifas, catálogo, provedores reais, cobranças e ProntoID preservados sem ativação. Sem alterações de backend, merge ou deploy.
+
+## Ordem 18 • Financeiro V30 • 28/12/2026
+
+Frontend b092dec sobre a Ordem 16, contrato da Ordem 17 em 4cf64b7 (#66). [Documentação e reprodução](https://github.com/Secret-Company-Organization/Secret-Company/blob/b092dec/docs/financial-frontend.md) e [24 capturas de 12 telas alteradas em 390 e 1366 px](https://github.com/Secret-Company-Organization/Secret-Company/tree/b092dec/memory/evidence/finance18).
+
+- [x] Central com secundário, métodos, histórico e conciliação corrigida. SQLSTATE 42702 resolvido. Estornos mostram o valor recuperado diretamente e totais por provedor sem duplicação.
+- [x] Checkout do titular restrito ao simulador, assinatura com preço do servidor, vigência, recarga idempotente, carteira, presente, transmissão privada, tarifa, comissão, saldos disponível/pendente/elegível, solicitação e transferência simulada. Controles de configuração exclusivos do laboratório.
+- [x] Nove testes do cliente e integração com 11 migrations em PostgreSQL 17 descartável. Verificados isolamento, acesso staff/AAL2, privilégio mínimo do executor de minuto, suspensão, duplicidade, erros e troca de principal. Chrome com RPCs financeiras via ponte local ao psql nos três painéis. Consultas diretas do navegador e autenticação sintéticas. Valores exclusivamente de teste.
+- [ ] Aceite de Max. O laboratório não valida desafio MFA real nem transporte PostgREST em rede. Checkout externo fora do escopo. Sem configuração comercial, PSP real, cobrança real, ProntoID, alteração de backend, merge ou deploy.
+
+Arquivos em assets/js/financial-*.mjs, assets/js/workspaces.js, index.html, tests/financial*, docs/financial-frontend.md e memory/evidence/finance18/.
