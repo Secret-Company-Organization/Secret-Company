@@ -2012,3 +2012,64 @@ ProntoID não ativado; nenhuma alteração de layout/frontend.
   (item 6 do documento); nenhuma delas bloqueia por falta de trabalho técnico desta ordem — todas
   dependem de decisão de Max ou de uma ordem futura dedicada (ex.: reconciliação de schema,
   configurabilidade de Destaque/quotas).
+
+## 28/12/2026 — Ordem 20: autonomia comercial do Administrativo (#66)
+
+Referência: commit `4ed0d51` (Ordem 19) e `docs/v34-pre-production-homologation-and-release-
+checklist.md`. 4 migrations novas, todas aditivas, nenhuma aplicada em produção; nenhum valor
+comercial fixado (toda tabela nova fica vazia; todo singleton nasce neutro/inativo).
+
+- **Item 1:** `sc_admin_set_home_featured`/`sc_admin_clear_home_featured`/
+  `sc_admin_list_home_featured` — Destaque agora alcançável pelo painel (staff+`aal2`,
+  `sc_assign_home_featured` continua service_role-only e inalterada).
+- **Item 2:** `sc_admin_set_media_quota`/`sc_admin_list_media_quota`/`sc_my_media_quota` —
+  `sc_plan_media_quota` ganha gestão administrativa (continua vazia até Max definir números).
+- **Item 3:** `sc_pricing_config` ganha `featured_level`/`state_code`/`city`/vigência real
+  (`valid_from`/`valid_until`); `sc_admin_set_pricing` (assinatura nova, 3 parâmetros a mais, a
+  antiga removida) nunca sobrescreve — fecha a vigência anterior e insere linha nova. Contrato
+  público `sc_public_pricing()` inalterado (mesma forma, mesmo comportamento para a linha
+  nacional). `sc_resolve_price` novo resolve por especificidade (cidade > estado > nacional).
+- **Item 4:** descontos (`sc_discount_rules`, mecanismo novo), pacotes de crédito
+  (`sc_credit_packages`, mecanismo novo), saldo mínimo e tarifa de saque (`sc_withdrawal_rules`,
+  singleton `active=false` por padrão — comportamento de `sc_my_request_payout` inalterado
+  enquanto inativo). Comissões/presentes/tarifa de transmissão (já configuráveis desde as Ordens
+  11-13) redefinidas com a mesma assinatura só para alimentar o histórico do item 5.
+- **Item 5:** `sc_commercial_config_audit` + `sc_admin_commercial_config_history` — histórico
+  único de toda alteração comercial. Vigência real dos preços (acima). Preservação dos contratos
+  já adquiridos confirmada estruturalmente: nenhuma RPC de concessão relê `sc_pricing_config`/
+  `sc_discount_rules` após a concessão inicial.
+- **Item 6:** os 3 gaps de replay-do-zero da Ordem 19 (`rls_auto_enable`, 2 políticas de chat, 5
+  tabelas `sc_subscriber_*`) ganharam migration real (`20261121051900`, `20261126170500`,
+  `20261220224310`), guardada por `if not exists`/`pg_policies`, confirmada no-op em produção (os
+  objetos já existem lá) e suficiente para um replay completo do zero. Schema das 5 tabelas
+  confirmado por introspecção direta e somente-leitura do projeto real (`mqtzyuusvninahljvvwf`).
+- **Item 7:** contrato definitivo em `docs/v35-commercial-admin-autonomy-contract.md`, entregue
+  ao Codex; `docs/v34-...-checklist.md` atualizado (itens de Destaque/quotas/reconciliação
+  marcados resolvidos; sequência de aplicação em produção passa de 11 para 15 migrations).
+
+Testes: replay completo das 85 migrations (81 anteriores + as 4 novas) via stack Supabase local
+real (`supabase start`/`db reset`, Postgres 17 + GoTrue + PostgREST + Storage, descartado ao
+final) — sucesso sem erro. Validação funcional via `psql` com JWT staff+`aal2` simulado (mesmo
+padrão de schema das Ordens 11-18; MFA/transporte real já confirmado na Ordem 19, não repetido
+aqui): Destaque, quotas, preços (nacional/estadual/municipal/por nível, vigência preservando
+histórico), descontos, pacotes de crédito, saque (mínimo recusado, tarifa de 5% retida
+corretamente quando ativo), histórico unificado (9 registros), e regressão — usuário não-staff/
+`aal1` recusado (`42501`) em todas as RPCs novas; `sc_my_request_payout` idêntico ao
+comportamento anterior enquanto `sc_withdrawal_rules` está inativo. Um bug real foi encontrado e
+corrigido durante o teste (ambiguidade de coluna em `sc_admin_list_home_featured`, mesma classe de
+erro já documentada na Ordem 17) e uma constraint de vigência foi ajustada (`>=` em vez de `>`).
+
+- Arquivos: `supabase/migrations/20261121051900_reconcile_rls_auto_enable_stub.sql`,
+  `20261126170500_reconcile_chat_participant_policies.sql`,
+  `20261220224310_reconcile_subscriber_tables_schema.sql`,
+  `20261231140000_commercial_admin_autonomy.sql` (todos novos);
+  `docs/v35-commercial-admin-autonomy-contract.md` (novo);
+  `docs/v34-pre-production-homologation-and-release-checklist.md` (atualizado);
+  `memory/CLAUDE_LOG.md`.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado. Nenhuma migration aplicada em produção, nenhum
+  valor comercial fixado, ProntoID não ativado, nenhuma alteração de layout/frontend, nenhum
+  serviço contratado, nenhuma infraestrutura paga criada. Pendências reais (decisão de valores,
+  checkout self-service, credenciais de provedor, webhook real, slots/períodos de Destaque fixos
+  em código, painéis visuais do Codex) seguem listadas no checklist §6 — nenhuma delas bloqueia
+  por falta de trabalho técnico desta ordem.

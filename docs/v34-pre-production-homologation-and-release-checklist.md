@@ -47,14 +47,14 @@ nesta ordem, e **fora do escopo financeiro** desta ordem para corrigir no reposi
    detectada porque nenhuma ordem anterior tentou reaplicar a cadeia inteira do zero.
 
 Os 3 pontos foram contornados **somente na cópia descartável usada nesta ordem** (stubs mínimos e
-neutralização do `revoke` órfão) — nenhum arquivo real do repositório foi alterado. Impacto real:
-um procedimento de disaster-recovery que precisasse reconstruir o banco do zero usando *apenas*
-as migrations rastreadas, sem partir de um backup/snapshot do estado vivo, falharia nestes 3
-pontos hoje. Ação recomendada (fora do escopo financeiro, registrada aqui para rastreabilidade):
-uma ordem dedicada de reconciliação de schema (nos moldes de `docs/migrations-reconciliation-45.
-md`) para capturar `rls_auto_enable`, as duas políticas de chat e as 5 tabelas de assinante como
-migrations reais — não é um bloqueio para a liberação comercial, que depende de snapshot, não de
-replay do zero (ver §5).
+neutralização do `revoke` órfão) — nenhum arquivo real do repositório foi alterado nesta ordem.
+
+**Resolvido na Ordem 20** (`docs/v35-commercial-admin-autonomy-contract.md` §6): os 3 pontos
+ganharam migration real no repositório (`20261121051900`, `20261126170500`, `20261220224310`),
+cada uma guardada por `if not exists`/checagem em `pg_policies`, confirmadas no-op em produção
+(onde os objetos já existem) e suficientes para um replay completo do zero — validado na própria
+Ordem 20 com as 85 migrations (81 anteriores + as 3 de reconciliação + a de autonomia comercial)
+aplicadas em sequência, sem erro, num stack Supabase local real.
 
 ## 2. Validação real de PostgREST, autenticação, permissões, RLS e MFA (item 2)
 
@@ -121,23 +121,35 @@ produção.**
 
 1. **Backup**: snapshot do banco real antes de qualquer aplicação (procedimento padrão do
    projeto, fora deste repositório).
-2. **Sequência de aplicação** (11 migrations ainda não aplicadas, confirmadas por nome contra a
-   lista real do projeto, na ordem abaixo):
-   1. `20261223150000_prontoid_verification.sql` — cria a infraestrutura; **não ativa** o
+2. **Sequência de aplicação** (atualizada pela Ordem 20: 15 migrations ainda não aplicadas — as
+   11 já confirmadas mais 4 novas — na ordem abaixo):
+   1. `20261121051900_reconcile_rls_auto_enable_stub.sql` — reconciliação (Ordem 20, item 6);
+      **no-op em produção** (a função real já existe lá; o `if not exists` nunca dispara).
+   2. `20261126170500_reconcile_chat_participant_policies.sql` — reconciliação; **no-op em
+      produção** (as duas políticas já existem lá).
+   3. `20261220224310_reconcile_subscriber_tables_schema.sql` — reconciliação; **no-op em
+      produção** (as 5 tabelas já existem lá com este schema, confirmado por introspecção direta
+      na Ordem 20).
+   4. `20261223150000_prontoid_verification.sql` — cria a infraestrutura; **não ativa** o
       ProntoID (ativação é decisão comercial separada, continua bloqueada por esta e por toda
       ordem anterior).
-   2. `20261227110000_harden_search_path_specialty_gate.sql`
-   3. `20261228130100_plan_tier_expansion_for_financial_backend.sql` — única desta lista que
-      altera dado real existente (`sc_advertiser_plan`/`sc_plan_media_quota`); as outras 10 só
-      criam objetos novos.
-   4. `20261230110000_financial_operational_controls.sql`
-   5. `20261230120000_financial_wallet_credits.sql`
-   6. `20261230130000_financial_billing_payouts.sql`
-   7. `20261230140000_financial_admin_reporting.sql`
-   8. `20261231100000_financial_payment_simulator.sql`
-   9. `20261231110000_financial_provider_manager.sql`
-   10. `20261231120000_financial_consolidation_and_production_readiness.sql`
-   11. `20261231130000_financial_closure_and_production_blockers.sql`
+   5. `20261227110000_harden_search_path_specialty_gate.sql`
+   6. `20261228130100_plan_tier_expansion_for_financial_backend.sql` — altera dado real existente
+      (`sc_advertiser_plan`/`sc_plan_media_quota`); as demais só criam objetos novos ou são no-op.
+   7. `20261230110000_financial_operational_controls.sql`
+   8. `20261230120000_financial_wallet_credits.sql`
+   9. `20261230130000_financial_billing_payouts.sql`
+   10. `20261230140000_financial_admin_reporting.sql`
+   11. `20261231100000_financial_payment_simulator.sql`
+   12. `20261231110000_financial_provider_manager.sql`
+   13. `20261231120000_financial_consolidation_and_production_readiness.sql`
+   14. `20261231130000_financial_closure_and_production_blockers.sql`
+   15. `20261231140000_commercial_admin_autonomy.sql` — RPCs/tabelas da Ordem 20 (Destaque, quotas
+       de mídia, preços v2, descontos, pacotes de crédito, regras de saque, histórico unificado);
+       aditiva, nenhum valor comercial fixado.
+   Diferente dos 22 arquivos de `docs/migrations-reconciliation-45.md` (puramente documentais,
+   **nunca** devem ser enviados a produção), os 3 primeiros desta lista foram escritos para serem
+   enviados — confirmados no-op por replay completo na Ordem 20.
 3. **Validação pós-aplicação** (confirmar só por leitura):
    - `sc_payment_providers` com 13 linhas, `simulator` com `is_default = true`, adaptadores
      preparados com `active = false`.
@@ -145,12 +157,13 @@ produção.**
      real, não o stub) — primeira vez que isso se torna possível em produção, já que a aplicação
      anterior só validava via `psql`.
    - `sc_plan_media_quota` revisado e populado antes do lançamento comercial (§3–4) — hoje vazio.
-4. **Rollback**: as 10 migrations aditivas revertem por simplesmente não serem aplicadas; qualquer
-   configuração pontual feita por engano (provedor padrão errado, funcionalidade ligada) se desfaz
-   pela própria RPC administrativa que a criou, nunca por migration nova. O rollback específico de
-   `20261228130100` (única que altera dado real) está em `docs/v30-financial-integration-contract.
-   md` §5. Nenhum destes 11 arquivos foi aplicado nesta ordem — permanece exigindo autorização e
-   janela exclusiva de Max, como em toda ordem anterior.
+4. **Rollback**: as migrations aditivas (todas exceto `20261228130100`) revertem por simplesmente
+   não serem aplicadas; qualquer configuração pontual feita por engano (provedor padrão errado,
+   preço/desconto/quota configurado, funcionalidade ligada) se desfaz pela própria RPC
+   administrativa que a criou, nunca por migration nova. O rollback específico de `20261228130100`
+   (única que altera dado real) está em `docs/v30-financial-integration-contract.md` §5. Nenhum
+   destes 15 arquivos foi aplicado nesta ordem — permanece exigindo autorização e janela exclusiva
+   de Max, como em toda ordem anterior.
 5. **Limitação registrada** (não bloqueia este procedimento, que parte de um snapshot do estado
    vivo, não de um banco vazio): os 3 gaps de reprodutibilidade do §1 significam que um
    disaster-recovery que precisasse reconstruir do zero, sem snapshot, pararia nesses 3 pontos
@@ -158,32 +171,39 @@ produção.**
 
 ## 6. Checklist único de liberação comercial
 
-Pendências reais confirmadas nesta ordem, sem repetir o que já foi fechado pelas Ordens 11–18:
+**Atualizado pela Ordem 20** (`docs/v35-commercial-admin-autonomy-contract.md`): itens marcados
+`[x]` abaixo foram resolvidos nessa ordem — mecanismo criado, nenhum valor comercial fixado.
 
-- [ ] **Decisão comercial de valores** — preços, comissões, moeda (mecanismo pronto, nenhum valor
-  fixado; v30 §6).
+- [ ] **Decisão comercial de valores** — preços, comissões, moeda, descontos, pacotes de crédito,
+  saldo mínimo de saque (mecanismo pronto e configurável pelo painel desde a Ordem 20, nenhum
+  valor fixado; v30 §6).
 - [ ] **Checkout self-service do assinante** — RPC de criação de intenção de pagamento iniciada
   pelo próprio assinante (hoje só staff/simulador cria `sc_payment_intents`; parcialmente
-  endereçado na Ordem 17/v33 item 4 — confirmar escopo final antes de marcar como concluído).
+  endereçado na Ordem 17/v33 item 4 — confirmar escopo final antes de marcar como concluído). A
+  Ordem 20 criou o catálogo de pacotes de crédito (`sc_public_credit_packages`) que esse checkout
+  deve consultar, mas não implementou o checkout em si.
 - [ ] **Credenciais reais de provedor de pagamento** — nenhuma existe; depende de contrato
   comercial assinado.
 - [ ] **Endpoint de webhook real roteado** em `apps/api/server.js` — adaptadores existem como
   módulos preparados, nunca importados.
-- [ ] **`sc_assign_home_featured` inacessível ao painel Administrativo** (novo nesta ordem) —
-  precisa de migration que conceda a `authenticated` com checagem interna staff+`aal2`, no mesmo
-  padrão das demais RPCs administrativas.
-- [ ] **Número de posições/durações de Destaque fixos em código** (novo nesta ordem) — decisão de
-  produto: manter fixo ou tornar configurável por tabela.
-- [ ] **Quotas de mídia por plano nunca populadas** (novo nesta ordem) — sem RPC administrativa;
-  decidir se quota é ilimitada por padrão (comportamento atual, já que a tabela está vazia) ou se
-  precisa de valores e de uma RPC `sc_admin_set_media_quota` antes do lançamento.
-- [ ] **11 migrations (ProntoID, hardening, financeiras) ainda não aplicadas em produção** —
-  pré-requisito técnico básico; pendente de autorização e janela, não de trabalho técnico (§5).
-- [ ] **Gaps de reprodutibilidade de replay-do-zero** (`rls_auto_enable`, 2 políticas de chat, 5
-  tabelas de assinante) — não bloqueia o lançamento (depende de snapshot, não de replay), mas
-  deveria virar uma ordem de reconciliação de schema dedicada.
-- [ ] **Painéis visuais** (Administrativo/Acompanhante/Assinante) sobre o contrato financeiro —
-  entregue ao Codex, implementação pendente do lado dele.
+- [x] **`sc_assign_home_featured` inacessível ao painel Administrativo** — resolvido na Ordem 20:
+  `sc_admin_set_home_featured`/`sc_admin_clear_home_featured`/`sc_admin_list_home_featured`,
+  staff+`aal2`, granted a `authenticated`.
+- [ ] **Número de posições/durações de Destaque fixos em código** — decisão de produto ainda não
+  tomada: manter fixo ou tornar configurável por tabela (Ordem 20 não alterou isso).
+- [x] **Quotas de mídia por plano nunca populadas** — mecanismo resolvido na Ordem 20
+  (`sc_admin_set_media_quota`/`sc_admin_list_media_quota`/`sc_my_media_quota`); a tabela continua
+  vazia (sem limite) até Max definir números reais.
+- [ ] **11 migrations (ProntoID, hardening, financeiras) ainda não aplicadas em produção**, mais
+  as 4 novas desta ordem (3 reconciliações + autonomia comercial) — pré-requisito técnico básico;
+  pendente de autorização e janela, não de trabalho técnico (§5; sequência completa atualizada em
+  `docs/v35-commercial-admin-autonomy-contract.md`).
+- [x] **Gaps de reprodutibilidade de replay-do-zero** (`rls_auto_enable`, 2 políticas de chat, 5
+  tabelas de assinante) — resolvidos na Ordem 20 com 3 migrations de reconciliação reais, no-op em
+  produção (confirmado por replay completo das 85 migrations sem erro).
+- [ ] **Painéis visuais** (Administrativo/Acompanhante/Assinante) sobre o contrato financeiro e
+  sobre a autonomia comercial da Ordem 20 — entregue ao Codex, implementação pendente do lado
+  dele.
 - [ ] **Indicador de disponibilidade de provedor é manual** — aceitável para o lançamento inicial;
   melhoria futura, não bloqueio.
 
