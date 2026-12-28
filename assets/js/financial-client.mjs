@@ -1,4 +1,4 @@
-// Financeiro V30 • contrato 626b467
+// Financeiro V30 • contrato 4cf64b7
 const messages = {
   '42501': 'Acesso não autorizado.',
   '22023': 'Parâmetros inválidos.',
@@ -25,6 +25,10 @@ const outcome = v => ['succeeded','failed','refunded','chargeback'].includes(v)
 const required = v => typeof v === 'string' && !!v.trim() && v.length <= 300
 const boolean = v => typeof v === 'boolean'
 const fields = {
+  price_cents:positive, rate_cents_per_minute:positive, active:boolean, slug:required, name:required,
+  currency:v=>v==='BRL', scope:v=>['gift','live_minute','payout'].includes(v),
+  commission_bps:v=>Number.isInteger(v)&&v>=0&&v<=10000,
+  method:v=>['sandbox','pix','card','boleto'].includes(v), mark_paid:boolean,
   include_simulator:boolean, suspend_old:boolean, new_provider_id:required, new_lifecycle:v=>v==='disabled',
   recipient_id:uuid, advertiser_id:uuid, payout_id:uuid, gift_slug:required, idempotency_key:uuid,
   tier:v=>['gratuito','basico','premium','destaque'].includes(v), period_days:positive,
@@ -47,6 +51,7 @@ const fields = {
 }
 // O nome da operação nunca é encaminhado sem conferir a lista. O sufixo ? mantém o default SQL.
 const reads = {
+  sc_my_live_minute_rate:[], sc_my_payout_overview:[], sc_public_payment_methods:[],
   sc_my_payouts:['limit?'], sc_admin_payment_provider_history:['provider_id','limit?'],
   sc_admin_payment_providers_list:[], sc_admin_payment_provider_audit_log:['provider_id?','limit?'],
   sc_admin_provider_reconciliation_summary:[],
@@ -62,6 +67,15 @@ const reads = {
 }
 // Escritas permitidas apenas no laboratório local.
 const simulations = {
+  sc_admin_set_gift:['slug','name','price_cents','active'],
+  sc_admin_set_pricing:['tier','period_days','price_cents','currency','active'],
+  sc_admin_set_live_billing:['rate_cents_per_minute','active'],
+  sc_admin_set_commission_rule:['scope','commission_bps','active'],
+  sc_my_checkout_simulate:['purpose','idempotency_key','amount_cents?','tier?','period_days?'],
+  sc_my_request_payout:['amount_cents?'],
+  sc_admin_simulate_transfer:['advertiser_id','amount_cents','mark_paid'],
+  sc_admin_set_secondary_payment_provider:['provider_id?'],
+  sc_admin_set_payment_provider_method:['provider_id','method','enabled'],
   sc_cancel_my_plan:[], sc_send_gift:['recipient_id','gift_slug','idempotency_key'],
   sc_admin_set_advertiser_tier:['user_id','tier','expires_at','auto_renew'],
   sc_admin_renew_advertiser_plan:['user_id','period_days'],
@@ -96,7 +110,11 @@ function params(schema, input, name) {
     args['p_'+key] = key === 'metadata' ? {tier:value.tier, period_days:value.period_days} : value
   }
   requireValid(Object.keys(args).length === Object.keys(input).length)
-  if (args.p_purpose) requireValid((args.p_purpose === 'subscription') === !!args.p_metadata)
+  if(name==='sc_my_checkout_simulate'){
+    const subscription=args.p_purpose==='subscription'
+    requireValid(subscription ? !!args.p_tier && !!args.p_period_days && !args.p_amount_cents
+      : !!args.p_amount_cents && !args.p_tier && !args.p_period_days)
+  }else if (args.p_purpose) requireValid((args.p_purpose === 'subscription') === !!args.p_metadata)
   if (args.p_intent_id && args.p_amount_cents) requireValid(['refunded','chargeback'].includes(args.p_outcome))
   return args
 }

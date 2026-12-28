@@ -1,5 +1,6 @@
-import {createFinancialClient,FinancialError,local} from './financial-client.mjs'
+import {createFinancialClient,FinancialError,local} from './financial-client.mjs?v=18'
 
+const methods={sandbox:'Simulação',pix:'Pix',card:'Cartão',boleto:'Boleto'}
 const tiers={basico:'Básico',premium:'Premium',destaque:'Destaque'}
 const outcomes={succeeded:'Confirmado',failed:'Falhou',refunded:'Estornado',chargeback:'Chargeback'}
 const health={up:'Disponível',down:'Indisponível',unknown:'Sem verificação',degraded:'Instável'}
@@ -23,7 +24,9 @@ const labels={
   provider_id:'Provedor',provider:'Provedor',label:'Provedor',mode:'Ambiente',active:'Ativo',is_default:'Principal',lifecycle:'Estágio',
   health_status:'Disponibilidade',health_checked_at:'Verificação',check_type:'Divergência',detail:'Detalhe',action:'Ação',scope:'Origem',
   count:'Operações',name:'Presente',slug:'Código',media_type:'Mídia',used:'Utilizado',max_allowed:'Limite',period_start:'Início',period_end:'Fim',
-  rate_cents_per_minute:'Tarifa por minuto',commission_bps:'Comissão (pontos-base)',currency:'Moeda',
+  available_cents:'Disponível',pending_cents:'Pendente',eligible_cents:'Elegível para repasse',
+  mark_paid:'Confirmar pagamento simulado',is_secondary:'Secundário',option:'Plano e vigência',
+  rate_cents_per_minute:'Tarifa por minuto',commission_bps:'Comissão vigente',currency:'Moeda',
   suspend_old:'Suspender o anterior (exceto simulador)', suspended:'Suspensão',reason:'Motivo',updated_by:'Responsável',note:'Justificativa',intent_id:'ID da intenção',payout_id:'ID do repasse',
   outcome:'Resultado',expires_at:'Vigência até',immediate:'Imediato',since:'Desde',expired:'Assinaturas',gift_slug:'Presente'
 }
@@ -36,7 +39,8 @@ const message=e=>e instanceof FinancialError?e.message:'Serviço financeiro indi
 function display(k,v,row){
   if(v==null||v==='')return k==='price_cents'?'Não configurado':'Não informado'
   if(typeof v==='boolean')return v?'Sim':'Não'
-  if(k.endsWith('_cents'))return Number.isSafeInteger(Number(v))?
+  if(k==='commission_bps')return (v/10000).toLocaleString('pt-BR',{style:'percent',maximumFractionDigits:2})
+  if(k.endsWith('_cents')||k==='rate_cents_per_minute')return Number.isSafeInteger(Number(v))?
     (Number(v)/100).toLocaleString('pt-BR',{style:'currency',currency:row.currency||'BRL'}):'Valor indisponível'
   if(k.endsWith('_at'))return new Date(v).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
   return Object.hasOwn(names,v)?names[v]:String(v)
@@ -67,7 +71,7 @@ function cards(parent,rows,keys,empty='Nenhum registro.',metrics=false){
   }
 }
 function field(form,key,type){
-  const label=el(form,'label',labels[key]||key)
+  const label=el(form,'label',key==='commission_bps'?'Comissão (pontos-base)':labels[key]||key)
   const select=typeof type==='object'
   const input=el(label,select?'select':'input')
   input.name=key
@@ -76,8 +80,8 @@ function field(form,key,type){
   }else{
     input.type=type.replace('?','')
     input.required=!type.endsWith('?')&&type!=='checkbox'
-    if(type==='number')input.min=key==='commission_cents'?0:1
-    if(key.endsWith('_cents'))label.firstChild.appendData(' (centavos)')
+    if(type==='number')input.min=['commission_cents','commission_bps'].includes(key)?0:1
+    if(key.endsWith('_cents')||key==='rate_cents_per_minute')label.firstChild.appendData(' (centavos)')
   }
   return input
 }
@@ -155,7 +159,7 @@ export async function mount(host,client,role,section){
     const action=(label,fn,fields={},prepare=x=>x,blocked=locked)=>{
       const box=el(page,'details')
       el(box,'summary',label)
-      if(blocked)el(box,'p','Disponível apenas com o simulador local operacional.')
+      if(blocked)el(box,'p',locked?'Disponível apenas com o simulador local operacional.':'Operação indisponível no estado atual.')
       return form(box,label,fields,async args=>{
         if(!confirm(label+'? Apenas no simulador.'))return
         const id=await call(fn,prepare(args))
@@ -191,12 +195,26 @@ export async function mount(host,client,role,section){
       })
       next.click()
     }
-    function commercial(label,fields){
-      const box=el(page,'details')
-      el(box,'summary',label)
-      el(box,'p','Edição bloqueada até aprovação comercial de Max.')
-      form(box,'Salvar',fields,null,true)
+    async function checkout(plans){
+      const catalog=await call('sc_public_payment_methods')
+      const sandbox=catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox')
+      if(!sandbox)return note('Checkout indisponível. O método de simulação não está habilitado no provedor principal.')
+      const key=crypto.randomUUID()
+      if(!plans){
+        note('Método • Simulação. Nenhuma cobrança real.')
+        action('Simular recarga','sc_my_checkout_simulate',{amount_cents:'number'},
+          a=>({...a,purpose:'wallet_topup',idempotency_key:key}))
+        return
+      }
+      const options=plans.filter(p=>Object.hasOwn(tiers,p.tier)&&p.active!==false&&p.price_cents!=null)
+      if(!options.length)return note('Nenhuma assinatura configurada para simulação.')
+      const choices=Object.fromEntries(options.map((p,i)=>[i,tiers[p.tier]+' • '+p.period_days+' dias • '+display('price_cents',p.price_cents,p)]))
+      action('Simular assinatura','sc_my_checkout_simulate',{option:choices},({option})=>{
+        const {tier,period_days}=options[option]
+        return {purpose:'subscription',tier,period_days,idempotency_key:key}
+      })
     }
+    const rate=()=>report('Tarifa vigente por minuto',()=>call('sc_my_live_minute_rate'),'rate_cents_per_minute active commission_bps')
     const pricing=async()=>{
       heading('Comparar planos')
       const rows=await call('sc_public_pricing')
@@ -204,7 +222,8 @@ export async function mount(host,client,role,section){
         const options=rows.filter(r=>r.tier===tier&&r.price_cents!=null&&r.active!==false)
         return options.length?options:[{tier,period_days:'—',price_cents:null}]
       }),'tier period_days price_cents')
-      note('Preços ausentes não estão configurados. Contratação e renovação paga indisponíveis.')
+      note('Preços ausentes não estão configurados. Contratação real indisponível.')
+      if(!admin)await checkout(rows)
     }
     if(['Visão geral','Comissões e presentes','Estornos','Conciliação'].includes(title)){
       const filter=form(page,'Filtrar',{since:'date'},a=>{since=new Date(a.since).toISOString();open(title)})
@@ -235,7 +254,7 @@ export async function mount(host,client,role,section){
           action('Conceder ou alterar','sc_admin_set_advertiser_tier',{user_id:'text',tier:tiers,expires_at:'datetime-local',auto_renew:'checkbox'})
           action('Renovar','sc_admin_renew_advertiser_plan',{user_id:'text',period_days:'number'})
           action('Cancelar','sc_admin_cancel_advertiser_plan',{user_id:'text',immediate:'checkbox'})
-          commercial('Definir preço e vigência',{tier:tiers,period_days:'number',price_cents:'number',currency:'text',active:'checkbox'})
+          action('Simular preço e vigência','sc_admin_set_pricing',{tier:tiers,period_days:'number',price_cents:'number',currency:{BRL:'BRL'},active:'checkbox'})
           await refresh({})
           await pricing()
           break
@@ -279,16 +298,22 @@ export async function mount(host,client,role,section){
         case 'Comissões e presentes':
           await report('Comissões',()=>read('commission_summary',{since,include_simulator:lab}),'scope count commission_cents')
           await report('Presentes ativos',()=>call('sc_public_gifts'),'name slug price_cents','Catálogo não configurado.')
-          commercial('Editar catálogo',{slug:'text',name:'text',price_cents:'number',active:'checkbox'})
-          commercial('Definir comissão',{scope:{gift:'Presentes',live_minute:'Transmissões',payout:'Repasses'},commission_bps:'number',active:'checkbox'})
+          action('Simular edição do catálogo','sc_admin_set_gift',{slug:'text',name:'text',price_cents:'number',active:'checkbox'})
+          action('Simular comissão','sc_admin_set_commission_rule',{scope:{gift:'Presentes',live_minute:'Transmissões',payout:'Repasses'},commission_bps:'number',active:'checkbox'})
           heading('Secret Life privado')
-          commercial('Definir tarifa',{rate_cents_per_minute:'number',active:'checkbox'})
-          note('Tarifa por minuto indisponível para consulta. Alterações de tarifa, comissão, catálogo e preços aguardam aprovação de Max.')
+          action('Simular tarifa','sc_admin_set_live_billing',{rate_cents_per_minute:'number',active:'checkbox'})
+          await rate()
+          note('Alterações comerciais aguardam aprovação de Max.')
           break
         case 'Repasses': {
           if(!admin){
+            const [balance]=await call('sc_my_payout_overview')
+            cards(page,[balance],'available_cents pending_cents eligible_cents','',true)
+            const blocked=balance.has_pending_request!==false||!(balance.eligible_cents>0)
+            if(blocked)note(balance.has_pending_request?'Já existe uma solicitação pendente.':'Sem saldo elegível para repasse.')
+            const request=action('Solicitar repasse','sc_my_request_payout',{amount_cents:'number'},a=>a,locked||blocked)
+            request.elements.amount_cents.max=balance.eligible_cents
             await report('Acompanhamento de repasses',()=>call('sc_my_payouts',{limit:200}),payouts)
-            note('Solicitação direta indisponível. O saldo de carteira não representa o valor elegível para repasse.')
             break
           }
           const list=el(page,'div')
@@ -301,6 +326,7 @@ export async function mount(host,client,role,section){
           const simulator=(await read('payment_providers_list')).find(p=>p.id==='simulator')
           const transfers=simulator?.features?.transfer===true&&simulator.health_status!=='down'
           if(!transfers)note('O simulador não habilitou transferências. A criação de repasses está bloqueada.')
+          action('Simular transferência','sc_admin_simulate_transfer',{advertiser_id:'text',amount_cents:'number',mark_paid:'checkbox'},a=>a,locked||!transfers)
           action('Criar repasse','sc_admin_create_payout',{advertiser_id:'text',period_start:'date',period_end:'date',gross_cents:'number',commission_cents:'number'},a=>({...a,provider:'simulator'}),locked||!transfers)
           note('Confirme apenas repasses cuja transferência simulada foi verificada.')
           action('Marcar como pago','sc_admin_mark_payout_paid',{payout_id:'text'})
@@ -310,12 +336,7 @@ export async function mount(host,client,role,section){
         case 'Estornos': {
           heading('Estornos e chargebacks')
           const rows=await read('refunds_and_chargebacks',{since})
-          const gaps=await read('financial_reconciliation').catch(()=>null)
-          for(const row of rows){
-            const gap=gaps?.find(g=>g.reference_id===row.id&&g.check_type===row.kind+'_shortfall')
-            if(gap)row.clawed_back_cents=row.amount_cents-gap.amount_cents
-          }
-          note('Recuperação calculada apenas quando há divergência identificada. O contrato não retorna o recuperado diretamente.')
+          note('Valor solicitado e montante efetivamente recuperado da carteira.')
           cards(page,rows,'occurred_at kind user_id amount_cents clawed_back_cents status')
           break
         }
@@ -331,14 +352,28 @@ export async function mount(host,client,role,section){
           }
           break
         case 'Provedores': {
-          note('O principal vale apenas para novas cobranças. Provedor secundário, tarifas e meios individuais não estão disponíveis no contrato.')
+          note('Alterações valem apenas para novas operações. O secundário não assume cobranças automaticamente.')
           const features={charge:'Cobrança',query:'Consulta',webhook:'Webhook',refund:'Estorno',split:'Divisão',transfer:'Transferência'}
           const rows=await read('payment_providers_list')
           if(!rows.length)note('Nenhum provedor cadastrado.')
           for(const p of rows){
             heading(p.label+(p.is_default?' • Principal':''))
             if(p.health_status==='down')el(page,'p','Indisponível • Novas cobranças bloqueadas.','critical')
-            cards(page,[p],'lifecycle mode active health_status health_checked_at updated_at')
+            cards(page,[p],'lifecycle mode active is_secondary health_status health_checked_at updated_at')
+            if(p.is_secondary)action('Remover secundário','sc_admin_set_secondary_payment_provider')
+            else if(p.lifecycle==='adapter_ready'&&!p.is_default&&p.health_status!=='down')
+              action('Definir como secundário','sc_admin_set_secondary_payment_provider',{},()=>({provider_id:p.id}))
+            const payment=el(page,'details')
+            el(payment,'summary','Meios de pagamento')
+            for(const [method,name] of Object.entries(methods)){
+              const enabled=p.methods?.[method]===true
+              el(payment,'p',name+' • '+(enabled?'Habilitado':'Desabilitado'))
+              if(p.id==='simulator'){
+                const control=action((enabled?'Desabilitar ':'Habilitar ')+name,'sc_admin_set_payment_provider_method',{},
+                  ()=>({provider_id:p.id,method,enabled:!enabled}))
+                payment.append(control.parentNode)
+              }
+            }
             const info=el(page,'details')
             el(info,'summary','Capacidades e controles')
             for(const [key,label] of Object.entries(features)){
@@ -351,7 +386,7 @@ export async function mount(host,client,role,section){
                 info.append(box.parentNode)
               }
             }
-            if(!p.is_default&&['simulator','adapter_ready'].includes(p.lifecycle)&&p.health_status!=='down')
+            if(!p.is_default&&!p.is_secondary&&['simulator','adapter_ready'].includes(p.lifecycle)&&p.health_status!=='down')
               action('Definir como principal apenas para novas cobranças','sc_admin_replace_default_payment_provider',
                 {suspend_old:'checkbox',reason:'text'},a=>({...a,new_provider_id:p.id}))
             if(!['simulator','disabled'].includes(p.lifecycle))
@@ -362,7 +397,15 @@ export async function mount(host,client,role,section){
           break
         }
         case 'Transações': {
-          await report('Totais por provedor',()=>read('provider_reconciliation_summary'),'provider status intents_count amount_cents refunds_count refunded_cents chargebacks_count charged_back_cents')
+          heading('Totais por provedor')
+          try{
+            const summary=await read('provider_reconciliation_summary')
+            // O backend repete o total de estornos do provedor em cada estado.
+            const totals=[...new Map(summary.map(r=>[r.provider,r])).values()]
+            cards(page,totals,'provider refunds_count refunded_cents chargebacks_count charged_back_cents')
+            heading('Intenções por estado')
+            cards(page,summary,'provider status intents_count amount_cents')
+          }catch(e){note(message(e))}
           const rows=await read('pending_payments')
           heading('Intenções pendentes')
           const list=el(page,'div')
@@ -396,6 +439,7 @@ export async function mount(host,client,role,section){
         case 'Carteira':
         case 'Secret Life': {
           const live=title==='Secret Life'
+          if(live)await rate()
           if(!live)await report('Carteira digital',async()=>[{amount_cents:await call('sc_wallet_balance')}],'amount_cents','',true)
           heading(live?'Transmissões privadas • Por página do extrato':'Extrato')
           let before_id
@@ -421,7 +465,9 @@ export async function mount(host,client,role,section){
             await report('Quotas de mídia',()=>call('sc_my_media_quota_status'),'media_type used max_allowed')
             await pricing()
           }else{
-            note('Consulte as assinaturas no histórico. O contrato de vigência atual é exclusivo de acompanhantes.')
+            await report('Assinatura atual',()=>call('sc_my_plan'),'effective_tier '+plan,'Sem assinatura.')
+            action('Cancelar renovação','sc_cancel_my_plan')
+            await pricing()
             history('Histórico de pagamentos e assinaturas','payments',payments)
           }
           break
@@ -442,8 +488,7 @@ export async function mount(host,client,role,section){
           break
         case 'Recarga':
           heading('Recarga de créditos')
-          note('Nenhum meio autorizado para checkout. As opções dependem das capacidades confirmadas pelo provedor.')
-          form(page,'Continuar',{amount_cents:'number',Método:{pix:'Pix',card:'Cartão',boleto:'Boleto'}},null,true)
+          await checkout()
           break
       }
     }catch(e){note(message(e))}

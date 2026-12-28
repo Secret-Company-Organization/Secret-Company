@@ -91,3 +91,21 @@ test('consulta pessoal aplica titular, projeção mínima e descarta troca de se
   }}
   await assert.rejects(createFinancialClient(db).mine('payments'),{code:'SESSION'})
 })
+
+test('checkout ignora configuração externa e recusa valor ou provedor na assinatura',async()=>{
+  const name='sc_my_checkout_simulate'
+  const data={purpose:'subscription',tier:'premium',period_days:1,idempotency_key:id}
+  const {call,calls}=setup({isolated:true})
+  for(const extra of [{amount_cents:1},{provider:'simulator'},{user_id:id},{tier:undefined}]){
+    await assert.rejects(call(name,{...data,...extra}),{code:'22023'})
+  }
+  await call(name,data)
+  assert.deepEqual(calls,[{name,args:{p_purpose:'subscription',p_tier:'premium',p_period_days:1,p_idempotency_key:id}}])
+  const remote=setup({isolated:true,url:'https://example.invalid'})
+  for(const fn of [name,'sc_my_request_payout','sc_admin_set_pricing','sc_admin_simulate_transfer','sc_admin_set_payment_provider_method']){
+    await assert.rejects(remote.call(fn),{code:'DISABLED'})
+  }
+  const staff=setup({isolated:true,level:'aal1'})
+  await assert.rejects(staff.call('sc_admin_set_secondary_payment_provider'),{code:'MFA'})
+  assert.deepEqual(staff.calls,[])
+})
