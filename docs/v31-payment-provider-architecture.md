@@ -11,6 +11,12 @@ contratado, nenhuma credencial real existe em nenhum lugar deste repositório, n
 provedor contratar, valores — ver `docs/v30-financial-integration-contract.md` §6) e configuração
 das credenciais reais fora deste repositório, por Max/Roxane.
 
+> **Ordem 15 (#66)** — consolidação do gerenciamento multiprovedor (suspensão/substituição real de
+> um provedor individual, histórico de operações), Segpay/CCBill/Epoch.com documentados,
+> contratos dos painéis Acompanhante/Assinante, separação do simulador nos relatórios comerciais e
+> checklist de pendências técnicas para produção — tudo em
+> `docs/v32-financial-production-readiness.md`, em cima deste documento.
+
 ## 0. O que já existia (Ordens 11-14) e o que esta ordem adiciona
 
 As Ordens 11-14 entregaram planos, carteira, cobranças/repasses, simulador e o modelo de dados de

@@ -1853,3 +1853,68 @@ Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arqu
 - Status: CONCLUÍDO dentro do escopo autorizado — nenhum serviço contratado, nenhuma credencial
   real usada, nenhum dinheiro movimentado, nenhuma migration aplicada em produção, nenhuma
   cobrança real ativada, ProntoID desativado, nenhuma alteração de frontend.
+
+## 28/12/2026 — #66 — Ordem 15: consolidação financeira e preparação final para produção
+- Origem: pedido direto de Max, usando como referência o commit `0fa5ee8` (arquitetura financeira
+  multiprovedor).
+- Item 1-2: conflito da migration `20261228130000` reconfirmado resolvido por introspecção
+  somente-leitura do projeto Supabase real (`list_migrations`) — nenhuma mudança de schema desde a
+  última checagem, nenhuma migration financeira em produção, nenhum apontamento novo do Codex na
+  issue desde o já respondido. Cadeia completa de 10 migrations financeiras reaplicada do zero em
+  container `postgres:17` descartável, incluindo o cenário de dado pré-existente (linha `premium`
+  simulando produção, inserida antes da expansão) — preservado corretamente.
+- Item 3 (consolidação multiprovedor), nova migration
+  `supabase/migrations/20261231120000_financial_consolidation_and_production_readiness.sql`, só
+  aditiva: `sc_admin_set_payment_provider_lifecycle` (suspensão real de um provedor — desliga toda
+  funcionalidade dele de fato, protege o simulador contra a própria mudança, cai automaticamente
+  de volta para o simulador se o provedor suspenso era o padrão), `sc_admin_replace_default_
+  payment_provider` (substituição numa única chamada auditável), `sc_admin_payment_provider_
+  history` (histórico de operações combinando configuração e atividade de transação).
+- Item 4: Segpay, CCBill e Epoch.com pesquisados e documentados no catálogo (`lifecycle =
+  'planned'`), toda capacidade não comprovada marcada explicitamente — nenhum dos três tem
+  documentação pública suficiente para um adaptador real (CCBill/Segpay não documentam
+  publicamente o esquema de assinatura do webhook/postback; Epoch.com sem nenhuma documentação de
+  API localizada). Nenhum adaptador implementado para os três, conforme a restrição do item.
+- Item 5: contratos de integração escritos para os três painéis em
+  `docs/v32-financial-production-readiness.md` §5 — Administrativo (RPCs da Ordem 14 + as três
+  novas desta ordem), Acompanhante e Assinante (RPCs já existentes, consolidadas por papel pela
+  primeira vez). Lacuna real encontrada e fechada: o anunciante não tinha nenhuma RPC própria para
+  ler os próprios repasses (só leitura direta via RLS) — criada `sc_my_payouts()`, mesmo padrão de
+  `sc_wallet_statement`.
+- Item 6: achado real — `sc_admin_financial_overview`/`sc_admin_commission_summary` (Ordens 11/13)
+  somavam todo `sc_payment_intents`/`sc_payouts` sem excluir o provedor `simulator`; inofensivo
+  hoje (zero linhas em produção) mas contaminaria receita/comissão reportada se staff usasse o
+  simulador para homologar em produção já com um provedor real ativo. Corrigido: as duas RPCs
+  ganham `p_include_simulator` (default `false`), excluindo o simulador das somas comerciais por
+  padrão.
+- Item 7: runbook de implantação consolidado (backup, sequência exata das 10 migrations a partir
+  do estado real de produção, validação pós-aplicação, rollback) em
+  `docs/v32-financial-production-readiness.md` §7.
+- Item 8: checklist explícito de pendências técnicas reais (não comerciais) para operação real —
+  nenhuma RPC pública de checkout iniciada pelo próprio assinante, nenhum adaptador com chamada
+  real habilitada, nenhuma credencial real, nenhum webhook real roteado em `server.js`,
+  healthcheck manual, painéis visuais ainda não implementados pelo Codex — em
+  `docs/v32-financial-production-readiness.md` §8.
+- Testes: 44 verificações funcionais (33 reconfirmadas das Ordens 14/15 sem alteração + 11 novas
+  desta ordem: suspensão com desligamento de funcionalidades, proteção do simulador, fallback de
+  padrão, substituição, histórico de operações, separação do simulador nos dois relatórios,
+  `sc_my_payouts` exigindo sessão e escopado ao próprio usuário) — 0 falhas. Regressão completa
+  contra o `financial-client.mjs` real do Codex, sem modificação: 21/21 (confirma que as chamadas
+  sem argumento do cliente resolvem corretamente para os novos overloads de
+  `sc_admin_financial_overview`/`sc_admin_commission_summary`).
+- Ambiente de teste: só containers Docker descartáveis, removidos ao final; nenhuma conexão de
+  rede real a Segpay/CCBill/Epoch.com (só leitura pública de documentação); nenhuma credencial
+  real; nenhuma migration aplicada em nenhum ambiente além dos containers já removidos.
+- Resultado e arquivos:
+  `supabase/migrations/20261231120000_financial_consolidation_and_production_readiness.sql`
+  (novo), `docs/v32-financial-production-readiness.md` (novo), `docs/v31-payment-provider-
+  architecture.md` (apontador), `memory/CLAUDE_LOG.md` (esta entrada).
+- Decisões comerciais pendentes de Max: inalteradas (v30 §6).
+- Dependências / próximo passo: ver checklist do item 8 acima — nenhuma é bloqueio de trabalho
+  adicional deste agente; todas dependem de decisão comercial de Max ou de implementação visual do
+  Codex.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado — nenhum serviço contratado, nenhum preço/comissão
+  definido, ProntoID desativado, nenhuma migration aplicada em produção, nenhuma alteração de
+  layout, nenhum teste já concluído repetido sem necessidade (reconfirmação do que já existia foi
+  feita só por leitura, nunca refazendo a validação Docker inteira do zero sem motivo).
