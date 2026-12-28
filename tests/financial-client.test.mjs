@@ -69,3 +69,25 @@ test('erros sanitizados, operação incerta nunca repetida',async()=>{
   await assert.rejects(s.call(simulate,input),{code:'UNCERTAIN'})
   assert.equal(s.calls.length,1)
 })
+
+test('provedores e repasses preservam os limites do laboratório',async()=>{
+  const {call,calls}=setup({isolated:true})
+  await assert.rejects(call('sc_admin_set_payment_provider_lifecycle',{provider_id:'x',new_lifecycle:'adapter_ready',reason:'x'}),{code:'22023'})
+  await assert.rejects(call('sc_admin_set_payment_provider',{active:true}),{code:'DISABLED'})
+  await assert.rejects(call('sc_my_payouts',{user_id:id}),{code:'22023'})
+  await assert.rejects(call('sc_admin_create_payout',{advertiser_id:id,period_start:'2026-01-01',period_end:'2026-01-02',gross_cents:1,commission_cents:0,provider:'real'}),{code:'22023'})
+  assert.equal(calls.length,0)
+})
+
+test('consulta pessoal aplica titular, projeção mínima e descarta troca de sessão',async()=>{
+  let current=id
+  const db={auth:{getUser:async()=>({data:{user:{id:current}}})},from(table){
+    assert.equal(table,'sc_payment_intents')
+    return {
+      select(keys){assert(!/metadata|reference/.test(keys));return this},
+      eq(col,value){assert.equal(col,'user_id');assert.equal(value,id);return this},
+      order(){return this},range(){current='other';return {data:[{}]}}
+    }
+  }}
+  await assert.rejects(createFinancialClient(db).mine('payments'),{code:'SESSION'})
+})

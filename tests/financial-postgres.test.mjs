@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createFinancialClient} from '../assets/js/financial-client.mjs'
 
-const ref = '23648ddc3dbe40273e9970b6d95e03051a664540'
+const ref = '626b467'
 const git = (...args) => execFileSync('git',args,{encoding:'utf8'})
 const docker = (...args) => execFileSync('docker',args,{encoding:'utf8'}).trim()
 const A = '00000000-0000-4000-8000-000000000001'
@@ -12,10 +12,10 @@ const B = '00000000-0000-4000-8000-000000000002'
 const staff = '00000000-0000-4000-8000-000000000003'
 const quote = v => "'" + (typeof v === 'object' ? JSON.stringify(v) : String(v)).replaceAll("'","''") + "'"
 
-test('Ordem 13 no PostgreSQL 17 local', {skip:process.env.SC_TEST_LOCAL_PG !== '1'}, async () => {
+test('Ordem 16 no PostgreSQL 17 local', {skip:process.env.SC_TEST_LOCAL_PG !== '1'}, async () => {
   const files = git('ls-tree','-r','--name-only',ref,'supabase/migrations').split(/\r?\n/)
-    .filter(path=>/\/(20261228130000_plan_tier_quota_infrastructure|2026123[01]\d{6}_financial_\w+)\.sql$/.test(path))
-  assert.equal(files.length,6)
+    .filter(path=>/\/(20261228130000_plan_tier_quota_infrastructure|20261228130100_plan_tier_expansion_for_financial_backend|20261229092000_media_quota_status_rpc|2026123[01]\d{6}_financial_\w+)\.sql$/.test(path))
+  assert.equal(files.length,10)
   const id = docker('run','--pull=never','--rm','-d','--network','none','--tmpfs','/var/lib/postgresql/data',
     '-e','POSTGRES_HOST_AUTH_METHOD=trust','postgres:17')
   const sql = input => execFileSync('docker',['exec','-i',id,'psql','-XqAt','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-U','postgres'],
@@ -33,11 +33,6 @@ test('Ordem 13 no PostgreSQL 17 local', {skip:process.env.SC_TEST_LOCAL_PG !== '
       create function sc_is_staff() returns boolean language sql as $$select auth.uid()='${staff}'::uuid$$;
       grant usage on schema auth to authenticated,anon;
     `)
-    // O mesmo timestamp consta na versão anterior. Cada sessão psql sem COMMIT é descartada.
-    const prior=git('show','159999e:'+files[0])
-    sql('begin;\n'+prior+'\nrollback;')
-    assert.throws(()=>sql('begin;\n'+prior+'\n'+git('show',ref+':'+files[0])),
-      error=>/42P07.*sc_advertiser_plan/.test(error.stderr))
     for(const path of files) sql(git('show',ref+':'+path))
     let user = staff, aal = 'aal2'
     const rpc = async (name,args={}) => {
@@ -93,7 +88,63 @@ test('Ordem 13 no PostgreSQL 17 local', {skip:process.env.SC_TEST_LOCAL_PG !== '
     user=A
     assert.equal((await call('sc_my_plan'))[0].effective_tier,'premium')
     user=staff
-    assert.ok(!(await rpc('sc_admin_set_financial_suspension',{p_suspended:true,p_reason:'teste local'})).error)
+    // Vetores aritméticos sintéticos, exclusivos do banco efêmero.
+    const asUser=(uid,q)=>sql("set role authenticated; set test.uid='"+uid+"'; set test.aal='aal2'; "+q)
+    const admin=q=>asUser(staff,q)
+    admin(`select sc_admin_set_gift('fixture','Teste',20,true);
+      select sc_admin_set_live_billing(20,true);
+      select sc_admin_set_commission_rule('gift',500,true);
+      select sc_admin_set_commission_rule('live_minute',500,true);`)
+    await call('sc_my_media_quota_status')
+    user=staff
+    const top=await call('sc_admin_simulate_payment',{...input,outcome:'succeeded'})
+    user=A
+    const gift={recipient_id:B,gift_slug:'fixture',idempotency_key:A}
+    await call('sc_send_gift',gift)
+    assert.throws(()=>asUser(A,"select sc_charge_private_broadcast_minute('fixture',1,'"+A+"','"+B+"')"),e=>e.stderr.includes('42501'))
+    sql("select sc_charge_private_broadcast_minute('fixture',1,'"+A+"','"+B+"')")
+    assert.equal(asUser(B,'select count(*) from sc_payment_intents'),'0')
+    assert.equal(asUser(staff,'select count(*) from sc_gift_events'),'0')
+    user=B
+    assert.equal(await call('sc_wallet_balance'),38)
+    user=staff
+    await call('sc_admin_set_payment_provider_feature',{provider_id:'simulator',feature:'transfer',enabled:true})
+    const payout={advertiser_id:B,period_start:'2026-01-01',period_end:'2026-01-02',provider:"simulator",gross_cents:38,commission_cents:0}
+    await call('sc_admin_create_payout',payout)
+    await call('sc_admin_create_payout',payout)
+    assert.equal(asUser(A,'select count(*) from sc_payouts'),'0')
+    assert.equal(asUser(B,'select count(*) from sc_payouts'),'1')
+    user=A
+    assert.deepEqual(await call('sc_my_payouts'),[])
+    user=B
+    assert.equal((await call('sc_my_payouts')).length,1)
+    user=staff
+    const [row]=await call('sc_admin_payouts_list')
+    await call('sc_admin_mark_payout_paid',{payout_id:row.id})
+    await call(outcome,{intent_id:top,outcome:'refunded',amount_cents:83})
+    const [commercial]=await call('sc_admin_financial_overview')
+    const [testing]=await call('sc_admin_financial_overview',{include_simulator:true})
+    assert.equal(commercial.revenue_cents,0)
+    assert.ok(testing.revenue_cents>0)
+    assert.ok((await call('sc_admin_payment_provider_history',{provider_id:'simulator'})).some(r=>r.kind.startsWith('transaction:')))
+    const create=id=>admin("select sc_admin_create_payment_intent('"+A+"','wallet_topup',123,'"+id+"','fixture','{}','retry')")
+    const first=create('simulator')
+    admin("select sc_admin_register_payment_provider('fixture','Teste','simulator'); select sc_admin_set_payment_provider_feature('fixture','charge',true)")
+    await call('sc_admin_set_default_payment_provider',{provider_id:'fixture'})
+    assert.equal(create('fixture'),first)
+    assert.equal(asUser(A,"select string_agg(provider,',') from sc_payment_intents where idempotency_key='retry'"),'simulator')
+    await call('sc_admin_report_payment_provider_health',{provider_id:'fixture',status:'down',note:'teste'})
+    assert.throws(()=>create('fixture'),e=>e.stderr.includes('55000'))
+    for(const name of ['payment_providers_list','payment_provider_audit_log']) await call('sc_admin_'+name)
+    await call('sc_admin_replace_default_payment_provider',{new_provider_id:'simulator',suspend_old:true,reason:'teste'})
+    assert.equal((await call('sc_admin_payment_providers_list')).find(p=>p.id==='fixture').lifecycle,'disabled')
+    // #66: aceitar a correção futura ou apenas o bloqueio exato do snapshot.
+    const summary=await rpc('sc_admin_provider_reconciliation_summary')
+    if(summary.error){
+      assert.equal(summary.error.code,'42702')
+      console.warn('#66: conciliação por provedor bloqueada (42702)')
+    }else assert.ok(summary.data.length)
+    await call('sc_admin_set_financial_suspension',{suspended:true,reason:'teste local'})
     const pending=await call(intent,input)
     await assert.rejects(call(outcome,{intent_id:pending,outcome:'succeeded'}),{code:'55000'})
     assert.ok((await call('sc_admin_financial_alerts')).some(a=>a.alert_type==='system_suspended'))

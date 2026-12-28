@@ -1,4 +1,4 @@
-// Contrato financeiro V30, Ordem 13. Módulo sem inicialização ou vínculo com a interface.
+// Financeiro V30 • contrato 626b467
 const messages = {
   '42501': 'Acesso não autorizado.',
   '22023': 'Parâmetros inválidos.',
@@ -22,7 +22,17 @@ function requireValid(ok) {
 const uuid = value => typeof value === 'string' && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(value)
 const positive = n => Number.isInteger(n) && n > 0 && n <= 2147483647
 const outcome = v => ['succeeded','failed','refunded','chargeback'].includes(v)
+const required = v => typeof v === 'string' && !!v.trim() && v.length <= 300
+const boolean = v => typeof v === 'boolean'
 const fields = {
+  include_simulator:boolean, suspend_old:boolean, new_provider_id:required, new_lifecycle:v=>v==='disabled',
+  recipient_id:uuid, advertiser_id:uuid, payout_id:uuid, gift_slug:required, idempotency_key:uuid,
+  tier:v=>['gratuito','basico','premium','destaque'].includes(v), period_days:positive,
+  auto_renew:boolean, immediate:boolean, suspended:boolean, enabled:boolean,
+  reason:required, note:required, reference_id:required, provider_id:required,
+  feature:v=>['charge','query','webhook','refund','split','transfer'].includes(v),
+  expires_at:v=>Number.isFinite(Date.parse(v)), period_start:required, period_end:required,
+  provider:v=>v==='simulator', gross_cents:positive, commission_cents:v=>v===0||positive(v),
   user_id: uuid, intent_id: uuid, amount_cents: positive, outcome,
   purpose: v => ['wallet_topup','subscription'].includes(v),
   expired: v => typeof v === 'boolean',
@@ -37,29 +47,52 @@ const fields = {
 }
 // O nome da operação nunca é encaminhado sem conferir a lista. O sufixo ? mantém o default SQL.
 const reads = {
+  sc_my_payouts:['limit?'], sc_admin_payment_provider_history:['provider_id','limit?'],
+  sc_admin_payment_providers_list:[], sc_admin_payment_provider_audit_log:['provider_id?','limit?'],
+  sc_admin_provider_reconciliation_summary:[],
   sc_public_pricing: [], sc_public_gifts: [], sc_financial_system_status: [],
   sc_my_plan: [], sc_my_media_quota_status: [], sc_wallet_balance: [],
   sc_wallet_statement: ['limit?', 'before_id?'],
-  sc_admin_financial_overview: ['since?'], sc_admin_financial_alerts: [],
+  sc_admin_financial_overview: ['since?','include_simulator?'], sc_admin_financial_alerts: [],
   sc_admin_financial_system_status: [], sc_admin_financial_reconciliation: [],
   sc_admin_subscriptions_list: ['expired?'], sc_admin_pending_payments: [],
   sc_admin_wallet_statement: ['user_id','limit?'], sc_admin_payouts_list: ['status?'],
-  sc_admin_refunds_and_chargebacks: ['since?'], sc_admin_commission_summary: ['since?'],
+  sc_admin_refunds_and_chargebacks: ['since?'], sc_admin_commission_summary: ['since?','include_simulator?'],
   sc_admin_financial_audit_log: ['since?','limit?']
 }
+// Escritas permitidas apenas no laboratório local.
 const simulations = {
+  sc_cancel_my_plan:[], sc_send_gift:['recipient_id','gift_slug','idempotency_key'],
+  sc_admin_set_advertiser_tier:['user_id','tier','expires_at','auto_renew'],
+  sc_admin_renew_advertiser_plan:['user_id','period_days'],
+  sc_admin_cancel_advertiser_plan:['user_id','immediate'],
+  sc_admin_wallet_adjust:['user_id','amount_cents','reference_id','note'],
+  sc_admin_wallet_topup:['user_id','amount_cents','reference_id','note'],
+  sc_admin_set_financial_suspension:['suspended','reason'],
+  sc_admin_create_payout:['advertiser_id','period_start','period_end','gross_cents','commission_cents','provider'],
+  sc_admin_mark_payout_paid:['payout_id'],
+  sc_admin_set_payment_provider_lifecycle:['provider_id','new_lifecycle','reason'],
+  sc_admin_replace_default_payment_provider:['new_provider_id','suspend_old','reason'],
+  sc_admin_set_default_payment_provider:['provider_id'],
+  sc_admin_set_payment_provider_feature:['provider_id','feature','enabled'],
+  sc_admin_report_payment_provider_health:['provider_id','status','note'],
+
   sc_admin_simulate_payment_intent: ['user_id','purpose','amount_cents','metadata?'],
   sc_admin_simulate_payment: ['user_id','purpose','amount_cents','outcome','metadata?'],
   sc_admin_simulate_payment_outcome: ['intent_id','outcome','amount_cents?']
 }
-function params(schema, input) {
+function params(schema, input, name) {
   requireValid(input && Object.getPrototypeOf(input) === Object.prototype)
   const args = {}
   for (const field of schema) {
     const key = field.replace(/\?$/, '')
     if (!Object.hasOwn(input,key) && field.endsWith('?')) continue
     const value = input[key]
-    requireValid(Object.hasOwn(input,key) && fields[key](value))
+    const validate = name === 'sc_admin_wallet_adjust' && key === 'amount_cents'
+      ? n=>positive(Math.abs(n)) && typeof n==='number'
+      : name === 'sc_admin_report_payment_provider_health' && key === 'status'
+        ? v=>['up','down','unknown','degraded'].includes(v) : fields[key]
+    requireValid(Object.hasOwn(input,key) && validate(value))
     args['p_'+key] = key === 'metadata' ? {tier:value.tier, period_days:value.period_days} : value
   }
   requireValid(Object.keys(args).length === Object.keys(input).length)
@@ -78,7 +111,7 @@ async function authorize(client, admin) {
   }
   return data.user.id
 }
-function local(client) {
+export function local(client) {
   try {
     const u = new URL(client.supabaseUrl)
     return ['http:', 'https:'].includes(u.protocol) && ['127.0.0.1','[::1]'].includes(u.hostname)
@@ -89,9 +122,9 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
     const simulate = Object.hasOwn(simulations,name)
     if (typeof name !== 'string' || (simulate ? !isolatedSimulator || !local(client) : !Object.hasOwn(reads,name)))
       throw new FinancialError('DISABLED')
-    const args = params(simulate ? simulations[name] : reads[name],input)
+    const args = params(simulate ? simulations[name] : reads[name],input,name)
     const admin = name.startsWith('sc_admin_')
-    const personal = admin || name.startsWith('sc_my_') || name.startsWith('sc_wallet_')
+    const personal = simulate || admin || name.startsWith('sc_my_') || name.startsWith('sc_wallet_')
     let sent = false
     try {
       const owner = personal && await authorize(client,admin)
@@ -109,5 +142,25 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
       throw new FinancialError(simulate && sent ? 'UNCERTAIN' : 'UNAVAILABLE')
     }
   }
-  return Object.freeze({call})
+  const tables = {
+    payments:['sc_payment_intents','user_id','id,purpose,amount_cents,provider,status,created_at'],
+    received:['sc_gift_events','recipient_id','price_cents,platform_fee_cents,created_at'],
+    sent:['sc_gift_events','sender_id','price_cents,created_at']
+  }
+  async function mine(key,offset=0) {
+    requireValid(Object.hasOwn(tables,key) && Number.isSafeInteger(offset) && offset>=0)
+    const [table,column,projection]=tables[key]
+    try {
+      const owner=await authorize(client,false)
+      const {data,error}=await client.from(table).select(projection).eq(column,owner)
+        .order('created_at',{ascending:false}).order('id').range(offset,offset+19)
+      if(owner!==await authorize(client,false)) throw new FinancialError('SESSION')
+      if(error) throw new FinancialError(error.code==='42501'?'42501':'UNAVAILABLE')
+      return data
+    } catch(e) {
+      if(e instanceof FinancialError) throw e
+      throw new FinancialError('UNAVAILABLE')
+    }
+  }
+  return Object.freeze({call,mine})
 }

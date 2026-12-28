@@ -6,6 +6,13 @@ const specs={
  anunciante:{title:'Painel do acompanhante',subtitle:'Meu Estúdio · Perfil e publicações',sections:[['inicio','Visão geral'],['perfil','Meu anúncio'],['galeria','Fotos, vídeos e áudios'],['verificacao','Verificação e documentos'],['live','Secret Life Studio'],['contatos','Mensagens e contatos'],['estatisticas','Estatísticas'],['privacidade','Privacidade e bloqueios'],['avisos','Notificações'],['revisoes','Solicitações e revisões'],['suporte','Suporte']]},
  admin:{title:'Central administrativa',subtitle:'Cadastros e moderação',sections:[['inicio','Visão geral'],['anuncios','Fila de aprovação'],['aprovados','Perfis aprovados'],['identidade','Documentos para revisar'],['midias','Mídias em análise'],['denuncias','Denúncias e recursos']]}
 };
+for(const spec of Object.values(specs))spec.sections.push(['financeiro','Financeiro']);
+specs.admin.sections.push(['provedores','Provedores de pagamento']);
+let financeHost;
+function resetFinance(){
+ financeHost?.remove();
+ financeHost=null;
+}
 specs.admin.sections.push(['auditoria','Auditoria operacional']);
 const notes={
  favoritos:'Suas listas privadas de perfis favoritos ficarão disponíveis aqui após a integração de dados.',
@@ -96,6 +103,18 @@ function select(role,id){
  }
  if(role==='admin'&&id==='auditoria')loadAdminAudit();
  const slot=root.querySelector('[data-slot="'+id+'"]');
+ resetFinance();
+ if(slot&&(id==='financeiro'||id==='provedores')){
+  const host=financeHost=document.createElement('div');
+  host.className='sc-fin';
+  host.textContent='Carregando financeiro…';
+  slot.replaceChildren(host);
+  import('./financial-panels.mjs').then(async module=>{
+   if(role==='admin')await scRequireReviewAccess();
+   if(host.isConnected)await module.mount(host,window.scClient,role,id);
+  }).catch(()=>{host.textContent='Financeiro indisponível. Verifique a sessão e o acesso.'});
+  return;
+ }
  if(slot&&!slot.hasChildNodes()){const text=document.createElement('p');text.textContent=notes[id]||'Esta seção está preparada para integração com dados e operações reais.';slot.append(text)}
 }
 function move(id,role,section){
@@ -609,6 +628,7 @@ async function resumeVerification(role){
  }catch{/* O painel continua acessível sem armazenamento local. */}
 }
 function show(role){
+ resetFinance();
  resetVerification();
  for(const root of document.querySelectorAll('.sc-v4-panel'))stopSubscriptions(root);
  document.querySelector('#scPanel-admin [data-slot="auditoria"]')?.replaceChildren();
