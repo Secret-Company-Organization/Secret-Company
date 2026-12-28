@@ -58,6 +58,11 @@ declare
   v_balance bigint;
   v_inserted boolean;
 begin
+  -- Ordem 12 (#66) — interruptor de emergência (20261230110000): todo movimento de carteira
+  -- passa por aqui, então checar uma vez neste ponto único basta para suspender recarga,
+  -- presente, cobrança por minuto, repasse e estorno ao mesmo tempo.
+  perform sc_private.sc_require_financial_system_active();
+
   if p_amount_cents = 0 then
     raise exception 'amount must be nonzero' using errcode = '22023';
   end if;
@@ -91,6 +96,37 @@ begin
 end;
 $$;
 revoke all on function sc_private.sc_wallet_apply_entry(uuid,bigint,text,text,text,text,uuid) from public, anon, authenticated;
+
+-- Ordem 12 (#66), auditoria de concorrência — achado real: sc_send_gift e
+-- sc_charge_private_broadcast_minute debitam uma carteira e creditam outra chamando
+-- sc_wallet_apply_entry duas vezes em sequência; cada chamada trava só a própria linha "for
+-- update" até o fim da transação. Duas transações concorrentes em sentido oposto (A manda
+-- presente pra B ao mesmo tempo que B manda pra A, ou duas cobranças de minuto trocando
+-- pagador/anfitrião) travam a primeira carteira cada uma e ficam esperando a segunda —
+-- deadlock clássico, confirmado em ambiente isolado nesta auditoria (ver memory/CLAUDE_LOG.md).
+-- O Postgres detecta e aborta uma das duas transações (erro ao usuário, não corrupção de dado),
+-- mas a operação falha para quem perde a corrida. Correção: travar as duas carteiras no início,
+-- sempre na mesma ordem global (por uuid), antes de qualquer débito/crédito — assim as duas
+-- transações concorrentes disputam a MESMA primeira trava em vez de travas em ordem invertida,
+-- e uma delas só espera a outra terminar, nunca deadlock.
+create or replace function sc_private.sc_wallet_lock_pair(p_user_a uuid, p_user_b uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_first uuid;
+  v_second uuid;
+begin
+  insert into public.sc_wallet(user_id) values (p_user_a) on conflict (user_id) do nothing;
+  insert into public.sc_wallet(user_id) values (p_user_b) on conflict (user_id) do nothing;
+  if p_user_a < p_user_b then
+    v_first := p_user_a; v_second := p_user_b;
+  else
+    v_first := p_user_b; v_second := p_user_a;
+  end if;
+  perform 1 from public.sc_wallet where user_id = v_first for update;
+  perform 1 from public.sc_wallet where user_id = v_second for update;
+end;
+$$;
+revoke all on function sc_private.sc_wallet_lock_pair(uuid,uuid) from public, anon, authenticated;
 
 create or replace function public.sc_wallet_balance()
 returns bigint language sql stable security definer set search_path = '' as $$
@@ -200,6 +236,7 @@ begin
   if p_payer_id = p_host_id then
     raise exception 'payer and host must differ' using errcode = '22023';
   end if;
+  perform sc_private.sc_wallet_lock_pair(p_payer_id, p_host_id);
   select rate_cents_per_minute into v_rate from public.sc_live_billing_config where id and active;
   if v_rate is null or v_rate <= 0 then
     raise exception 'private broadcast billing not configured' using errcode = '55000';
@@ -287,6 +324,8 @@ begin
   if not found then
     raise exception 'gift not available' using errcode = '22023';
   end if;
+
+  perform sc_private.sc_wallet_lock_pair(v_sender, p_recipient_id);
 
   select coalesce(commission_bps, 0) into v_fee_bps
     from public.sc_commission_rules where scope = 'gift' and active

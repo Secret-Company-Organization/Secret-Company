@@ -1553,3 +1553,102 @@ Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arqu
 - Status: CONCLUÍDO dentro do escopo autorizado — implementação técnica real (não só
   documentação), testada em ambiente isolado com valores simulados; nenhuma migration aplicada
   em produção; nenhuma cobrança real; ProntoID desativado; layouts preservados.
+
+## 27/12/2026 — #66 — Ordem 12: auditoria técnica e correção de defeitos da infraestrutura financeira
+
+- Ordem recebida: auditoria técnica completa da estrutura financeira da Ordem 11 (commit
+  `f559ba4`) — segurança financeira/concorrência, carteira/movimentações, cobranças/estornos/
+  conciliação, gestão administrativa, preparação para integração (ativação/suspensão/rollback) —
+  corrigindo efetivamente todo defeito real encontrado, sem aplicar nada em produção, sem
+  movimentar dinheiro real, sem contratar provedor, sem definir valor comercial, sem ativar
+  ProntoID e sem alterar frontend.
+- O que foi feito: auditoria de código linha a linha das 4 migrations da Ordem 11, seguida de
+  reprodução ativa de cada hipótese de defeito num container Docker `postgres:17` descartável
+  (mesmo stub `auth`/`sc_is_staff()` das rodadas anteriores), e correção das próprias migrations
+  (nenhuma havia sido aplicada em nenhum ambiente, então editar em vez de empilhar patches segue
+  a prática já estabelecida neste projeto). Seis defeitos reais confirmados e corrigidos:
+  1. **Deadlock de concorrência** — `sc_send_gift` e `sc_charge_private_broadcast_minute`
+     debitavam uma carteira e creditavam outra travando cada uma na ordem "pagador primeiro",
+     sem ordem global; duas transações em sentido oposto (A→B simultâneo a B→A) travam em ordem
+     invertida uma da outra. **Reproduzido de fato**: duas sessões concorrentes travando as
+     mesmas duas linhas em ordem invertida produziram `ERROR: deadlock detected` real do
+     Postgres. Corrigido com `sc_private.sc_wallet_lock_pair()` (nova, em
+     `20261230120000_financial_wallet_credits.sql`): trava as duas carteiras sempre na mesma
+     ordem global (por uuid) antes de qualquer débito/crédito. Validado com 10 rodadas de
+     presentes concorrentes em sentido oposto sem nenhum erro, saldos finais batendo
+     matematicamente.
+  2. **Estorno/chargeback após consumo de créditos** — a versão original sempre tentava estornar
+     o valor cheio da intenção original; se o usuário já tinha gastado parte/todo o crédito, o
+     débito batia no saldo e a função inteira falhava (`insufficient balance`) sem nunca
+     registrar o estorno. Corrigido com `sc_private.sc_wallet_claw_back()` (nova, em
+     `20261230130000_financial_billing_payouts.sql`): recupera só o que ainda existe na
+     carteira (nunca negativa) e grava o valor efetivamente recuperado em `clawed_back_cents`
+     (coluna nova em `sc_refunds`/`sc_chargebacks`) — o prejuízo não recuperável fica visível em
+     vez de travar a operação inteira. Reproduzido e corrigido com um caso real: recarga de
+     3000, gasto de 2500, chargeback do valor cheio (3000) — antes falhava inteiro, agora
+     registra `clawed_back_cents=500` e zera o saldo.
+  3. **Sem suporte a estorno parcial** — `sc_process_payment_webhook_event` só sabia estornar o
+     valor cheio da intenção. Adicionado parâmetro opcional `p_amount_cents`; status novo
+     `partially_refunded`; cada evento de estorno grava sua própria referência no extrato
+     (inclui o id do evento de webhook) para que dois estornos parciais sobre a mesma intenção
+     nunca sejam confundidos pela idempotência por referência. Validado com dois estornos
+     parciais sequenciais (1000 e 1500 sobre uma intenção de 4000) e um terceiro que excederia o
+     restante, corretamente rejeitado.
+  4. **Repasse sem teto de saldo nem idempotência de período** — `sc_admin_create_payout`
+     aceitava qualquer bruto/comissão digitado por staff sem relação com o que o anunciante de
+     fato acumulou na carteira, e nada impedia dois repasses para o mesmo anunciante no mesmo
+     período. Corrigido: `unique(advertiser_id, period_start, period_end)` em `sc_payouts`
+     (segunda chamada para o mesmo período devolve o repasse já existente, idempotente) e a
+     criação agora debita o valor líquido diretamente da carteira do anunciante pela mesma
+     função central de qualquer outra operação — saldo insuficiente recusa a criação inteira,
+     sem deixar linha órfã (confirmado por contagem = 0 após a rejeição).
+  5. **Sem mecanismo de conciliação** — pedido explícito da Ordem 12, não coberto na Ordem 11.
+     Nova RPC `sc_admin_financial_reconciliation()` (staff/aal2, em
+     `20261230140000_financial_admin_reporting.sql`): detector de divergência (saldo de carteira
+     vs. extrato, pagamento confirmado sem crédito, repasse sem débito, estorno não totalmente
+     recuperado) — reaproveita as tabelas existentes, nenhuma tabela paralela. Durante a
+     implementação, um bug real de coluna ambígua (`amount_cents`, mesmo padrão já visto e
+     corrigido em `sc_admin_commission_summary` na Ordem 11) foi encontrado e corrigido antes do
+     commit.
+  6. **Sem procedimento de suspensão de emergência** — pedido explícito da Ordem 12, Etapa 5.
+     Nova migration `20261230110000_financial_operational_controls.sql`: tabela singleton
+     `sc_financial_system_config` + `sc_private.sc_require_financial_system_active()`, chamada
+     no ponto único por onde toda movimentação de carteira passa
+     (`sc_private.sc_wallet_apply_entry`) e no início de `sc_process_payment_webhook_event` — uma
+     única chamada (`sc_admin_set_financial_suspension`, staff/aal2) bloqueia recarga, presente,
+     cobrança por minuto, repasse e webhook ao mesmo tempo. Validado: recarga e presente
+     recusados com o sistema suspenso; usuário comum não consegue desativar a suspensão (42501);
+     staff reativa e tudo volta ao normal. "Ativação" documentada como já coberta desde a Ordem
+     11 (tabelas de configuração nascem `active=false`); "rollback" documentado (nenhuma
+     migration financeira aplicada em produção = reverter é não aplicar o arquivo; configuração
+     pontual sempre revertida pela mesma RPC que a criou).
+  Também reconfirmada (regressão) toda a bateria de testes da Ordem 11: ciclo de vida de plano,
+  idempotência de recarga/presente/minuto/webhook, saldo nunca negativo, rejeição de presente
+  para si mesmo, e rejeição de chamada administrativa sem aal2/staff em todas as RPCs
+  (inclusive as novas).
+- Ambiente de teste: container Docker `postgres:17` descartável independente (stub
+  `auth`/`sc_is_staff()` via `current_setting`, sem dado real, sem conexão com o Supabase do
+  Secret Company), removido ao final. Para o deadlock, usadas duas sessões `psql` concorrentes
+  sincronizadas por `pg_sleep` para forçar a ordem de travamento invertida.
+- Resultado e arquivos: `supabase/migrations/20261230110000_financial_operational_controls.sql`
+  (novo), `supabase/migrations/20261230120000_financial_wallet_credits.sql` (editado — lock-pair
+  + interruptor), `supabase/migrations/20261230130000_financial_billing_payouts.sql` (editado —
+  claw-back, estorno parcial, payout idempotente+limitado), `supabase/migrations/
+  20261230140000_financial_admin_reporting.sql` (editado — conciliação + 2 colunas novas no
+  overview), `docs/v30-financial-integration-contract.md` (atualizado com todas as correções e a
+  evidência completa da Ordem 12). Nenhuma migration aplicada em nenhum ambiente além dos
+  containers descartáveis já removidos; nenhum provedor contratado; nenhuma cobrança real;
+  ProntoID desativado; nenhum valor comercial definido; nenhum layout alterado.
+- Decisões comerciais pendentes de Max: inalteradas desde a Ordem 11 (ver
+  `docs/v30-financial-integration-contract.md` §6) — preços por tier/período, tarifa por minuto,
+  catálogo/preço de presentes, comissão por escopo, relação "destaque"↔vitrine, provedor(es) de
+  pagamento, moeda além de BRL.
+- Dependências / próximo passo: Max decide os valores comerciais e os provedores de pagamento, e
+  quando usar o interruptor de suspensão de emergência (fica a critério operacional de Max/
+  staff, nenhum gatilho automático foi criado); Codex integra o painel administrativo às RPCs
+  (incluindo a nova conciliação e o status do interruptor).
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado — seis defeitos reais encontrados por auditoria
+  ativa (não só leitura de código) e efetivamente corrigidos nas próprias migrations, todos
+  validados em ambiente isolado antes do commit; nenhuma migration aplicada em produção; nenhuma
+  cobrança real; ProntoID desativado; layouts preservados.

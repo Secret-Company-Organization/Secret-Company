@@ -76,7 +76,9 @@ create table public.sc_payment_intents (
   currency text not null default 'BRL',
   provider text references public.sc_payment_providers(id),
   provider_reference text,
-  status text not null default 'pending' check (status in ('pending','succeeded','failed','refunded','chargeback')),
+  status text not null default 'pending' check (status in (
+    'pending','succeeded','failed','refunded','partially_refunded','chargeback'
+  )),
   metadata jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -104,10 +106,17 @@ create table public.sc_webhook_events (
 alter table public.sc_webhook_events enable row level security;
 revoke all on public.sc_webhook_events from anon, authenticated;
 
+-- clawed_back_cents (Ordem 12, #66): achado real da auditoria — um estorno/chargeback pode
+-- chegar depois que o usuário já GASTOU parte ou todo o crédito recarregado (enviou presentes,
+-- consumiu minutos). Como o saldo nunca pode ficar negativo (regra central da carteira), nem
+-- sempre dá para recuperar o valor total da carteira do usuário. clawed_back_cents registra
+-- quanto realmente foi possível recuperar (pode ser menor que amount_cents, inclusive zero) —
+-- sem essa coluna, o valor não recuperável virava prejuízo invisível, sem nenhum rastro.
 create table public.sc_refunds (
   id uuid primary key default gen_random_uuid(),
   payment_intent_id uuid not null references public.sc_payment_intents(id),
   amount_cents int not null check (amount_cents > 0),
+  clawed_back_cents int not null default 0 check (clawed_back_cents >= 0 and clawed_back_cents <= amount_cents),
   reason text,
   status text not null default 'pending' check (status in ('pending','succeeded','failed')),
   created_at timestamptz not null default now()
@@ -119,6 +128,7 @@ create table public.sc_chargebacks (
   id uuid primary key default gen_random_uuid(),
   payment_intent_id uuid not null references public.sc_payment_intents(id),
   amount_cents int not null check (amount_cents > 0),
+  clawed_back_cents int not null default 0 check (clawed_back_cents >= 0 and clawed_back_cents <= amount_cents),
   status text not null default 'open' check (status in ('open','won','lost')),
   opened_at timestamptz not null default now(),
   resolved_at timestamptz,
@@ -127,6 +137,11 @@ create table public.sc_chargebacks (
 alter table public.sc_chargebacks enable row level security;
 revoke all on public.sc_chargebacks from anon, authenticated;
 
+-- unique(advertiser_id, period_start, period_end) (Ordem 12, #66): achado real — sem esta
+-- restrição, nada impedia staff de criar dois repasses para o mesmo anunciante no mesmo período
+-- (clique duplo, retry manual). Agora a própria tabela recusa a duplicata (mesmo princípio de
+-- idempotência por referência única já usado em toda a Etapa 2/3), e sc_admin_create_payout
+-- (abaixo) devolve o repasse já existente em vez de criar um segundo.
 create table public.sc_payouts (
   id uuid primary key default gen_random_uuid(),
   advertiser_id uuid not null references auth.users(id),
@@ -139,7 +154,8 @@ create table public.sc_payouts (
   paid_at timestamptz,
   created_at timestamptz not null default now(),
   created_by uuid references auth.users(id),
-  check (commission_cents <= gross_cents)
+  check (commission_cents <= gross_cents),
+  unique (advertiser_id, period_start, period_end)
 );
 alter table public.sc_payouts enable row level security;
 revoke all on public.sc_payouts from anon, authenticated;
@@ -177,17 +193,57 @@ end;
 $$;
 revoke all on function sc_private.sc_fulfill_subscription_intent(uuid,text,int) from public, anon, authenticated;
 
+-- Ordem 12 (#66), auditoria — achado real: a versão original sempre tentava estornar
+-- v_intent.amount_cents inteiro da carteira. Se o usuário já tinha gasto parte ou todo esse
+-- crédito (enviou presente, pagou minuto), o débito batia no saldo e sc_wallet_apply_entry
+-- recusava com "insufficient balance" (23514) — o estorno INTEIRO falhava e nunca era
+-- registrado, mesmo sendo uma operação legítima do PSP. Esta função resolve isso: recupera só o
+-- que ainda existe na carteira (nunca mais que isso, preservando a regra de saldo nunca
+-- negativo) e devolve quanto foi realmente recuperado, para o chamador registrar o valor exato
+-- e o eventual saldo não recuperável (prejuízo da plataforma) fica visível, nunca escondido.
+create or replace function sc_private.sc_wallet_claw_back(
+  p_user_id uuid, p_requested_cents int, p_kind text, p_reference_type text, p_reference_id text
+)
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare
+  v_balance bigint;
+  v_claw bigint;
+begin
+  insert into public.sc_wallet(user_id) values (p_user_id) on conflict (user_id) do nothing;
+  select balance_cents into v_balance from public.sc_wallet where user_id = p_user_id for update;
+  v_claw := least(coalesce(v_balance, 0), p_requested_cents);
+  if v_claw > 0 then
+    perform sc_private.sc_wallet_apply_entry(p_user_id, -v_claw, p_kind, p_reference_type, p_reference_id);
+  end if;
+  return v_claw;
+end;
+$$;
+revoke all on function sc_private.sc_wallet_claw_back(uuid,int,text,text,text) from public, anon, authenticated;
+
 -- Processador de webhook: idempotente por evento, nunca chamado pelo cliente (sem grant a
 -- anon/authenticated — só a Edge Function do provedor, autenticada com a service role, deve
 -- chamar isto depois de validar a assinatura do webhook do lado dela).
+-- Ordem 12 (#66) — p_amount_cents (novo, opcional, default null) é o valor do estorno/chargeback
+-- informado pelo PSP no payload do webhook: suporta estorno PARCIAL (achado real: a versão
+-- original só sabia estornar o valor cheio da intenção, nunca uma fração dela). Quando omitido,
+-- assume o estorno do saldo restante ainda não estornado da intenção (equivalente ao
+-- comportamento antigo na primeira chamada). status 'partially_refunded' é novo
+-- (20261230130000, coluna status) para não confundir "estornado parcialmente" com "estornado
+-- totalmente" nos relatórios administrativos.
 create or replace function public.sc_process_payment_webhook_event(
-  p_provider text, p_provider_event_id text, p_provider_reference text, p_new_status text, p_payload jsonb default '{}'::jsonb
+  p_provider text, p_provider_event_id text, p_provider_reference text, p_new_status text,
+  p_payload jsonb default '{}'::jsonb, p_amount_cents int default null
 )
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   v_event_id uuid;
   v_intent public.sc_payment_intents%rowtype;
+  v_already_refunded bigint;
+  v_refund_amt int;
+  v_claw bigint;
 begin
+  perform sc_private.sc_require_financial_system_active();
+
   if p_new_status not in ('succeeded','failed','refunded','chargeback') then
     raise exception 'invalid webhook status' using errcode = '22023';
   end if;
@@ -209,9 +265,8 @@ begin
     raise exception 'unknown payment intent for webhook reference' using errcode = '22023';
   end if;
 
-  update public.sc_payment_intents set status = p_new_status, updated_at = now() where id = v_intent.id;
-
   if p_new_status = 'succeeded' then
+    update public.sc_payment_intents set status = p_new_status, updated_at = now() where id = v_intent.id;
     if v_intent.purpose = 'wallet_topup' then
       perform sc_private.sc_wallet_apply_entry(v_intent.user_id, v_intent.amount_cents, 'topup', 'payment_intent', v_intent.id::text);
     elsif v_intent.purpose = 'subscription' then
@@ -219,24 +274,59 @@ begin
         v_intent.user_id, v_intent.metadata->>'tier', (v_intent.metadata->>'period_days')::int
       );
     end if;
+
   elsif p_new_status = 'refunded' then
-    insert into public.sc_refunds (payment_intent_id, amount_cents, status)
-    values (v_intent.id, v_intent.amount_cents, 'succeeded');
-    if v_intent.purpose = 'wallet_topup' then
-      perform sc_private.sc_wallet_apply_entry(v_intent.user_id, -v_intent.amount_cents, 'refund', 'payment_intent_refund', v_intent.id::text);
+    select coalesce(sum(amount_cents), 0) into v_already_refunded
+      from public.sc_refunds where payment_intent_id = v_intent.id and status = 'succeeded';
+    v_refund_amt := coalesce(p_amount_cents, v_intent.amount_cents - v_already_refunded);
+    if v_refund_amt <= 0 or v_already_refunded + v_refund_amt > v_intent.amount_cents then
+      raise exception 'invalid or already-fully-refunded amount' using errcode = '22023';
     end if;
+
+    update public.sc_payment_intents set
+      status = case when v_already_refunded + v_refund_amt = v_intent.amount_cents then 'refunded' else 'partially_refunded' end,
+      updated_at = now()
+    where id = v_intent.id;
+
+    v_claw := 0;
+    if v_intent.purpose = 'wallet_topup' then
+      -- reference_id inclui o id do evento de webhook: cada reembolso (inclusive parciais
+      -- repetidos sobre a mesma intenção) precisa de uma referência própria no extrato, senão a
+      -- idempotência por (user_id, reference_type, reference_id) do extrato trataria o SEGUNDO
+      -- estorno parcial como duplicata do primeiro e silenciosamente não debitaria nada
+      -- (achado real desta auditoria).
+      v_claw := sc_private.sc_wallet_claw_back(
+        v_intent.user_id, v_refund_amt, 'refund', 'payment_intent_refund', v_intent.id::text || ':' || v_event_id::text
+      );
+    end if;
+    insert into public.sc_refunds (payment_intent_id, amount_cents, clawed_back_cents, status)
+    values (v_intent.id, v_refund_amt, v_claw, 'succeeded');
+
   elsif p_new_status = 'chargeback' then
-    insert into public.sc_chargebacks (payment_intent_id, amount_cents, status)
-    values (v_intent.id, v_intent.amount_cents, 'open');
-    if v_intent.purpose = 'wallet_topup' then
-      perform sc_private.sc_wallet_apply_entry(v_intent.user_id, -v_intent.amount_cents, 'refund', 'payment_intent_chargeback', v_intent.id::text);
+    v_refund_amt := coalesce(p_amount_cents, v_intent.amount_cents);
+    if v_refund_amt <= 0 or v_refund_amt > v_intent.amount_cents then
+      raise exception 'invalid chargeback amount' using errcode = '22023';
     end if;
+
+    update public.sc_payment_intents set status = p_new_status, updated_at = now() where id = v_intent.id;
+
+    v_claw := 0;
+    if v_intent.purpose = 'wallet_topup' then
+      v_claw := sc_private.sc_wallet_claw_back(
+        v_intent.user_id, v_refund_amt, 'refund', 'payment_intent_chargeback', v_intent.id::text || ':' || v_event_id::text
+      );
+    end if;
+    insert into public.sc_chargebacks (payment_intent_id, amount_cents, clawed_back_cents, status)
+    values (v_intent.id, v_refund_amt, v_claw, 'open');
+
+  elsif p_new_status = 'failed' then
+    update public.sc_payment_intents set status = p_new_status, updated_at = now() where id = v_intent.id;
   end if;
 
   update public.sc_webhook_events set processed_at = now() where id = v_event_id;
 end;
 $$;
-revoke all on function public.sc_process_payment_webhook_event(text,text,text,text,jsonb) from public, anon, authenticated;
+revoke all on function public.sc_process_payment_webhook_event(text,text,text,text,jsonb,int) from public, anon, authenticated;
 
 -- Criação de intenção só por staff, para homologação/simulação enquanto nenhum provedor real
 -- está contratado (Etapa 5: "utilizar exclusivamente valores e transações simulados"). Quando um
@@ -263,11 +353,27 @@ $$;
 revoke all on function public.sc_admin_create_payment_intent(uuid,text,int,text,text,jsonb) from public, anon;
 grant execute on function public.sc_admin_create_payment_intent(uuid,text,int,text,text,jsonb) to authenticated;
 
+-- Ordem 12 (#66), auditoria — dois achados reais corrigidos juntos:
+-- 1) "Impedir repasses duplicados": a versão original inseria um novo sc_payouts a cada chamada,
+--    sem checar se já existia um repasse para o mesmo anunciante+período (clique duplo, retry
+--    manual de staff criavam dois repasses do mesmo dinheiro). Agora usa a restrição
+--    unique(advertiser_id, period_start, period_end) acima: uma segunda chamada com o mesmo
+--    período é idempotente, devolve o repasse já existente e não debita a carteira de novo.
+-- 2) "Impedir repasses ... superiores ao saldo disponível": a versão original aceitava
+--    qualquer gross/commission digitado por staff, sem nenhuma relação com o que o anunciante
+--    de fato tem a receber na carteira (créditos de presente/minuto já acumulados em
+--    sc_wallet_ledger). Agora a criação do repasse DEBITA o valor líquido da carteira do
+--    anunciante pela mesma função central (sc_wallet_apply_entry) que qualquer outra operação
+--    usa — se o saldo disponível for menor que o net_cents pedido, a função recusa com
+--    "insufficient balance" (23514) e o repasse inteiro é desfeito (nada fica meio-criado), em
+--    vez de gerar uma obrigação de pagamento maior do que a plataforma deve de fato.
 create or replace function public.sc_admin_create_payout(
   p_advertiser_id uuid, p_period_start date, p_period_end date, p_gross_cents bigint, p_commission_cents bigint default 0
 )
 returns uuid language plpgsql security definer set search_path = '' as $$
-declare v_id uuid;
+declare
+  v_id uuid;
+  v_net bigint;
 begin
   if auth.uid() is null or coalesce((select auth.jwt()->>'aal'),'') <> 'aal2' or not public.sc_is_staff() then
     raise exception 'not authorized' using errcode = '42501';
@@ -275,9 +381,22 @@ begin
   if p_gross_cents < 0 or p_commission_cents < 0 or p_commission_cents > p_gross_cents then
     raise exception 'invalid payout amounts' using errcode = '22023';
   end if;
+  v_net := p_gross_cents - p_commission_cents;
+
   insert into public.sc_payouts (advertiser_id, period_start, period_end, gross_cents, commission_cents, net_cents, created_by)
-  values (p_advertiser_id, p_period_start, p_period_end, p_gross_cents, p_commission_cents, p_gross_cents - p_commission_cents, auth.uid())
+  values (p_advertiser_id, p_period_start, p_period_end, p_gross_cents, p_commission_cents, v_net, auth.uid())
+  on conflict (advertiser_id, period_start, period_end) do nothing
   returning id into v_id;
+
+  if v_id is null then
+    select id into v_id from public.sc_payouts
+      where advertiser_id = p_advertiser_id and period_start = p_period_start and period_end = p_period_end;
+    return v_id; -- repasse duplicado para o mesmo período: devolve o existente, não debita de novo.
+  end if;
+
+  if v_net > 0 then
+    perform sc_private.sc_wallet_apply_entry(p_advertiser_id, -v_net, 'payout', 'payout', v_id::text);
+  end if;
   return v_id;
 end;
 $$;
