@@ -324,3 +324,13 @@ Codex · dev/codex-frontend · PR #65. index.html, assets/css/home-v1.css, asset
 - 7/7 testes aprovados. Seis do cliente e um integrado em PostgreSQL 17 descartável sem rede, seis migrations do backend via Git. Identidades e AAL sintéticos, grants e funções SQL reais. Isolamento, troca de usuário, MFA, staff, simulação síncrona e assíncrona, estorno parcial, assinatura, relatórios, suspensão e erros. Sem teste de HTTP PostgREST ou MFA real. git diff --check passou.
 - Bloqueio técnico reproduzido em teste negativo. Reaplicar 20261228130000 de 23648dd sobre 159999e falha em sc_advertiser_plan com 42P07. Necessária atualização incremental pelo backend considerando também o retorno ampliado de sc_my_plan. Não há autorização implícita de implantação.
 - Nenhuma alteração de tela, preços, cobrança, ProntoID, backend ou base compartilhada. Sem merge ou deploy. Próximo passo visual de Max documentado separadamente.
+
+## Ordem 16 • Financeiro V30 • 28/12/2026
+
+Implementação 368915a em dev/codex-frontend sobre o contrato 0fa5ee8 atualizado para 626b467. Integração em index.html, workspaces.js, financial-client.mjs, financial-panels.mjs e financial.css. [Documentação](https://github.com/Secret-Company-Organization/Secret-Company/blob/368915a/docs/financial-frontend.md) e [oito capturas de desktop e celular](https://github.com/Secret-Company-Organization/Secret-Company/tree/368915a/memory/evidence/finance16).
+
+- [x] Administração, provedores e áreas financeiras do acompanhante e assinante. Escritas limitadas ao laboratório em loopback. Sem credenciais na interface.
+- [x] Oito testes do cliente. PostgreSQL 17 descartável com dez migrations, staff e AAL2 sintéticos, RLS, assinatura, recarga, presente, minuto privado, comissão, repasse, estorno, suspensão e troca do principal sem duplicar intenção. Transferência ligada apenas na fixture do simulador. Minuto executado pelo proprietário do banco.
+- [x] Chrome com rede interceptada, 24 abas em 390 e 1366 px, estados de carregamento, falha, suspensão e limpeza ao navegar. Testes em tests/financial*.
+- [ ] [Dependências #66](https://github.com/Secret-Company-Organization/Secret-Company/issues/66#issuecomment-8154845168). Resumo por provedor falha em 42702. Confirmar executor da cobrança de minuto. Faltam secundário, métodos e tarifas, checkout do titular, vigência do assinante, solicitação e saldo elegível de repasse, comissão individual de transmissão e valor recuperado direto. Histórico unificado e consulta dos próprios repasses já integrados em 626b467.
+- [ ] Aceite visual de Max e validação com MFA e PostgREST reais. Sem liberação comercial. Preços, tarifas, catálogo, provedores reais, cobranças e ProntoID preservados sem ativação. Sem alterações de backend, merge ou deploy.
