@@ -1918,3 +1918,57 @@ Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arqu
   definido, ProntoID desativado, nenhuma migration aplicada em produção, nenhuma alteração de
   layout, nenhum teste já concluído repetido sem necessidade (reconfirmação do que já existia foi
   feita só por leitura, nunca refazendo a validação Docker inteira do zero sem motivo).
+
+## 28/12/2026 — #66 — Ordem 17: encerramento das pendências técnicas financeiras
+
+Referência: commit `626b467` (Ordem 15), apontamentos da Ordem 16 do Codex (issue #66, comentário
+8154845168) e PR #65. Nova migration aditiva `20261231130000_financial_closure_and_production_
+blockers.sql`, sobre as 10 migrations financeiras já existentes.
+
+- **Item 1 (42702 real, não só "qualificar coluna"):** `sc_admin_provider_reconciliation_summary`
+  devolve `table(provider text, status text, ...)` — todo `returns table` em PL/pgSQL cria um
+  parâmetro OUT por coluna, e a versão anterior tinha `where provider = pi.provider` sem apelidar a
+  tabela interna, ambíguo entre a COLUNA e a VARIÁVEL de saída de mesmo nome. Reescrita com joins e
+  apelidos que nunca colidem com os OUT params, eliminando a classe do problema.
+- **Item 2 (42501 real):** `sc_charge_private_broadcast_minute` já era `revoke all` com comentário
+  "só para postgres/service_role" desde a Ordem 11, mas nenhum `GRANT` a `service_role` tinha sido
+  emitido — o comentário descrevia uma intenção nunca aplicada. Corrigido com `grant execute ...
+  to service_role`, privilégio mínimo (nunca authenticated/anon).
+- **Item 3:** `sc_admin_set_secondary_payment_provider` — só configuração, nunca redireciona
+  transação existente (coluna `provider` continua imutável por trigger, Ordem 15).
+- **Item 4:** `sc_my_checkout_simulate` — checkout self-service restrito ao provedor `'simulator'`
+  (hardcoded). Achado de segurança corrigido: preço de assinatura nunca vem do cliente, sempre lido
+  de `sc_pricing_config` (fail-closed se não configurado) — evita comprar qualquer tier por
+  qualquer valor digitado.
+- **Item 5:** nova tabela `sc_payment_provider_methods` + RPCs admin/pública. Tarifa/vigência de
+  assinatura já existiam desde a Ordem 14 (`sc_pricing_config`).
+- **Item 6:** `sc_my_payout_overview`/`sc_my_request_payout` — saldo elegível calculado só a partir
+  de ganhos reais (gift_received/private_call_payout), nunca do saldo bruto da carteira (isolamento
+  com o item 9). Duplicidade: checagem explícita de pedido pendente + índice único como última
+  linha de defesa.
+- **Item 7:** `sc_my_live_minute_rate` — tarifa/comissão de transmissão privada, antes só staff
+  conseguia ler.
+- **Item 8:** `sc_admin_refunds_and_chargebacks` ganhou `clawed_back_cents` (coluna já existia,
+  Ordem 12, só não era exposta nesse relatório).
+- **Item 9:** feature `transfer` do simulador habilitada + capacidade declarada;
+  `sc_admin_simulate_transfer` com guarda de isolamento nova (nunca marca como pago um repasse
+  pré-existente não simulado colidindo no mesmo dia). Limitação residual documentada sem
+  esconder: saldo bruto da carteira não rastreia origem por centavo — mitigação operacional via o
+  mesmo interruptor fail-closed já existente (`sc_payment_provider_features`).
+- **Item 10:** `docs/v33-financial-closure-and-codex-contract.md` (novo), ponteiro em
+  `docs/v32-financial-production-readiness.md`, contrato atualizado para o Codex (3 painéis).
+
+Testes: 16 verificações funcionais novas (uma por sub-garantia, incluindo os dois testes de
+isolamento simulado×real) + regressão completa de 44 verificações, 0 falhas, contra
+`assets/js/financial-client.mjs` real do Codex no commit `368915a` (sem modificação) — cobrindo
+todas as 22 leituras atuais do cliente, as 3 leituras de tabela via `mine()`, e as 14 simulações de
+escrita. Ambiente: container Docker Postgres 17 descartável, removido ao final; nenhuma rede ou
+credencial real.
+
+- Arquivos: `supabase/migrations/20261231130000_financial_closure_and_production_blockers.sql`,
+  `docs/v33-financial-closure-and-codex-contract.md` (novo), `docs/v32-financial-production-
+  readiness.md` (ponteiro), `memory/CLAUDE_LOG.md`.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado — nenhum serviço contratado, nenhum preço/comissão
+  definido, ProntoID desativado, nenhuma migration aplicada em produção, nenhuma alteração de
+  layout.

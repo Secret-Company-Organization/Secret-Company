@@ -3,6 +3,12 @@
 > Em cima de `docs/v30-financial-integration-contract.md` (Ordens 11-14) e
 > `docs/v31-payment-provider-architecture.md` (arquitetura multiprovedor) — leia os três juntos.
 > Esta ordem não repete nada do que já estava testado e documentado; só adiciona o que faltava.
+>
+> **Atualização (Ordem 17):** `docs/v33-financial-closure-and-codex-contract.md` fecha as
+> pendências técnicas apontadas pelo Codex na Ordem 16 (42702 na conciliação por provedor,
+> privilégio da cobrança por minuto, provedor secundário, checkout do assinante, métodos de
+> pagamento, repasse self-service do acompanhante, tarifa/comissão de transmissão privada,
+> `clawed_back_cents` e isolamento do simulador) e traz o contrato atualizado para o Codex.
 
 ## 1-2. Confirmação do conflito de migration e da estrutura de produção
 
