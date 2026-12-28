@@ -1,9 +1,45 @@
-# Contrato de integração financeira — Secret Company (Ordens 11, 12 e 13, issue #66)
+# Contrato de integração financeira — Secret Company (Ordens 11, 12, 13 e 14, issue #66)
 
-Status: **implementado, auditado e corrigido em ambiente isolado; nenhuma migration aplicada em
-produção.** Nenhum valor comercial definido, nenhum serviço de pagamento contratado, ProntoID
-continua desativado. Este documento é para o Codex integrar o painel administrativo financeiro
-e, quando Max autorizar, para quem conectar um provedor de pagamentos real.
+Status: **infraestrutura completa, compatível com a produção real e com a integração do Codex;
+aguardando somente decisões comerciais e a escolha de provedor de pagamentos.** Nenhuma migration
+financeira foi aplicada em produção. Nenhum valor comercial definido, nenhum serviço de pagamento
+contratado, ProntoID continua desativado. Este documento é para o Codex integrar o painel
+administrativo financeiro e, quando Max autorizar, para quem conectar um provedor de pagamentos
+real.
+
+## Atualização (Ordem 14, #66) — correção de causa raiz do conflito de migration e fechamento
+
+A Ordem 14 respondeu ao apontamento do Codex (issue #66, comentário
+[8138010259](https://github.com/Secret-Company-Organization/Secret-Company/issues/66#issuecomment-8138010259)):
+a Ordem 11 **reescreveu**, sob o mesmo nome de arquivo
+(`20261228130000_plan_tier_quota_infrastructure.sql`), uma migration que já estava **aplicada em
+produção** desde antes da Ordem 11 (confirmado por introspecção direta do schema vivo do projeto
+Supabase: colunas, constraints e assinaturas de função do arquivo original batem exatamente com o
+que já existe em produção hoje — dois tiers, `gratuito`/`premium`, sem vigência de assinatura).
+Reescrever uma migration já aplicada quebra a reprodutibilidade: replayar o histórico real de
+produção mais o arquivo reescrito tenta recriar `sc_advertiser_plan`, que já existe (`42P07`);
+pular o arquivo (por já constar como aplicado) nunca cria os objetos novos de que o backend
+financeiro depende. Nenhuma das cinco migrations "financeiras" (Etapas 2-5, Ordens 11-13) chegou a
+ser aplicada em produção — só esta base de planos (Etapa 1) já estava lá, com o schema antigo de
+dois tiers.
+
+**Correção**: `20261228130000_plan_tier_quota_infrastructure.sql` foi restaurado ao conteúdo
+original, byte a byte igual ao que já está em produção. Toda a evolução para quatro tiers
+(`basico`/`destaque` novos), vigência de assinatura (`status`, `cancel_at_period_end`,
+`canceled_at`, `auto_renew`) e precificação (`sc_pricing_config`) passou para uma migration nova
+e estritamente incremental, `20261228130100_plan_tier_expansion_for_financial_backend.sql` — só
+`ALTER TABLE`/`CREATE TABLE IF NOT EXISTS`/`ON CONFLICT DO NOTHING`, nenhum `DROP`/`DELETE`,
+idempotente (reaplicável sem erro). Detalhe completo e evidência de preservação de dados na seção
+7, cenário 15; procedimento de rollback específico na seção 5.
+
+**Compatibilidade confirmada com a integração do Codex**: as 19 consultas e as três RPCs do
+simulador de `assets/js/financial-client.mjs` (commit `1b166ec`, branch `dev/codex-frontend`)
+foram exercitadas ponta a ponta contra a cadeia de migrations corrigida — nenhuma mudança de nome,
+assinatura ou tipo de retorno foi necessária do lado das RPCs; o cliente do Codex já estava escrito
+para o schema de quatro tiers e sete colunas de `sc_my_plan()` que a Ordem 11 pretendia entregar,
+só não conseguia chegar lá por causa do conflito de migration. Evidência na seção 7, cenário 16.
+Nenhuma outra incompatibilidade real foi encontrada (parâmetros, nomes de RPC, valores de enum
+`status`/`purpose`/`outcome` e formato de `metadata` batem em todos os pontos verificados).
 
 ## Atualização (Ordem 12, #66) — auditoria técnica e correção de defeitos
 
@@ -38,19 +74,21 @@ nada comercial. Novidades, por seção:
 
 ## 0. O que existe e onde
 
-| Migration (não aplicada) | Etapa | Conteúdo |
-|---|---|---|
-| `supabase/migrations/20261228130000_plan_tier_quota_infrastructure.sql` | 1 | `sc_plan_tiers`, `sc_advertiser_plan` (vigência/renovação/cancelamento), `sc_plan_media_quota`, `sc_pricing_config` + RPCs |
-| `supabase/migrations/20261230110000_financial_operational_controls.sql` | 5 (Ordem 12) | Interruptor único de suspensão de emergência (`sc_financial_system_config`) + RPCs de ativação/consulta |
-| `supabase/migrations/20261230120000_financial_wallet_credits.sql` | 2 | `sc_wallet`, `sc_wallet_ledger`, créditos para transmissão privada e presentes virtuais + RPCs |
-| `supabase/migrations/20261230130000_financial_billing_payouts.sql` | 3 | `sc_payment_providers`, `sc_commission_rules`, `sc_payment_intents`, `sc_webhook_events`, `sc_refunds`, `sc_chargebacks`, `sc_payouts` + RPCs |
-| `supabase/migrations/20261230140000_financial_admin_reporting.sql` | 4 | RPCs de leitura para o painel administrativo (Codex) + conciliação (Ordem 12) + comissão de `live_minute` (Ordem 13) |
-| `supabase/migrations/20261231100000_financial_payment_simulator.sql` | 2/4 (Ordem 13) | Simulador de pagamentos (`sc_admin_simulate_payment*`) + alertas financeiros (`sc_admin_financial_alerts`) |
+| Migration | Já em produção? | Etapa | Conteúdo |
+|---|---|---|---|
+| `supabase/migrations/20261228130000_plan_tier_quota_infrastructure.sql` | **Sim** (desde antes da Ordem 11; restaurado ao conteúdo original na Ordem 14) | 1 | `sc_advertiser_plan`/`sc_plan_media_quota` com dois tiers (`gratuito`/`premium`), sem vigência de assinatura |
+| `supabase/migrations/20261228130100_plan_tier_expansion_for_financial_backend.sql` | Não (nova, Ordem 14) | 1 | `ALTER` incremental: `sc_plan_tiers` (quatro tiers), vigência/renovação/cancelamento em `sc_advertiser_plan`, `sc_pricing_config` + RPCs |
+| `supabase/migrations/20261230110000_financial_operational_controls.sql` | Não | 5 (Ordem 12) | Interruptor único de suspensão de emergência (`sc_financial_system_config`) + RPCs de ativação/consulta |
+| `supabase/migrations/20261230120000_financial_wallet_credits.sql` | Não | 2 | `sc_wallet`, `sc_wallet_ledger`, créditos para transmissão privada e presentes virtuais + RPCs |
+| `supabase/migrations/20261230130000_financial_billing_payouts.sql` | Não | 3 | `sc_payment_providers`, `sc_commission_rules`, `sc_payment_intents`, `sc_webhook_events`, `sc_refunds`, `sc_chargebacks`, `sc_payouts` + RPCs |
+| `supabase/migrations/20261230140000_financial_admin_reporting.sql` | Não | 4 | RPCs de leitura para o painel administrativo (Codex) + conciliação (Ordem 12) + comissão de `live_minute` (Ordem 13) |
+| `supabase/migrations/20261231100000_financial_payment_simulator.sql` | Não | 2/4 (Ordem 13) | Simulador de pagamentos (`sc_admin_simulate_payment*`) + alertas financeiros (`sc_admin_financial_alerts`) |
 
-Todas as seis foram validadas juntas, em ordem, em containers Docker `postgres:17`
+Todas as sete foram validadas juntas, em ordem, em containers Docker `postgres:17`
 descartáveis (schema `auth`/`sc_is_staff()` simulados via `current_setting`, sem nenhum dado
 real nem conexão com o projeto Supabase do Secret Company — mesmo padrão de testes isolados já
-usado em rodadas anteriores). Evidência resumida na seção 7.
+usado em rodadas anteriores), incluindo dados pré-existentes simulados para confirmar preservação
+na Etapa 1. Evidência resumida na seção 7.
 
 ## 1. Planos e assinaturas (Etapa 1)
 
@@ -223,12 +261,27 @@ também `partially_refunded`, `refunded` e `chargeback`.
   `sc_financial_system_status()` (público, só o booleano) permite ao frontend do Codex mostrar um
   aviso de manutenção antes de tentar uma operação que será recusada;
   `sc_admin_financial_system_status()` (staff) devolve também o motivo e quem/quando suspendeu.
-- **Rollback**: como nenhuma migration financeira foi aplicada em produção, reverter hoje é
-  simplesmente não aplicar o arquivo. Depois de aplicadas, reverter uma configuração pontual (uma
-  tarifa errada, um provedor ativado por engano) é sempre a mesma RPC administrativa que a criou
-  — nunca uma migration nova. E qualquer operação que falhe no meio do caminho desfaz 100% do que
-  tentou fazer (atomicidade transacional do Postgres): nenhuma linha fica "meio aplicada", o que
-  já foi confirmado nos testes de saldo insuficiente da seção 7.
+- **Rollback das seis migrations novas (Etapas 2-5 + a expansão de planos da Etapa 1)**: nenhuma
+  delas foi aplicada em produção, então reverter hoje é simplesmente não aplicar o arquivo. Depois
+  de aplicadas, reverter uma configuração pontual (uma tarifa errada, um provedor ativado por
+  engano) é sempre a mesma RPC administrativa que a criou — nunca uma migration nova. E qualquer
+  operação que falhe no meio do caminho desfaz 100% do que tentou fazer (atomicidade transacional
+  do Postgres): nenhuma linha fica "meio aplicada", o que já foi confirmado nos testes de saldo
+  insuficiente da seção 7.
+- **Rollback específico de `20261228130100_plan_tier_expansion_for_financial_backend.sql`
+  (Ordem 14)**: esta é a única migration deste contrato que se soma a algo **já aplicado** em
+  produção (`20261228130000`). Se precisar desfazer só a expansão, preservando o schema de dois
+  tiers que já está em produção: `drop table if exists public.sc_pricing_config;`,
+  `drop function if exists public.sc_admin_set_pricing`, `sc_public_pricing`, `sc_cancel_my_plan`,
+  `sc_admin_cancel_advertiser_plan`, `sc_admin_renew_advertiser_plan`; recriar
+  `sc_my_plan()`/`sc_admin_set_advertiser_tier` com as assinaturas antigas (presentes no arquivo
+  restaurado `20261228130000`); `alter table public.sc_advertiser_plan drop column status,
+  drop column cancel_at_period_end, drop column canceled_at, drop column auto_renew, drop
+  constraint sc_advertiser_plan_tier_fkey, add constraint sc_advertiser_plan_tier_check check
+  (tier in ('gratuito','premium'));` e o equivalente em `sc_plan_media_quota`. Seguro mesmo com
+  dados reais, porque toda coluna/tabela adicionada é descartável sem tocar `user_id`/`tier`
+  originais — testado na seção 7, cenário 15 (inserção simulada antes da expansão, inalterada
+  depois dela).
 
 ## 6. Decisões comerciais pendentes de Max (nenhuma assumida nesta rodada)
 
@@ -244,12 +297,12 @@ também `partially_refunded`, `refunded` e `chargeback`.
   modelo de negócio do Secret Company.
 - Moeda além de BRL, se houver.
 
-## 7. Evidência de homologação (Ordens 11, 12 e 13)
+## 7. Evidência de homologação (Ordens 11, 12, 13 e 14)
 
 Ambiente: container Docker descartável `postgres:17` oficial, schema `auth`/`sc_is_staff()`
 simulados via `current_setting` (sem Supabase Auth real), removido ao final de cada rodada.
-Nenhum dado real, nenhuma gravação em produção. As seis migrations foram aplicadas juntas,
-nesta ordem, sem nenhum erro.
+Nenhum dado real, nenhuma gravação em produção. As sete migrations (incluindo a correção de
+causa raiz da Ordem 14) foram aplicadas juntas, nesta ordem, sem nenhum erro.
 
 ### Cenários da Ordem 11 (regressão confirmada nesta auditoria)
 1. **Plano**: concessão → consulta (`sc_my_plan`) → renovação → autocancelamento
@@ -339,6 +392,33 @@ nesta ordem, sem nenhum erro.
 Nenhuma migration foi aplicada em nenhum ambiente além destes containers descartáveis, todos
 removidos ao final.
 
+### Cenários da Ordem 14 — correção de causa raiz e fechamento
+
+15. **Reprodução do conflito, correção e preservação de dados**: em container descartável,
+    aplicado `20261228130000` (restaurado, igual à produção) e inserida uma linha simulando um
+    anunciante já existente (`tier='premium'`, `tier_expires_at` em 10 dias) mais uma linha de
+    quota para `premium` — exatamente o estado hipotético de produção antes da correção. Em
+    seguida aplicado `20261228130100` (expansão): sucesso sem erro, e a linha simulada manteve
+    `user_id`/`tier`/`tier_expires_at` inalterados, com os novos campos corretos por default
+    (`status='active'`, `cancel_at_period_end=false`, `canceled_at=null`, `auto_renew=true`).
+    Reaplicar `20261228130100` uma segunda vez (idempotência) não produziu erro. As quatro linhas
+    de `sc_plan_tiers` (`gratuito`/`basico`/`premium`/`destaque`) e a FK de `sc_plan_media_quota`
+    confirmadas. Em seguida aplicadas, na mesma base, as cinco migrations financeiras restantes
+    (incluindo `20261229092000_media_quota_status_rpc.sql`, pré-existente) sem nenhum erro.
+16. **Compatibilidade de ponta a ponta com o cliente do Codex**: usando
+    `assets/js/financial-client.mjs` (commit `1b166ec`) real, sem nenhuma adaptação, contra a
+    base do cenário 15: as 18 consultas nomeadas em `reads` (mais `sc_is_staff`, chamada
+    implicitamente por `authorize()` em toda leitura pessoal/administrativa — 19 no total) e as
+    três RPCs do simulador responderam sem erro de assinatura/tipo. `sc_my_plan()` devolveu as
+    sete colunas esperadas pelo cliente, inclusive para o anunciante com o plano simulado
+    pré-existente (`effective_tier='premium'`). Uma assinatura `destaque` de 30 dias via
+    `sc_admin_simulate_payment_intent`+`sc_admin_simulate_payment_outcome` (fluxo assíncrono em
+    duas etapas) atualizou corretamente `sc_my_plan()` do titular; uma recarga via
+    `sc_admin_simulate_payment` (atalho de uma chamada) creditou o valor exato na carteira do
+    destinatário. 21 verificações, nenhuma falha. O teste de unidade puro do Codex
+    (`tests/financial-client.test.mjs`, sem banco) também foi executado isoladamente e passou
+    (6/6) — confirma que nenhuma mudança deste lado quebra a validação própria do cliente.
+
 ## 8. Simulador de pagamentos para homologação integral (Ordem 13, Etapa 2)
 
 `supabase/migrations/20261231100000_financial_payment_simulator.sql`. Não é um caminho
@@ -414,22 +494,35 @@ restrição de integridade (ex.: saldo insuficiente).
 | `sc_admin_financial_reconciliation()` | staff+aal2 | Divergências (§4) |
 | `sc_admin_financial_alerts()` | staff+aal2 | Alertas (§9) |
 
-## 11. Sequência de implantação, backup, validação e rollback (Ordem 13, Etapa 5)
+## 11. Sequência de implantação, backup, validação e rollback (Ordem 13, Etapa 5; corrigida na
+Ordem 14)
 
 Esta seção é o roteiro para quando Max autorizar a aplicação em produção — nada aqui foi
 executado fora do container isolado desta auditoria.
 
-**1. Backup antes de aplicar.** Snapshot do projeto Supabase (point-in-time recovery já ativo,
-ou `pg_dump` manual do schema `public` antes da janela) — nenhuma das 6 migrations altera ou
-apaga tabela existente, só cria tabelas/funções novas e estende 3 funções já existentes
-(`sc_charge_private_broadcast_minute`, `sc_process_payment_webhook_event`,
-`sc_admin_create_payout`) e 1 `CHECK` (`sc_payment_intents.status`, novo valor
-`partially_refunded`) — risco de perda de dado é baixo, mas o backup é a rede de segurança caso
-algo além do previsto apareça em produção.
+**0. `20261228130000_plan_tier_quota_infrastructure.sql` já está em produção.** Confirmado por
+introspecção direta do schema vivo nesta rodada (Ordem 14) — não aplicar de novo (o arquivo no
+repositório foi restaurado ao conteúdo exato já aplicado, exatamente para que uma tentativa de
+reaplicação seja inofensiva/idempotente do ponto de vista de conteúdo, mas a ferramenta de
+migration do Supabase deve reconhecê-la como já aplicada e pulá-la). A sequência real de
+implantação começa em `20261228130100`.
 
-**2. Ordem de aplicação** (igual à ordem de timestamp dos arquivos, nunca pular nem inverter):
-`20261228130000` → `20261230110000` → `20261230120000` → `20261230130000` → `20261230140000` →
-`20261231100000`.
+**1. Backup antes de aplicar.** Snapshot do projeto Supabase (point-in-time recovery já ativo,
+ou `pg_dump` manual do schema `public` antes da janela) — nenhuma das 7 migrations desta etapa
+(`20261228130100` em diante) apaga tabela existente; a única que faz `ALTER` sobre dado já em
+produção é `20261228130100` (adiciona colunas com default em `sc_advertiser_plan`/
+`sc_plan_media_quota`, troca `CHECK` por `FOREIGN KEY` sem remover nenhuma linha) — validada com
+dados simulados pré-existentes na seção 7, cenário 15. As demais só criam tabelas/funções novas e
+estendem 3 funções já existentes (`sc_charge_private_broadcast_minute`,
+`sc_process_payment_webhook_event`, `sc_admin_create_payout`) e 1 `CHECK`
+(`sc_payment_intents.status`, novo valor `partially_refunded`) — risco de perda de dado é baixo,
+mas o backup é a rede de segurança caso algo além do previsto apareça em produção.
+
+**2. Ordem de aplicação** (igual à ordem de timestamp dos arquivos, nunca pular nem inverter;
+`20261228130000` fica de fora por já estar aplicada — ver passo 0):
+`20261228130100` → `20261229092000` (já existente, sem relação com esta auditoria, só citada para
+não quebrar a sequência real do repositório) → `20261230110000` → `20261230120000` →
+`20261230130000` → `20261230140000` → `20261231100000`.
 
 **3. Validação pós-aplicação** (smoke test, antes de liberar para o Codex):
 - `select sc_financial_system_status();` → `false` (nada suspenso).
@@ -445,15 +538,19 @@ algo além do previsto apareça em produção.
   referência diferente) para não deixar nenhum saldo de teste "sujando" a conta de um usuário
   real.
 
-**4. Rollback.** Como nada disto está em produção ainda, hoje "reverter" é só não aplicar o
-arquivo. Depois de aplicado, duas situações diferentes:
+**4. Rollback.** Como nada disto está em produção ainda (exceto `20261228130000`, já aplicada
+antes da Ordem 11 — ver passo 0), hoje "reverter" é só não aplicar o arquivo. Depois de aplicado,
+três situações diferentes:
 - *Configuração errada* (tarifa, comissão, provedor ativado por engano): sempre a mesma RPC
   administrativa que a criou — nunca uma migration nova.
-- *Precisar desfazer a migration inteira* (cenário extremo, não esperado): como as 6 migrations
-  só adicionam objetos novos e estendem funções (nunca removem ou alteram dado existente),
-  reverter é `DROP FUNCTION`/`DROP TABLE` na ordem inversa dos arquivos — nenhuma delas tem
-  dependência de volta para o schema anterior à Ordem 11. Antes de qualquer `DROP`, suspender o
-  sistema (`sc_admin_set_financial_suspension(true, 'rollback')`) para garantir que nenhuma
+- *Precisar desfazer só `20261228130100`* (a expansão de planos, a única que altera algo já em
+  produção): procedimento específico, com preservação de dado, na seção 5.
+- *Precisar desfazer a partir de `20261230110000`* (as cinco migrations puramente financeiras,
+  cenário extremo, não esperado): como elas só adicionam objetos novos e estendem funções (nunca
+  removem ou alteram dado existente), reverter é `DROP FUNCTION`/`DROP TABLE` na ordem inversa
+  dos arquivos — nenhuma delas tem dependência de volta para o schema anterior à Ordem 11. Antes
+  de qualquer `DROP`, suspender o sistema (`sc_admin_set_financial_suspension(true, 'rollback')`)
+  para garantir que nenhuma
   operação financeira está em voo.
 
 **5. Suspensão de emergência** (já implementada na Ordem 12, §5): é o primeiro passo de qualquer

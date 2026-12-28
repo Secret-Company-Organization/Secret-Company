@@ -1719,3 +1719,70 @@ Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arqu
   aplicada) encontrado e corrigido, validação de ponta a ponta com todos os valores batendo;
   nenhuma migration aplicada em produção; nenhuma cobrança real; ProntoID desativado; layouts
   preservados.
+
+## 28/12/2026 — #66 — Ordem 14: compatibilidade e fechamento do backend financeiro (causa raiz do conflito reportado pelo Codex)
+
+- Origem: apontamento do Codex na issue #66, comentário
+  [8138010259](https://github.com/Secret-Company-Organization/Secret-Company/issues/66#issuecomment-8138010259)
+  — bloqueio de atualização reproduzido em PostgreSQL 17 descartável
+  (`tests/financial-postgres.test.mjs`, commit `1b166ec`, branch `dev/codex-frontend`).
+- **Causa raiz confirmada** (não só a hipótese do Codex — verificada por introspecção direta do
+  schema vivo do projeto Supabase, somente leitura, via `list_migrations`/`execute_sql`): a
+  Ordem 11 reescreveu `supabase/migrations/20261228130000_plan_tier_quota_infrastructure.sql`
+  sob o mesmo nome de arquivo de uma migration que já estava **aplicada em produção** desde
+  antes da Ordem 11 (versão de produção `20261227142554`, nome `plan_tier_quota_infrastructure`
+  — schema de dois tiers, `gratuito`/`premium`, confirmado coluna a coluna, constraint a
+  constraint e assinatura de função a assinatura de função idêntico ao arquivo original em git,
+  commit `159999e`/`c680440`). Nenhuma das cinco migrations "financeiras" (Etapas 2-5, Ordens
+  11-13) chegou a ser aplicada em produção — só essa base de planos (Etapa 1) já estava lá.
+  Reescrever uma migration já aplicada quebra a reprodutibilidade: replayar produção real + o
+  arquivo reescrito tenta recriar `sc_advertiser_plan` já existente (`42P07`); pular o arquivo
+  (por já constar como aplicado) nunca cria os objetos novos de que o backend financeiro
+  depende.
+- Correção aplicada (preparada em migrations, nada aplicado em produção):
+  1. `20261228130000_plan_tier_quota_infrastructure.sql` restaurado ao conteúdo original, byte a
+     byte igual ao que já está em produção (confirmado por introspecção, não só por git).
+  2. Nova migration `20261228130100_plan_tier_expansion_for_financial_backend.sql` — evolução
+     para quatro tiers (`sc_plan_tiers`, `basico`/`destaque` novos), vigência de assinatura
+     (`status`/`cancel_at_period_end`/`canceled_at`/`auto_renew` em `sc_advertiser_plan`) e
+     precificação (`sc_pricing_config`), inteiramente via `ALTER TABLE`/`CREATE TABLE IF NOT
+     EXISTS`/`ON CONFLICT DO NOTHING`/`DROP FUNCTION IF EXISTS` — nenhum `DROP TABLE`/`DELETE`,
+     idempotente (reaplicável sem erro).
+  3. Validado em container Docker `postgres:17` descartável: aplicada a migration original
+     restaurada, inserida uma linha simulando anunciante já existente em produção
+     (`tier='premium'`), aplicada a expansão — dado preservado integralmente com defaults
+     corretos nas colunas novas, reaplicação idempotente confirmada, depois as 5 migrations
+     financeiras restantes aplicadas sem erro sobre essa base.
+  4. **Compatibilidade confirmada com o cliente real do Codex**: `assets/js/financial-client.mjs`
+     (commit `1b166ec`), sem nenhuma adaptação, exercitado contra a cadeia corrigida — as 18
+     consultas de `reads` + `sc_is_staff` (implícita em toda leitura pessoal/administrativa, 19
+     no total) e as 3 RPCs do simulador responderam sem erro de assinatura/tipo; `sc_my_plan()`
+     devolveu as 7 colunas esperadas, inclusive para o plano pré-existente simulado; fluxo de
+     assinatura (`destaque`, 30 dias) e de recarga via simulador confirmados ponta a ponta. 21
+     verificações, 0 falhas. Teste de unidade puro do Codex (`tests/financial-client.test.mjs`,
+     sem banco) também executado isoladamente: 6/6. Nenhuma outra incompatibilidade real
+     encontrada (nomes de RPC, parâmetros, enums de `status`/`purpose`/`outcome`, formato de
+     `metadata`).
+- Ambiente de teste: container Docker `postgres:17` descartável independente, removido ao
+  final. Nenhuma conexão com o projeto Supabase real exceto leituras somente-consulta
+  (`list_migrations`, `execute_sql` com `select`) para confirmar o schema efetivamente aplicado
+  — nenhum `INSERT`/`UPDATE`/`DELETE`/DDL executado contra produção.
+- Resultado e arquivos: `supabase/migrations/20261228130000_plan_tier_quota_infrastructure.sql`
+  (restaurado ao original), `supabase/migrations/20261228130100_plan_tier_expansion_for_financial_backend.sql`
+  (novo), `docs/v30-financial-integration-contract.md` (atualizado — causa raiz, correção,
+  rollback específico da expansão, evidência, sequência de implantação corrigida — §0 marca
+  agora quais migrations já estão em produção). Nenhuma migration aplicada em nenhum ambiente
+  além do container descartável já removido; nenhuma cobrança real; ProntoID desativado;
+  nenhum valor comercial definido; nenhum layout alterado.
+- Decisões comerciais pendentes de Max: inalteradas desde a Ordem 11 (ver
+  `docs/v30-financial-integration-contract.md` §6).
+- Dependências / próximo passo: infraestrutura financeira tecnicamente pronta e compatível com
+  produção real e com o cliente do Codex; falta apenas Max decidir valores comerciais e
+  provedor(es) de pagamento, e então autorizar a janela de aplicação seguindo a sequência da §11
+  (que agora começa em `20261228130100`, já que `20261228130000` está em produção).
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado — causa raiz real identificada e corrigida (não
+  só contornada), compatibilidade com a integração do Codex confirmada por teste real contra o
+  cliente real dele, preservação de dados e segurança validadas, infraestrutura financeira
+  fechada aguardando somente decisão comercial e de provedor; nenhuma migration aplicada em
+  produção; nenhuma cobrança real; ProntoID desativado; layouts preservados.
