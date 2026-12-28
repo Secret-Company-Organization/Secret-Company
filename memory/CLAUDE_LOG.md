@@ -1972,3 +1972,43 @@ credencial real.
 - Status: CONCLUÍDO dentro do escopo autorizado — nenhum serviço contratado, nenhum preço/comissão
   definido, ProntoID desativado, nenhuma migration aplicada em produção, nenhuma alteração de
   layout.
+
+## 28/12/2026 — Ordem 19: preparação da pré-produção integrada (#66)
+
+Base: backend `4cf64b7`, frontend `3ab7157`, Ordem 18 concluída. Primeira ordem a validar o
+transporte real (PostgREST HTTP + GoTrue + MFA real) em vez do stub `set test.uid`/`set test.aal`
+usado nas Ordens 11–18.
+
+- **Item 1:** stack local Supabase real (Postgres+GoTrue+PostgREST+Realtime+Storage+Studio via
+  Docker, `npx supabase start`, 100% local/gratuito), cadeia completa de 81 migrations do
+  repositório. 3 gaps de reprodutibilidade do replay-do-zero contornados **só na cópia
+  descartável** (nenhum arquivo real alterado): função de plataforma `rls_auto_enable` já
+  documentada como "already live"; 2 políticas de chat (`messages_participant_send`,
+  `conversation_subscriber_create`) já documentadas em `20261126170000_reconstitute_chat_core_
+  tables.sql`; e **novo**: 5 tabelas `sc_subscriber_*` sem `create table` rastreado.
+- **Item 2:** 12 verificações reais (JWT real do GoTrue, PostgREST HTTP real, MFA TOTP real
+  ponta a ponta via `node:crypto`), 0 falhas. Achado: `sc_staff` bloqueia `anon` na camada de
+  GRANT (401/42501), mais forte que RLS vazio — confirma o endurecimento das Issues #6/#7 contra
+  transporte real pela primeira vez. `sc_admin_financial_overview` rejeita em `aal1` real e aceita
+  no `aal2` real emitido pelo GoTrue.
+- **Itens 3–4:** auditoria de configurabilidade comercial sem fixar valores. 2 achados novos não
+  cobertos nas Ordens 11–18: `sc_assign_home_featured` (Destaque) é `service_role`-only, sem
+  checagem interna de staff/`aal2` — painel Administrativo não consegue chamá-la hoje; e
+  `sc_plan_media_quota` está vazia desde a criação, sem nenhuma RPC administrativa para editá-la.
+- **Item 5:** procedimento definitivo de implantação/backup/validação/rollback, confirmado contra
+  a lista real de migrations do projeto (`mqtzyuusvninahljvvwf`, leitura via MCP Supabase) — 11
+  migrations ainda não aplicadas em produção (ProntoID, hardening, as 8 financeiras).
+- **Item 6:** checklist único de liberação comercial em `docs/v34-pre-production-homologation-
+  and-release-checklist.md`, sem repetir o que as Ordens 11–18 já fecharam.
+
+Testes: ambiente Docker local descartável, removido ao final (`supabase stop`); nenhuma rede ou
+credencial de produção; nenhuma migration aplicada em produção; nenhum valor comercial definido;
+ProntoID não ativado; nenhuma alteração de layout/frontend.
+
+- Arquivos: `docs/v34-pre-production-homologation-and-release-checklist.md` (novo),
+  `memory/CLAUDE_LOG.md`.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado. Pendências reais identificadas no checklist
+  (item 6 do documento); nenhuma delas bloqueia por falta de trabalho técnico desta ordem — todas
+  dependem de decisão de Max ou de uma ordem futura dedicada (ex.: reconciliação de schema,
+  configurabilidade de Destaque/quotas).
