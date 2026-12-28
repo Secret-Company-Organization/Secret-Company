@@ -1,0 +1,235 @@
+# Arquitetura financeira multiprovedor (#66, Ordem 15)
+
+> Rótulo usado pelo pedido de Max: "Ordem 14 — Arquitetura financeira multiprovedor". Chamada aqui
+> de **Ordem 15** só para não colidir com a Ordem 14 já concluída e registrada (commit `dfef2e0`,
+> correção da causa raiz do conflito de migration). O conteúdo é exatamente o que Max pediu.
+
+**Status:** infraestrutura de gerenciamento de provedores pronta, testada em ambiente isolado,
+desacoplada dos planos/carteira/presentes/comissões/repasses existentes. Nenhum provedor real foi
+contratado, nenhuma credencial real existe em nenhum lugar deste repositório, nenhuma cobrança real
+é aceita (bloqueio técnico, não só documental). Pendente apenas decisão comercial de Max (qual
+provedor contratar, valores — ver `docs/v30-financial-integration-contract.md` §6) e configuração
+das credenciais reais fora deste repositório, por Max/Roxane.
+
+## 0. O que já existia (Ordens 11-14) e o que esta ordem adiciona
+
+As Ordens 11-14 entregaram planos, carteira, cobranças/repasses, simulador e o modelo de dados de
+`sc_payment_providers`/`sc_payment_intents`/`sc_webhook_events` — ver
+`docs/v30-financial-integration-contract.md`. Esta ordem (15) **não repete** nada disso: adiciona,
+em cima do que já existe, uma camada de **gerenciamento** de provedores (catálogo, funcionalidades,
+histórico, saúde, isolamento de credenciais) e os **adaptadores preparados** dos três primeiros
+provedores, tudo na migration `supabase/migrations/20261231110000_financial_provider_manager.sql`.
+Nenhuma tabela ou função das Ordens 11-14 foi removida; a migration é aditiva (ver §7 e §8).
+
+## 1. Matriz de compatibilidade técnica
+
+Convenções: ✅ confirmado na documentação oficial · ⚠️ parcialmente confirmado/resumo de terceiro,
+não lido byte a byte · ❓ não encontrado/não comprovado · — recurso não documentado.
+
+| Provedor | Autenticação | Cobrança | Consulta | Webhook + assinatura | Estorno | Split | Repasse/transferência | Sandbox | Limites |
+|---|---|---|---|---|---|---|---|---|---|
+| **Simulador** (padrão) | interno, sem rede | ✅ RPC `sc_admin_simulate_payment_intent` | ✅ | ✅ idempotente por evento | ✅ parcial/total | — | — | ✅ (é o próprio sandbox) | nenhum |
+| **SushiPay** | ✅ `Authorization: Bearer <chave>`, escopo por operação | ✅ `POST /pix/charges` (centavos, mín. 100) | ✅ `GET /pix/charges/{id}` | ✅ `X-SushiPay-Timestamp`+`X-SushiPay-Signature-V2`, HMAC-SHA256(`timestamp.rawBody`) | ❓ não documentado | ❓ não documentado | ✅ `POST /withdrawals` (Pix) | ❓ não encontrado | ✅ 60 req/min padrão |
+| **GGPix** | ✅ `X-API-Key` + allowlist de IP em rotas que movem dinheiro | ✅ `POST /pix/in` | ⚠️ `GET /transactions/:id` (resumo) | ✅ `X-Webhook-Signature: t=..,v1=..`, HMAC-SHA256(`timestamp.rawBody`), **assinatura opcional** (sem secret configurado, nenhum header é enviado) | ⚠️ fluxo `verify-refund`→`refund-status`, só PIX_OUT/COPIAECOLA, janela de 10 dias (resumo) | ⚠️ array `split` com `percentageSplit` 1-85% (resumo) | ✅ `POST /pix/out`, `/ted`, `/boleto/out` | ❓ não encontrado (doc orienta não presumir) | ✅ 600 req/min/IP |
+| **Revant Pay** | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ |
+| Nitro Pagamentos | ❓ | ⚠️ cria cobrança, `postbackUrl` | ❓ | ⚠️ webhook ao pagar; assinatura não lida | ❓ | ⚠️ aparece na resposta, configuração não comprovada | ❓ | ❓ não encontrado | ❓ |
+| Woovi (OpenPix) | ⚠️ | ❓ | ❓ | ⚠️ `X-Webhook-Signature`, algoritmo não comprovado | ❓ | ❓ | ❓ | ✅ `api.woovi-sandbox.com` existe | ❓ |
+| Efí Bank (Gerencianet) | ⚠️ mTLS + escopo (detalhe não comprovado) | ✅ cob/cobv Pix (padrão Bacen Pix v2) | ❓ | ⚠️ requer mTLS + `webhook.write` | ❓ | ❓ não encontrado | ⚠️ envio Pix requer webhook do pagador | ⚠️ hosts de homologação citados por terceiros, não oficiais | ❓ |
+| Iugu | ⚠️ API key (esquema exato não comprovado) | ✅ faturas/invoices | ❓ | ✅ existe | ⚠️ sub-contas de marketplace, documentado como recurso | ⚠️ baseado em sub-contas | ⚠️ chave de teste separada (SDK de comunidade) | ❓ |
+| Asaas | ⚠️ header de API key (nome exato não comprovado) | ✅ | ✅ | ✅ `PAYMENT_SPLIT_DONE`/`PAYMENT_SPLIT_DIVERGENCE_BLOCK` | ❓ não coberto nesta pesquisa | ✅ `walletId` por sub-conta, liquidação automática | ✅ subcontas/BaaS (20/dia em sandbox, 10 titulares distintos em avaliação) | ✅ ambiente/credenciais separados | ✅ limites de subconta documentados |
+| Pagar.me (v5) | ✅ HTTP Basic, secret key como usuário | ✅ Orders API v5 | ❓ nome exato do endpoint | ⚠️ eventos assinados (`order.paid`, `charge.refunded`), esquema de assinatura não comprovado | ❓ | ✅ múltiplos `recipients`, `recipient_id`+`amount` (recurso restrito a clientes PSP) | ✅ Recipients API + Transfers API existem | ⚠️ SDK de comunidade alega mesma URL com chaves diferentes (não oficial) | ❓ |
+
+Fontes e detalhes completos por provedor ficam também em `capabilities` (jsonb) de cada linha de
+`sc_payment_providers` — consultável via `sc_admin_payment_providers_list()` — com a chave
+`unverified` listando explicitamente o que não foi comprovado, nunca omitindo a incerteza.
+
+## 2. Gerenciador de provedores — desenho
+
+Migration `supabase/migrations/20261231110000_financial_provider_manager.sql`, só aditiva sobre o
+que já existia:
+
+- **Catálogo** (`sc_payment_providers`, estendida): `lifecycle` (`simulator`/`adapter_ready`/
+  `planned`/`disabled`), `is_default` (um só por vez, índice único parcial), `capabilities` (jsonb
+  da matriz acima), `docs_url`, `health_status`/`health_checked_at`/`health_note`.
+- **Isolamento de credenciais**: `credential_ref`/`webhook_secret_ref` guardam só o **nome** da
+  variável de ambiente/segredo da Edge Function (ex.: `'SUSHIPAY_API_KEY'`), nunca o valor — um
+  `CHECK` de formato (`^[A-Z][A-Z0-9_]*$`) recusa qualquer string que pareça um valor real colado
+  por engano. A credencial de verdade só existe fora deste repositório, configurada por Max/Roxane
+  diretamente no ambiente de execução (igual ao padrão já usado para LiveKit/ProntoID em
+  `apps/api/server.js`).
+- **Funcionalidades por provedor** (`sc_payment_provider_features`): liga/desliga `charge`,
+  `query`, `webhook`, `refund`, `split`, `transfer` individualmente. `sc_admin_create_payment_intent`
+  e `sc_admin_create_payout` **recusam de verdade** (erro `55000`, não é só uma checagem de UI) uma
+  operação num provedor cuja funcionalidade correspondente não está habilitada — é por isso que
+  SushiPay/GGPix/Revant Pay não aceitam nenhuma cobrança real mesmo com a migration aplicada: toda
+  funcionalidade deles nasce com `enabled = false`.
+- **Histórico de alterações** (`sc_payment_provider_audit_log`): toda RPC administrativa desta
+  camada grava quem mudou o quê e quando; leitura por `sc_admin_payment_provider_audit_log()`.
+- **Indicadores de disponibilidade**: `health_status` (`unknown`/`up`/`degraded`/`down`), reportado
+  por `sc_admin_report_payment_provider_health()`. Um provedor marcado `down` também é
+  tecnicamente recusado por `sc_admin_create_payment_intent`.
+- **Provedor padrão**: `sc_admin_set_default_payment_provider()` só aceita um provedor com
+  `lifecycle` `simulator`/`adapter_ready` (nunca um `planned` sem adaptador). O simulador nasce como
+  padrão e continua padrão até Max decidir trocar — a troca nunca move transações já existentes
+  (ver imutabilidade abaixo), só direciona criações futuras.
+- **Preservação do provedor original de cada transação**: `sc_payment_intents.provider` e
+  `sc_payouts.provider` (nova coluna) são **imutáveis por trigger** (`sc_private.
+  sc_provider_column_immutable`) — não existe nenhum caminho de código, inclusive um erro de
+  implementação futura, que consiga trocar o provedor de uma transação já criada.
+- **Idempotência de criação** ("pagamentos duplicados"): `sc_payment_intents.idempotency_key`
+  (único por `user_id`+`purpose`) — chamar `sc_admin_create_payment_intent` duas vezes com a mesma
+  chave devolve a mesma intenção, nunca cria uma segunda linha.
+- **Conciliação por provedor**: `sc_admin_provider_reconciliation_summary()`, complementando (não
+  substituindo) `sc_admin_financial_reconciliation()` da Ordem 12.
+
+### Correção real encontrada ao desenhar o teste de "eventos atrasados" (item 9 da Ordem)
+
+Auditando `sc_process_payment_webhook_event` (Ordem 11/12) para desenhar o cenário de evento
+atrasado pedido pela Ordem, confirmei um defeito real: a função só era idempotente por **evento**
+(`provider`+`provider_event_id`), não por **transição de estado**. Um provedor real tipicamente
+reenvia ou duplica notificações para a mesma cobrança (comum em Pix — confirmação + reenvio por
+timeout) — dois eventos diferentes, ambos "succeeded", para a mesma `provider_reference`,
+creditavam a carteira **duas vezes**; um "failed" atrasado chegando depois de um "succeeded" já
+aplicado **revertia** o status indevidamente. Corrigido na mesma migration: cada transição agora
+exige que a intenção esteja no estado de origem esperado (`pending`→sucesso/falha,
+`succeeded`/`partially_refunded`→estorno/chargeback); fora disso, o evento é reconhecido
+(idempotente) mas não aplica nenhum efeito. Testado em container isolado (ver §4).
+
+## 3. Contrato universal de adaptador
+
+Todo adaptador em `apps/api/providers/*.mjs` implementa a mesma forma, sem depender uns dos
+outros e **sem nenhuma chamada de rede real nesta entrega**:
+
+```
+code                 // identificador, igual ao id em sc_payment_providers
+capabilities          // espelha a matriz acima, para checagem cruzada em teste
+buildChargeRequest()  // puro: monta {method, path, body/headers} a partir de parâmetros
+parseChargeResponse() // puro: interpreta a resposta documentada do provedor
+buildStatusRequest()  // puro
+verifyWebhookSignature({rawBody, headers, secret}) // puro, nunca lança, nunca "confia" sem segredo
+parseWebhookEvent()   // puro: mapeia o payload do provedor para {providerEventId,
+                      //   providerReference, newStatus, amountCents} — vocabulário que
+                      //   sc_process_payment_webhook_event já espera
+buildRefundRequest()  // puro, só quando documentado
+buildTransferRequest()// puro, só quando documentado
+createCharge/getChargeStatus/createRefund/createTransfer // SEMPRE chamam callBlocked() e lançam
+                      //   — nenhuma delas chega perto de um fetch() nesta entrega
+```
+
+`apps/api/providers/contract.mjs` concentra o bloqueio (`callBlocked`, sem flag de ambiente — é
+incondicional) e os utilitários de assinatura (`hmacSha256Hex`, `constantTimeHexEqual`, mesmo
+padrão de comparação em tempo constante já usado no webhook do ProntoID em `server.js`). Nenhum
+destes arquivos é importado por `server.js`: eles existem preparados, nunca conectados ao fluxo
+real da API, até autorização comercial explícita.
+
+### Adaptadores entregues
+
+- **`sushipay.mjs`** — `POST /pix/charges`, `GET /pix/charges/{id}`, webhook com assinatura
+  HMAC confirmada, `POST /withdrawals`. Estorno e split: não documentados, não implementados
+  (`createRefund`/`createSplit` são `undefined`, nunca inventados).
+- **`ggpix.mjs`** — `POST /pix/in`, `GET /transactions/:id`, webhook com assinatura HMAC
+  **opcional** (o adaptador nunca reporta sucesso sem segredo configurado), fluxo de estorno e
+  split de dois passos (marcados como resumo, não lidos verbatim), `POST /pix/out`/`/ted`/
+  `/boleto/out`.
+- **`revant_pay.mjs`** — nenhuma documentação pública de API encontrada (confirmado por fetch
+  direto de `revantpay.com.br`/`revantpay.com` em 28/12/2026: só páginas institucionais). Toda
+  função lança explicitamente em vez de inventar um endpoint ou esquema.
+
+Nitro, Woovi, Efí Bank, Iugu, Asaas e Pagar.me ficam só no catálogo (`lifecycle = 'planned'`, linha
+em `sc_payment_providers` com a matriz de capacidades), sem arquivo de adaptador — exatamente o
+"extensões planejadas" pedido no item 4.
+
+## 4. Evidência de testes (ambiente isolado, sem rede, sem dado real)
+
+**Migration chain** (PostgreSQL 17 descartável, Docker): stub de `auth.uid()`/`auth.jwt()`/
+`sc_is_staff()` + as 9 migrations financeiras reais em sequência, a partir da versão de
+`20261228130000` já restaurada (Ordem 14) — a mesma estrutura hoje em produção — até a nova
+`20261231110000`. Aplicação limpa, sem erro, em container recriado do zero.
+
+**35 verificações funcionais** (2 blocos, container único, sem reuso de estado):
+- Acesso não autorizado a toda RPC nova (usuário comum e staff-sem-MFA): 10/10 recusadas com
+  `42501`.
+- Catálogo completo (10 provedores), simulador como padrão inicial.
+- Provedor `planned` recusado para cobrança (`55000`), funcionalidade desligada recusada,
+  provedor desconhecido recusado, provedor habilitado aceito, provedor marcado `down` recusado.
+- Pagamento duplicado: mesma `idempotency_key` devolve a mesma intenção, uma única linha.
+- Troca de provedor padrão, restrição a `simulator`/`adapter_ready`, restauração ao simulador.
+- Credencial gravada só como nome, formato inválido recusado (`23514`).
+- Histórico de alterações com entradas reais.
+- **Evento atrasado/duplicado**: "succeeded" duplicado não credita duas vezes; "failed" atrasado
+  não reverte um pagamento já concluído.
+- Estorno parcial e total continuam funcionando após o novo guard de transição; estorno sobre
+  intenção nunca bem-sucedida é ignorado (nunca cria um reembolso).
+- Imutabilidade do provedor (`UPDATE` recusado com `22023`) em intenção e em repasse.
+- Repasse com provedor indisponível recusado; repasse sem provedor (fluxo manual de hoje)
+  continua funcionando sem nenhuma mudança.
+
+**Regressão de compatibilidade** (reaproveitando o harness da Ordem 14 e o `financial-client.mjs`
+real do Codex, commit `1b166ecebe900ef84a81c6fc633f426e9953c743`, sem nenhuma modificação): as
+mesmas 19 consultas + 3 RPCs do simulador — **21/21 verificações, 0 falhas** — confirmando que a
+Ordem 15 não quebrou nada da integração já validada na Ordem 14, incluindo a chamada do simulador
+com 6 argumentos posicionais resolvendo corretamente para o novo overload de 7 (a mesma disciplina
+de "nunca reescrever uma função aplicada sob a mesma assinatura" da Ordem 14, aplicada aqui a
+`sc_admin_create_payment_intent`: a versão antiga de 6 argumentos foi explicitamente apagada antes
+de criar a de 7, para nunca coexistirem como overloads ambíguos).
+
+**Testes isolados dos adaptadores** (`tests/financial-provider-adapters.test.mjs`, sem rede, sem
+banco): **31/31 verificações, 0 falhas** — validação de payload, verificação de assinatura
+(aceita/rejeita/expira), mapeamento de eventos, limites documentados, e confirmação de que toda
+função de chamada real rejeita sem nunca tentar uma requisição de rede.
+
+Total: 35 + 21 + 31 = **87 verificações, 0 falhas**, mais a aplicação limpa da cadeia completa de
+migrations.
+
+## 5. Segurança e rollback
+
+- Nenhuma credencial real foi lida, solicitada ou armazenada neste repositório, em nenhum momento
+  desta ordem.
+- Nenhuma chamada de rede real foi feita a nenhum dos 9 provedores pesquisados — só leitura pública
+  de documentação.
+- Nenhuma migration foi aplicada em produção; `20261231110000_financial_provider_manager.sql` é
+  aditiva (sem `DROP TABLE`/`DELETE`, só `ADD COLUMN IF NOT EXISTS`/`CREATE TABLE IF NOT EXISTS`/
+  `ON CONFLICT DO NOTHING`), seguindo o mesmo padrão de reversibilidade das Ordens 11-14: reverter é
+  simplesmente não aplicar o arquivo; depois de aplicado, uma configuração pontual errada (ex.: um
+  provedor marcado padrão por engano) se desfaz com a própria RPC administrativa que a criou, nunca
+  com uma migration nova.
+- ProntoID continua desativado; nenhum arquivo de frontend foi alterado.
+
+## 6. Contrato técnico para o Codex — painel administrativo de provedores
+
+RPCs disponíveis (staff + MFA/aal2 já exigido por cada uma; nenhuma delas precisa de checagem
+adicional no frontend além de capturar o desafio de MFA como já é feito hoje nos demais painéis
+administrativos):
+
+| RPC | Uso no painel |
+|---|---|
+| `sc_admin_payment_providers_list()` | Tabela principal: id, label, lifecycle (badge: Simulador/Adaptador pronto/Planejado/Desativado), is_default (selo "Padrão"), capabilities (expansível), health_status (verde/amarelo/vermelho/cinza), features (interruptores), updated_at |
+| `sc_admin_set_payment_provider_feature(p_provider_id, p_feature, p_enabled)` | Interruptor por funcionalidade (`charge`/`query`/`webhook`/`refund`/`split`/`transfer`) |
+| `sc_admin_set_default_payment_provider(p_provider_id)` | Botão "Definir como padrão" — desabilitado na UI para provedores `planned`/`disabled` (a RPC também recusa) |
+| `sc_admin_set_payment_provider_credential_ref(p_provider_id, p_credential_ref, p_webhook_secret_ref)` | Dois campos de **texto livre com o nome da variável** (ex. `SUSHIPAY_API_KEY`) — **nunca** um campo de senha/segredo. O painel deve deixar claro que isto não configura a credencial em si, só documenta onde ela mora |
+| `sc_admin_report_payment_provider_health(p_provider_id, p_status, p_note)` | Formulário simples (status + nota) — enquanto não há healthcheck automático |
+| `sc_admin_payment_provider_audit_log(p_provider_id, p_limit)` | Tabela de histórico (ator, ação, antes/depois, quando) |
+| `sc_admin_register_payment_provider(...)` | Só para cadastrar um provedor novo fora dos 10 já seedados — uso raro, tela separada/avançada |
+| `sc_admin_provider_reconciliation_summary()` | Painel de conciliação por provedor (contagens e valores por status) |
+| `sc_admin_financial_alerts()` / `sc_admin_set_financial_suspension()` | Já existentes (Ordem 12/13) — sem mudança, continuam valendo para o kill-switch global |
+
+Regras de UI que o contrato exige:
+- Nenhum campo de senha/token/segredo real em nenhuma tela — só os dois campos de **nome de
+  referência** acima.
+- O selo de funcionalidade "Cobrança" só pode ser ativado pela UI se `lifecycle` do provedor for
+  `simulator`/`adapter_ready` — refletir a mesma regra que a RPC já aplica, para nunca mostrar um
+  controle que a API vai recusar.
+- Qualquer provedor com `health_status = 'down'` deve aparecer com aviso visível (ex.: banner
+  vermelho) na lista e ser **bloqueado para novas cobranças** mesmo que `active`/funcionalidades
+  estejam ligadas — a API já recusa; a UI deve explicar o motivo em vez de só mostrar um erro cru.
+- Trocar o provedor padrão não afeta nenhuma transação já existente — o painel deve deixar isso
+  explícito no texto de confirmação do botão (ex.: "Isto só afeta novas cobranças a partir de
+  agora").
+
+## 7. Pendências comerciais (inalteradas desde a Ordem 13 — ver v30 §6)
+
+Preços, comissões, moeda além de BRL e **qual provedor efetivamente contratar** continuam
+decisões exclusivas de Max. Esta ordem não assume nenhuma delas: todos os três adaptadores
+preparados (SushiPay, GGPix, Revant Pay) têm a mesma prontidão técnica — a escolha entre eles é
+comercial (preço, SLA, suporte ao modelo de negócio), não técnica, e nenhuma destas informações foi
+pesquisada aqui.

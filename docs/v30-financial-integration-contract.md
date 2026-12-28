@@ -7,6 +7,11 @@ contratado, ProntoID continua desativado. Este documento é para o Codex integra
 administrativo financeiro e, quando Max autorizar, para quem conectar um provedor de pagamentos
 real.
 
+> **Ordem 15 (#66)** — arquitetura financeira **multiprovedor** (matriz de compatibilidade de 9
+> provedores, gerenciador de provedores desacoplado, adaptadores preparados para SushiPay/GGPix/
+> Revant Pay, contrato para o Codex do painel administrativo) está em
+> `docs/v31-payment-provider-architecture.md`, em cima deste documento — leia os dois juntos.
+
 ## Atualização (Ordem 14, #66) — correção de causa raiz do conflito de migration e fechamento
 
 A Ordem 14 respondeu ao apontamento do Codex (issue #66, comentário

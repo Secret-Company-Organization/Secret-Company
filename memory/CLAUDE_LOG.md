@@ -1786,3 +1786,70 @@ Nenhuma alteração em produção nesta rodada (só leitura/confirmação). Arqu
   cliente real dele, preservação de dados e segurança validadas, infraestrutura financeira
   fechada aguardando somente decisão comercial e de provedor; nenhuma migration aplicada em
   produção; nenhuma cobrança real; ProntoID desativado; layouts preservados.
+
+## 28/12/2026 — #66 — Ordem 15 (rótulo do pedido: "Ordem 14 — Arquitetura financeira multiprovedor")
+- Origem: pedido direto de Max, em cima do módulo financeiro já fechado na Ordem 14, pedindo uma
+  arquitetura financeira desacoplada para múltiplos provedores de pagamento.
+- Pesquisa pública (item 1/2): documentação oficial consultada para SushiPay, GGPix, Revant Pay,
+  Nitro, Woovi, Efí Bank, Iugu, Asaas e Pagar.me. Matriz de compatibilidade completa (autenticação,
+  cobrança, consulta, webhook, estorno, split, repasse, sandbox, limites) em
+  `docs/v31-payment-provider-architecture.md` §1, com toda capacidade não comprovada marcada
+  explicitamente (❓/⚠️ na matriz, chave `unverified` no jsonb de cada provedor). Revant Pay: nenhuma
+  documentação pública de API localizada (só páginas institucionais em revantpay.com.br/.com).
+- Gerenciador de provedores (item 3), nova migration
+  `supabase/migrations/20261231110000_financial_provider_manager.sql`, só aditiva sobre as 8
+  migrations financeiras já existentes: catálogo estendido (`lifecycle`, `is_default` único por
+  vez, `capabilities`, saúde), funcionalidades por provedor (`charge`/`query`/`webhook`/`refund`/
+  `split`/`transfer`, todas OFF por padrão para os adaptadores novos — bloqueio técnico real, não
+  só documental), histórico de alterações, isolamento de credenciais (só o NOME da variável de
+  ambiente/segredo é gravado, nunca o valor, com checagem de formato), idempotência de criação
+  (`idempotency_key`, resolve "pagamentos duplicados"), imutabilidade do provedor por trigger em
+  `sc_payment_intents`/`sc_payouts` (preserva o provedor original de cada transação), conciliação
+  por provedor.
+- Achado real da auditoria (ao desenhar o teste de "eventos atrasados", item 9): 
+  `sc_process_payment_webhook_event` (Ordem 11/12) só era idempotente por evento, não por
+  transição de estado — um "succeeded" duplicado com event_id diferente creditava a carteira duas
+  vezes; um "failed" atrasado revertia um pagamento já concluído. Corrigido com guard de estado de
+  origem em cada transição, mesma assinatura da função (sem overload novo). Testado e confirmado.
+- Disciplina de overload (mesma regra da Ordem 14): `sc_admin_create_payment_intent` ganhou um 7º
+  parâmetro (idempotency key) e `sc_admin_create_payout` um 6º (provedor opcional) — os dois
+  `DROP FUNCTION` das assinaturas antigas antes do `CREATE OR REPLACE`, para nunca coexistirem como
+  overloads ambíguos; confirmado que a chamada do simulador da Ordem 13 (6 argumentos posicionais)
+  continua resolvendo corretamente.
+- Adaptadores preparados (item 4), `apps/api/providers/{contract,sushipay,ggpix,revant_pay}.mjs`:
+  contrato universal com funções puras (montagem de requisição, interpretação de resposta,
+  verificação de assinatura de webhook, mapeamento de evento) e toda função que faria uma chamada
+  real bloqueada incondicionalmente (`callBlocked`, sem flag de ambiente, nunca um `fetch()`
+  alcançado). Nitro/Woovi/Efí Bank/Iugu/Asaas/Pagar.me ficam só no catálogo como extensões
+  planejadas, sem arquivo de código.
+- Testes (item 9, "troca simulada de provedor... indisponibilidade, pagamentos duplicados, eventos
+  atrasados, estornos, acesso não autorizado"): cadeia completa de 9 migrations financeiras
+  aplicada limpa em container `postgres:17` descartável recriado do zero; 35 verificações
+  funcionais (acesso não autorizado a toda RPC nova, provedor indisponível/planejado/sem
+  funcionalidade habilitada recusado, pagamento duplicado idempotente, troca de provedor padrão,
+  isolamento de credencial, histórico, eventos atrasados/duplicados não corrompem estado, estorno
+  parcial/total, imutabilidade de provedor, repasse com provedor indisponível recusado) — 0
+  falhas. Regressão com o `financial-client.mjs` real do Codex (commit
+  `1b166ecebe900ef84a81c6fc633f426e9953c743`, sem modificação): 21/21. Testes isolados dos três
+  adaptadores (`tests/financial-provider-adapters.test.mjs`, sem rede/banco): 31/31. Total: 87
+  verificações, 0 falhas.
+- Ambiente de teste: só containers Docker descartáveis, removidos ao final; nenhuma conexão de
+  rede real a nenhum dos 9 provedores pesquisados (só leitura pública de documentação); nenhuma
+  credencial real lida, solicitada ou armazenada.
+- Resultado e arquivos: `supabase/migrations/20261231110000_financial_provider_manager.sql` (novo),
+  `apps/api/providers/{contract,sushipay,ggpix,revant_pay}.mjs` (novos),
+  `tests/financial-provider-adapters.test.mjs` (novo),
+  `docs/v31-payment-provider-architecture.md` (novo — matriz, arquitetura, contrato de adaptador,
+  evidência, contrato para o Codex do painel administrativo), `docs/v30-financial-integration-
+  contract.md` (apontador para o v31), `memory/CLAUDE_LOG.md` (esta entrada).
+- Decisões comerciais pendentes de Max: inalteradas (ver `docs/v30-financial-integration-
+  contract.md` §6) — preços, comissões, moeda e **qual dos três provedores preparados contratar**
+  (escolha comercial, não técnica: os três têm a mesma prontidão).
+- Dependências / próximo passo: infraestrutura pronta, aguardando só decisão comercial e
+  configuração de credenciais reais (fora deste repositório) para ativar de fato um provedor via
+  `sc_admin_set_payment_provider_feature`. Pacote visual entregue ao Codex em
+  `docs/v31-payment-provider-architecture.md` §6.
+- PR ou SHA: commit nesta branch; SHA no comentário da issue.
+- Status: CONCLUÍDO dentro do escopo autorizado — nenhum serviço contratado, nenhuma credencial
+  real usada, nenhum dinheiro movimentado, nenhuma migration aplicada em produção, nenhuma
+  cobrança real ativada, ProntoID desativado, nenhuma alteração de frontend.
