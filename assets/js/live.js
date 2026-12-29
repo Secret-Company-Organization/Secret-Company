@@ -362,7 +362,7 @@ function mountContributions(parent,roomId,host){
   loaded=true
   content.textContent='Consultando…'
   try{
-   const {roomContributions}=await import('./commercial-views.mjs?v=38')
+   const {roomContributions}=await import('./commercial-views.js?v=38-31')
    content.replaceChildren()
    await roomContributions(content,scClient,roomId,host)
    if(!content.childElementCount&&!content.textContent)content.textContent='Contribuições indisponíveis.'

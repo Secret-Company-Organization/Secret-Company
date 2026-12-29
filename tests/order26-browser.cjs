@@ -51,7 +51,7 @@ async function run(){
       })
       if(role==='assinante'){
         await p.evaluate(async()=>{
-          window.views=await import('/assets/js/commercial-views.mjs?v=38')
+          window.views=await import('/assets/js/commercial-views.js?v=38')
           await views.publicPlans(document.querySelector('#planos'),scClient)
         })
         assert.equal(await p.locator('#planos dd').count(),8)
