@@ -2103,3 +2103,21 @@ nova, aditiva, nada aplicada em produção, nenhum valor comercial definido (tab
   `docs/v36-release-runbook-and-checklist.md`; `docs/v34-…-checklist.md` (ponteiro); este log.
 - Status: CONCLUÍDO no escopo. Não executado (exige produção/credenciais/Max): backup e aplicação reais, provedor
   de pagamento, ProntoID, valores comerciais, estado do anunciante para preço por UF. Sem frontend, merge ou deploy.
+
+## 29/12/2026 — Ordem 24: preparação definitiva para lançamento (#66)
+
+Referências: backend `9750758`, frontend `cb4cf1e` (Ordem 23 lida no `CODEX_LOG.md`). 1 migration nova aditiva
+(`20261231160000_regional_pricing_uf_resolution.sql`), nada aplicado em produção.
+
+- **UF:** `sc_checkout_price` passa a ler `sc_public_listings.state_code` (já existente, validado, do rascunho aprovado)
+  no lugar de assumir só nacional/cidade; sem UF → nacional. +5 verificações (72/72 no total).
+- **403 GoTrue:** não é defeito do backend (GoTrue v2.200.0 `healthy`, health 200 direto e via proxy do sandbox);
+  era o proxy do sandbox no tráfego de loopback do ambiente do Codex. Sonda direta com diagnóstico adicionada ao bootstrap.
+- **Compatibilidade:** `tests/homologation/frontend-backend-contract.mjs` — 81 RPCs da whitelist do frontend, 0
+  incompatibilidades; `node --test` 20/20 na branch integrada.
+- **Integração:** `integration/homologacao-v37` = backend + `dev/codex-frontend` (`--no-ff`, 0 conflitos, 87 migrations);
+  originais preservadas; `main` intocada (`19d7364`).
+- **Migrations:** 17 pendentes consolidadas em `scripts/ops/pending-migrations.txt`; as 14 não-reconciliação aplicadas
+  isoladamente em ordem ≡ replay completo (schema idêntico, 6154 linhas) — `verify-pending-migration-order.sh`.
+- **Relatório:** `docs/v37-release-report.md` (impedimentos técnicos × decisões comerciais); runbook v36 atualizado.
+- Não executado: backup/aplicação reais, provedor, ProntoID, valores, aprovação visual, validação no projeto hospedado.
