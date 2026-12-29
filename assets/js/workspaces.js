@@ -88,6 +88,7 @@ function make(role){
  layout.append(nav,content);root.append(header,layout);document.querySelector('main')?.append(root);return root;
 }
 function select(role,id){
+ if(role==='anunciante'&&document.getElementById('scPanel-anunciante')?.classList.contains('auth-hidden'))return;
  const root=document.getElementById('scPanel-'+role);if(!root)return;
  root.querySelector('.sc-section-picker').value=id;
  root.querySelectorAll('.sc-v4-sidebar button').forEach(b=>{const active=b.dataset.section===id;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});
@@ -109,7 +110,7 @@ function select(role,id){
   host.className='sc-fin';
   host.textContent='Carregando financeiro…';
   slot.replaceChildren(host);
-  import('./financial-panels.mjs?v=26').then(async module=>{
+  import('./financial-panels.mjs?v=38').then(async module=>{
    if(role==='admin')await scRequireReviewAccess();
    if(host.isConnected)await module.mount(host,window.scClient,role,id);
   }).catch(()=>{host.textContent='Financeiro indisponível. Verifique a sessão e o acesso.'});
@@ -445,7 +446,10 @@ async function loadSubscriberFeatures(){
   alert(error?'Não foi possível registrar o pedido.':'Pedido registrado na Central de Ajuda.');
  });
  const live=slot('live');live.replaceChildren();line(live,'Consulte as transmissões públicas e privadas disponíveis.');action(live,'Abrir Secret Life',()=>{location.hash='#ao-vivo'});const requestList=await client.from('sc_live_private_requests').select('id,status,created_at,requested_minutes').eq('viewer_id',user.id).order('created_at',{ascending:false}).limit(40);if(requestList.error)line(live,'Não foi possível carregar solicitações.');else if(!requestList.data?.length)line(live,'Nenhuma solicitação registrada.');else for(const request of requestList.data)line(live,new Date(request.created_at).toLocaleString('pt-BR')+' · '+request.requested_minutes+' min · '+({pending:'Pendente',accepted:'Aceita',rejected:'Recusada',cancelled:'Cancelada',completed:'Concluída'}[request.status]||request.status));
- const convs=await loadConversations(client,user,slot('mensagens'),'subscriber_id');
+ const access=await client.rpc('sc_my_access_status')
+ const canChat=access.data?.[0]?.can_use_internal_chat===true
+ if(!canChat)slot('mensagens').textContent='Chat interno indisponível.'
+ const convs=canChat?await loadConversations(client,user,slot('mensagens'),'subscriber_id'):{count:null};
  const conversationCount=cards.children[1]?.querySelector('strong');
  if(convs.count===0&&!convs.error)cards.children[1].querySelector('small').textContent='Nenhuma conversa aberta';
  if(conversationCount)conversationCount.textContent=convs.error?'—':String(convs.count??0);
@@ -652,7 +656,8 @@ function show(role){
   companionRefresh++;
   const root=document.getElementById('scPanel-anunciante');
   for(const id of ['inicio','contatos','estatisticas','avisos','suporte']){
-   root?.querySelector('[data-slot="'+id+'"]')?.replaceChildren();
+   const old=root?.querySelector('[data-slot="'+id+'"]');
+   if(old)old.replaceWith(old.cloneNode(false));
   }
   root?.querySelector('[data-review-summary]')?.remove();
   root?.querySelector('.sc-v30-plan-status')?.remove();

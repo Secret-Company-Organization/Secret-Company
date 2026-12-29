@@ -44,14 +44,14 @@ async function run(){
         window.demo={
           sc_public_pricing:['basico','premium'].flatMap(tier=>[30,90,180,365].map(period_days=>({tier,period_days,currency:'BRL',price_cents:12345}))),
           sc_admin_operating_mode:'simulation',
-          sc_my_withdrawal_rules:[{min_withdrawal_cents:15000,active:true,fee_bps:0}],
-          sc_my_payout_overview:[{available_cents:15000,eligible_cents:14999,pending_cents:0,has_pending_request:false}]
+          sc_my_withdrawal_terms:[{min_cents:15000,rules_active:true,fee_bps:0,provider_fee_cents:0,
+            destination_status:'verified',blocked:false,can_request:true,eligible_cents:14999,sla_business_days:2}]
         }
         scClient.rpc=(key,args)=>Object.hasOwn(demo,key)?Promise.resolve({data:demo[key]}):original(key,args)
       })
       if(role==='assinante'){
         await p.evaluate(async()=>{
-          window.views=await import('/assets/js/commercial-views.mjs?v=26')
+          window.views=await import('/assets/js/commercial-views.mjs?v=38')
           await views.publicPlans(document.querySelector('#planos'),scClient)
         })
         assert.equal(await p.locator('#planos dd').count(),8)
@@ -95,16 +95,34 @@ async function run(){
         if(title==='Repasses'){
           assert(await fin.locator('input[name=amount_cents]').isDisabled())
           await p.evaluate(()=>{
-            demo.sc_my_payout_overview[0].eligible_cents=15000
-            demo.sc_my_withdrawal_rules[0].fee_bps=100
+            demo.sc_my_withdrawal_terms[0].eligible_cents=15000
+            demo.sc_my_withdrawal_terms[0].fee_bps=100
           })
           await open(title)
           assert(await fin.locator('input[name=amount_cents]').isDisabled())
-          await p.evaluate(()=>demo.sc_my_withdrawal_rules[0].fee_bps=0)
+          await p.evaluate(()=>demo.sc_my_withdrawal_terms[0].fee_bps=0)
           await open(title)
           assert(await fin.locator('input[name=amount_cents]').isEnabled())
         }
         await check(p,role+'-'+title.split(' ')[0],root+' .sc-fin')
+      }
+      if(role==='anunciante'){
+        await p.evaluate(()=>{
+          demo.sc_my_access_status=[{state:'lapsed',panel_allowed:false,regularization_required:true}]
+          location.hash='#/acompanhante/live'
+        })
+        await p.getByText('Assinatura vencida',{exact:true}).waitFor()
+        assert(!await p.locator(root).isVisible())
+        assert(!await p.locator('#scSecretLiveStudio').isVisible())
+        const recovery=p.locator('#scWorkspaceStatus')
+        await recovery.getByText('Regularizar',{exact:true}).waitFor()
+        assert.equal(await recovery.locator('.fin-nav button').filter({hasText:/Meu plano|Histórico|Secret Life/}).count(),0)
+        await p.evaluate(()=>{
+          demo.sc_my_access_status=[{state:'active',panel_allowed:true,can_edit:true,can_broadcast:true,can_use_internal_chat:true}]
+        })
+        await recovery.getByText('Verificar regularização').click()
+        await p.locator(root).waitFor()
+        assert(!await recovery.getByText('Assinatura vencida').count())
       }
       if(role==='assinante'){
         await fin.evaluate(host=>{

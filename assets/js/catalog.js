@@ -344,7 +344,7 @@ function catalogDistanceLabel(km){
    const link=catalogNode('a','sc-home-card-link');
    link.href='#/perfil/'+item.id;
    const position=item.home_featured_position;
-   if(Number.isInteger(position)&&position>=1&&position<=20){
+   if(Number.isInteger(position)&&position>=1&&position<=100){
     const rank=catalogNode('span','sc-home-featured-label','Destaque');
     rank.setAttribute('aria-label','Perfil em destaque');
     photo.append(rank);
@@ -465,18 +465,38 @@ function catalogDistanceLabel(km){
   const fields='id,published,stage_name,displayed_age,state_code,city,neighborhood';
   const shown=new Set();
   let nextOffset=0;
+  const nextFeatured=catalogNode('button','sc-nav-action','Mais destaques')
+  nextFeatured.type='button'
+  nextFeatured.hidden=true
+  featured.after(nextFeatured)
+  const displayed=new Set()
+  let featuredOffset=0
   async function loadFeatured(){
-   const rows=await catalogRequest('sc_public_listings',{
-    select:fields+',home_featured_position',published:'eq.true',home_featured_position:'not.is.null',or:'(home_featured_until.is.null,home_featured_until.gt.'+new Date().toISOString()+')',order:'home_featured_position.asc',limit:20
-   });
-   await catalogIdentityVerified(rows);
-   for(const item of rows){
-    showcaseProfiles.set(item.id,item);
-    featured.append(profileCard(item,showcaseBadges,true));
-   }
-   if(featuredStatus)featuredStatus.textContent=rows.length?'':'Nenhum destaque ativo no momento.';
-   if(rows.length)void refreshPresence();
+   nextFeatured.disabled=true
+   try{
+    const query=window.scClient.rpc('sc_public_home_featured')
+    const {data:slots,error}=await query.range(featuredOffset,featuredOffset+20)
+    if(error||!Array.isArray(slots))throw Error('Destaques indisponíveis')
+    const batch=slots.slice(0,20)
+    const items=batch.length?await catalogRequest('sc_public_listings',{
+     select:fields+',home_featured_position',published:'eq.true',id:'in.('+batch.map(x=>x.listing_id).join(',')+')'
+    }):[]
+    await catalogIdentityVerified(items)
+    const byId=new Map(items.map(item=>[item.id,item]))
+    for(const slot of batch){
+     const item=byId.get(slot.listing_id)
+     if(!item||displayed.has(item.id))continue
+     displayed.add(item.id)
+     showcaseProfiles.set(item.id,item)
+     featured.append(profileCard(item,showcaseBadges,true))
+    }
+    featuredOffset+=batch.length
+    nextFeatured.hidden=slots.length<=20
+    if(featuredStatus)featuredStatus.textContent=displayed.size?'':'Nenhum destaque ativo no momento.'
+    if(items.length)void refreshPresence()
+   }finally{nextFeatured.disabled=false}
   }
+  nextFeatured.onclick=()=>loadFeatured().catch(()=>{if(featuredStatus)featuredStatus.textContent='Falha ao consultar as próximas vagas.'})
   async function loadRegular(){
    more.disabled=true;
    try{
@@ -672,7 +692,7 @@ function catalogDistanceLabel(km){
    if(revision!==version)return;
    heading.textContent=catalogName(item);city.textContent=locationText(item);
    const position=item.home_featured_position;
-   const featured=Number.isInteger(position)&&position>=1&&position<=20&&
+   const featured=Number.isInteger(position)&&position>=1&&position<=100&&
     (!item.home_featured_until||Date.parse(item.home_featured_until)>Date.now());
    highlight.hidden=!featured;
    highlight.textContent=featured?'Destaque':'';

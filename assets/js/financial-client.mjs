@@ -1,5 +1,7 @@
-// Financeiro V36 • contrato 9750758
+// Financeiro V38 • contrato 1a77801
 const messages = {
+  '53400':'As vagas em sua UF acabaram. Consulte novamente.',
+  '23505':'Posição ocupada. Consulte a disponibilidade novamente.',
   '42501': 'Acesso não autorizado.',
   '22023': 'Parâmetros inválidos.',
   '23514': 'A operação violaria um limite de saldo ou de integridade.',
@@ -24,9 +26,18 @@ const positive = n => Number.isInteger(n) && n > 0 && n <= 2147483647
 const outcome = v => ['succeeded','failed','refunded','chargeback'].includes(v)
 const required = v => typeof v === 'string' && !!v.trim() && v.length <= 300
 const boolean = v => typeof v === 'boolean'
+const nonnegative=n=>n===0||positive(n)
 const fields = {
+  modality:v=>['public_room','private_individual'].includes(v),rate_cents:nonnegative,
+  channel:v=>['whatsapp','telegram'].includes(v),consent:v=>v===false,
+  promo:boolean,room_id:uuid,approve:boolean,blocks_all:boolean,hold:uuid,payout:uuid,
+  pix_key_type:v=>['cpf','cnpj','email','phone','random'].includes(v),pix_key:required,holder_name:required,
+  min_cents:positive,fee_bps:v=>v===0,provider_fee_cents:nonnegative,sla_business_days:positive,
+  starts_at:v=>Number.isFinite(Date.parse(v)),ends_at:v=>Number.isFinite(Date.parse(v)),capacity_per_uf:v=>positive(v)&&v<=100,
+  max_private_photos:nonnegative,max_private_videos:nonnegative,state:v=>/^[A-Z]{2}$/.test(v),
+  pos_from:v=>positive(v)&&v<=100,pos_to:v=>positive(v)&&v<=100,
   price_cents:positive, rate_cents_per_minute:positive, active:boolean, slug:required, name:required,
-  currency:v=>v==='BRL', scope:v=>['gift','live_minute','payout'].includes(v),
+  currency:v=>v==='BRL', scope:v=>['gift','live_minute','payout','contribution'].includes(v),
   commission_bps:v=>Number.isInteger(v)&&v>=0&&v<=10000,
   method:v=>['sandbox','pix','card','boleto'].includes(v), mark_paid:boolean,
   include_simulator:boolean, suspend_old:boolean, new_provider_id:required, new_lifecycle:v=>v==='disabled',
@@ -45,7 +56,7 @@ const fields = {
     (typeof v === 'string' && /^[1-9]\d{0,18}$/.test(v) && BigInt(v) <= 9223372036854775807n),
   status: v => ['pending','paid','failed'].includes(v),
   since: v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v)),
-  listing: uuid, position:v=>Number.isInteger(v)&&v>=1&&v<=20, days:v=>positive(v)&&v<=366,
+  listing: uuid, position:v=>positive(v)&&v<=100, days:v=>positive(v)&&v<=366,
   max_photos:v=>Number.isInteger(v)&&v>=0, max_videos:v=>Number.isInteger(v)&&v>=0,
   featured_level:v=>Number.isInteger(v)&&v>=0, state_code:v=>typeof v==='string'&&v.length<=10,
   city:v=>typeof v==='string'&&v.length<=120, code:v=>typeof v==='string'&&v.length<=80,
@@ -60,6 +71,12 @@ const fields = {
 }
 // O nome da operação nunca é encaminhado sem conferir a lista. O sufixo ? mantém o default SQL.
 const reads = {
+  sc_my_access_status:[],sc_my_campaign_status:[],sc_my_media_quota_v2:[],
+  sc_my_featured_quote:['level','period_days','promo?'],sc_wallet_breakdown:[],
+  sc_public_contribution_options:[],sc_my_contribution_receipts:['limit?'],
+  sc_room_contribution_summary:['room_id'],sc_public_live_modality_rates:[],sc_my_withdrawal_terms:[],
+  sc_admin_commercial_launch_state:[],sc_admin_featured_slots:['state'],sc_admin_bonus_liability:[],
+  sc_admin_preview_commission:['scope','amount_cents'],
   sc_my_live_minute_rate:[], sc_my_payout_overview:[], sc_public_payment_methods:[],
   sc_my_payouts:['limit?'], sc_admin_payment_provider_history:['provider_id','limit?'],
   sc_admin_payment_providers_list:[], sc_admin_payment_provider_audit_log:['provider_id?','limit?'],
@@ -84,6 +101,20 @@ const reads = {
 }
 // Escritas permitidas apenas no laboratório local.
 const simulations = {
+  sc_set_advertiser_contact_consent:['channel','consent'],
+  sc_my_featured_checkout_simulate:['level','period_days','idempotency_key','promo?'],
+  sc_send_contribution:['room_id','amount_cents','idempotency_key'],sc_my_withdraw_ad:[],
+  sc_my_set_payout_destination:['pix_key_type','pix_key','holder_name'],
+  sc_admin_verify_payout_destination:['user_id','approve'],
+  sc_admin_hold_payout:['user_id','amount_cents','reason','blocks_all?'],
+  sc_admin_release_payout_hold:['hold'],sc_admin_approve_payout:['payout'],
+  sc_admin_set_withdrawal_terms:['min_cents','fee_bps','provider_fee_cents','sla_business_days','active'],
+  sc_admin_set_private_media_quota:['tier','max_private_photos','max_private_videos'],
+  sc_admin_set_contribution_option:['amount_cents','active'],
+  sc_admin_set_live_modality_rate:['modality','rate_cents','active'],
+  sc_admin_set_launch_campaign:['enabled','starts_at','ends_at'],
+  sc_admin_set_featured_promo:['enabled','starts_at','ends_at','price_cents','period_days','capacity_per_uf'],
+  sc_admin_set_featured_category:['level','slug','label','pos_from','pos_to','active','promo?'],
   sc_admin_set_gift:['slug','name','price_cents','active'],
   sc_admin_set_pricing:['tier','period_days','price_cents','currency','active','featured_level?','state_code?','city?'],
   sc_admin_set_live_billing:['rate_cents_per_minute','active'],
@@ -129,7 +160,11 @@ function params(schema, input, name) {
     const key = field.replace(/\?$/, '')
     if (!Object.hasOwn(input,key) && field.endsWith('?')) continue
     const value = input[key]
-    const validate = key==='scope' && name.includes('discount_rule')
+    const validate = name==='sc_admin_preview_commission' && key==='scope'
+      ? v=>['contribution','live_minute'].includes(v)
+      : name==='sc_admin_set_featured_level_position' && key==='position'
+      ? v=>positive(v)&&v<=20
+      : key==='scope' && name.includes('discount_rule')
       ? v=>['subscription','gift','credit_package','live_minute'].includes(v)
       : name === 'sc_admin_wallet_adjust' && key === 'amount_cents'
       ? n=>positive(Math.abs(n)) && typeof n==='number'
@@ -146,6 +181,10 @@ function params(schema, input, name) {
       ? !!args.p_tier && !!args.p_period_days && !args.p_amount_cents && !args.p_package_slug
       : !args.p_tier && !args.p_period_days && (args.p_package_slug ? !args.p_amount_cents : manual))
   }else if (args.p_purpose) requireValid((args.p_purpose === 'subscription') === !!args.p_metadata)
+  if(name==='sc_admin_set_live_modality_rate')requireValid(args.p_modality==='public_room'?args.p_rate_cents===0:positive(args.p_rate_cents))
+  if(name==='sc_admin_set_launch_campaign'||name==='sc_admin_set_featured_promo'){
+    requireValid(!args.p_enabled&&Date.parse(args.p_starts_at)<Date.parse(args.p_ends_at))
+  }
   if (args.p_intent_id && args.p_amount_cents) requireValid(['refunded','chargeback'].includes(args.p_outcome))
   return args
 }
@@ -173,7 +212,7 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
       throw new FinancialError('DISABLED')
     const args = params(simulate ? simulations[name] : reads[name],input,name)
     const admin = name.startsWith('sc_admin_')
-    const personal = simulate || admin || name.startsWith('sc_my_') || name.startsWith('sc_wallet_')
+    const personal = simulate || admin || name==='sc_room_contribution_summary' || name.startsWith('sc_my_') || name.startsWith('sc_wallet_')
     let sent = false
     try {
       const owner = personal && await authorize(client,admin)
@@ -181,7 +220,7 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
       sent = true
       const {data,error} = await client.rpc(name,args)
       if (error) {
-        if (['42501','22023','23514','55000'].includes(error.code)) throw new FinancialError(error.code)
+        if (['42501','22023','23514','55000','53400','23505'].includes(error.code)) throw new FinancialError(error.code)
         if (error.code === 'PGRST202') throw new FinancialError('UNAVAILABLE')
         throw new FinancialError(simulate ? 'UNCERTAIN' : 'UNAVAILABLE')
       }

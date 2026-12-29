@@ -1,5 +1,5 @@
 // Componentes de apresentação. Autorização, valores e vigências pertencem ao servidor.
-import {createFinancialClient} from './financial-client.mjs?v=23'
+import {createFinancialClient,local} from './financial-client.mjs?v=38'
 
 const brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
 const money=cents=>Number.isSafeInteger(cents)&&cents>=0?brl.format(cents/100):'Indisponível'
@@ -85,7 +85,7 @@ export function expiredSubscription(host){
   return links
 }
 
-export function contributions(host,amounts=[],count,available){
+export function contributions(host,amounts=[],count,available,send){
   const box=add(host,'fieldset',null,'fin-form')
   add(box,'legend','Contribuições em dinheiro')
   if(Number.isSafeInteger(count)&&count>=0)add(box,'p','Contribuições nesta transmissão: '+count)
@@ -97,19 +97,60 @@ export function contributions(host,amounts=[],count,available){
   const buttons=add(box,'div',null,'fin-nav')
   const status=add(box,'p','Selecione um valor.')
   status.role='status'
+  let selected
   for(const amount of choices){
     const button=add(buttons,'button',money(amount),'sc-v4-action')
     button.type='button'
     button.setAttribute('aria-pressed','false')
     button.onclick=()=>{
       for(const option of box.querySelectorAll('button'))option.setAttribute('aria-pressed',String(button===option))
+      selected=amount
+      confirm.disabled=!send||!Number.isSafeInteger(available)||available<amount
       status.textContent=Number.isSafeInteger(available)&&available<amount?'Saldo insuficiente.':'Valor selecionado: '+money(amount)
     }
   }
-  // Nenhuma autorização de débito antes do contrato de contribuição.
+
   const confirm=add(host,'button','Confirmar contribuição','sc-v4-action')
   confirm.type='button'
   confirm.disabled=true
+  confirm.onclick=async()=>{
+    if(confirm.disabled||!selected||!host.isConnected)return
+    confirm.disabled=true
+    box.disabled=true
+    try{
+      const receipt=await send(selected)
+      if(!receipt)throw Error()
+      contributionReceipt(host,receipt,selected)
+      confirm.remove()
+    }catch(e){
+      status.textContent=e.code==='23514'?'Saldo insuficiente.':'Contribuição não confirmada. Consulte os recibos.'
+      if(e.code==='UNCERTAIN'){
+        confirm.textContent='Repetir a mesma solicitação'
+        confirm.disabled=false
+      }else box.disabled=false
+    }
+  }
+}
+
+export async function roomContributions(container,client,roomId,host){
+  const lab=local(client)&&['127.0.0.1','[::1]'].includes(location.hostname)
+  const {call}=createFinancialClient(client,{isolatedSimulator:lab})
+  const owner=(await client.auth.getUser()).data?.user?.id
+  if(!owner||!container.isConnected)return
+  if(host){
+    const [row]=await call('sc_room_contribution_summary',{room_id:roomId},owner)
+    if(row)container.textContent='Contribuições: '+row.contributions+' · Líquido '+money(row.net_cents)
+    return
+  }
+  if(!lab||await call('sc_financial_system_status')!==false)return
+  const verified=await client.rpc('sc_is_verified_subscriber')
+  if(verified.error||verified.data!==true)return
+  const [balance]=await call('sc_wallet_breakdown',{},owner)
+  const options=await call('sc_public_contribution_options')
+  if(!container.isConnected)return
+  const key=crypto.randomUUID()
+  contributions(container,options.map(o=>o.amount_cents),undefined,balance?.total_cents,
+    amount=>call('sc_send_contribution',{room_id:roomId,amount_cents:amount,idempotency_key:key},owner))
 }
 
 // Os formatos abaixo são elementos visuais, sem mapeamento de transporte.

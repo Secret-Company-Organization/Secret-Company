@@ -118,6 +118,7 @@ async function connectMedia(endpoint,roomId,output,message,{host=false}={}){
   if(host){
    const camera=await room.localParticipant.setCameraEnabled(true,{facingMode:'user'});
    if(!camera?.track)throw Error('A câmera não foi publicada.');
+   if(change!==roomChange){await room.disconnect();return}
    await call('/v1/live/media/activate','POST',{roomId});
   }else{
    await room.startAudio().catch(()=>{});
@@ -349,7 +350,29 @@ function mountPrivateTimer(container,room,sdk){
   timer.remove();
  };
 }
-function showViewer(room,sdk,mode,listing){
+function mountContributions(parent,roomId,host){
+ const box=el('details','sc-fin')
+ box.append(el('summary','',host?'Contribuições recebidas':'Contribuir'))
+ const content=el('div','')
+ box.append(content)
+ parent.append(box)
+ let loaded=false
+ box.ontoggle=async()=>{
+  if(!box.open||loaded)return
+  loaded=true
+  content.textContent='Consultando…'
+  try{
+   const {roomContributions}=await import('./commercial-views.mjs?v=38')
+   content.replaceChildren()
+   await roomContributions(content,scClient,roomId,host)
+   if(!content.childElementCount&&!content.textContent)content.textContent='Contribuições indisponíveis.'
+  }catch{content.textContent='Contribuições indisponíveis.'}
+  if(host)loaded=false
+ }
+ return ()=>box.remove()
+}
+function showViewer(room,sdk,mode,listing,roomId){
+ const removeContributions=mountContributions(viewerControls,roomId,false)
  const isPublic=mode==='public';
  const removeChat=mountRoomChat(isPublic?viewerFrame:viewerStage,room,sdk,isPublic?viewerControls:null);
  const removeTimer=isPublic?null:mountPrivateTimer(viewerControls,room,sdk);
@@ -363,6 +386,7 @@ function showViewer(room,sdk,mode,listing){
  },close(){
   room.off(event,playback.syncSound);
   removeChat();
+  removeContributions();
   privateInvite?.remove();
   removeTimer?.();
   activeViewer=null;
@@ -379,7 +403,7 @@ async function joinViewer(roomId,mode,listing){
  es.textContent='Conectando à transmissão…';
  try{
   const connection=await connectMedia('/v1/live/media/join',roomId,viewerMedia,es);
-  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk,mode,listing);
+  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk,mode,listing,roomId);
  }catch(error){es.textContent=error.message}
 }
 const attend=(roomId,mode,listing)=>liveButton('Assistir',()=>joinViewer(roomId,mode,listing));
@@ -609,6 +633,7 @@ function showHost(room,sdk,roomId,mode){
  stageFeedback.textContent='';
  controls.replaceChildren(camera.button,microphone.button,turn,liveButton('Encerrar',()=>endRoom(roomId)));
  const isPublic=mode==='public';
+ const removeContributions=mountContributions(controls,roomId,true);
  const liveRequests=el('div','sc-live-private-inbox');
  if(isPublic){
   const feedback=el('p','sc-live-stage-feedback');feedback.setAttribute('role','status');
@@ -644,6 +669,7 @@ function showHost(room,sdk,roomId,mode){
  const removeChat=mountRoomChat(isPublic?hostFrame:stage,room,sdk,isPublic?controls:null);
  const removeTimer=isPublic?null:mountPrivateTimer(controls,room,sdk);
  activeHost={room,close(){
+  removeContributions();
   removeTimer?.();
   removeChat();
   for(const event of events)room.off(event,sync);
@@ -717,7 +743,13 @@ create.addEventListener('click',async()=>{
 });
 tab.addEventListener('click',load);
 window.scLoadLiveStudio=load;
-window.scCloseLiveStudio=()=>{if(mediaHost)void disconnectMedia()};
+window.scCloseLiveStudio=()=>{
+ loadVersion++
+ create.disabled=true
+ inbox.replaceChildren()
+ rooms.replaceChildren()
+ if(mediaHost)void disconnectMedia()
+};
 window.addEventListener('hashchange',()=>{
  if(!/^#\/?(acompanhante|anunciante)(?:\/|$)/.test(location.hash))window.scCloseLiveStudio();
  if(location.hash!=='#ao-vivo'&&!mediaHost)void disconnectMedia();

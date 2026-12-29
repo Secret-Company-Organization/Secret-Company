@@ -148,3 +148,26 @@ test('V36: troca de titular após a cotação bloqueia a confirmação antes do 
   },'outro-titular'),{code:'SESSION'})
   assert.deepEqual(calls,[])
 })
+
+test('V38: UF e preço pertencem ao servidor, concorrência e reenvio mantêm o contrato',async()=>{
+  const question={level:5,period_days:365,promo:false}
+  const {call,calls}=setup({isolated:true})
+  for(const extra of [{state_code:'SP'},{price_cents:1},{position:1}]){
+    await assert.rejects(call('sc_my_featured_quote',{...question,...extra}),{code:'22023'})
+  }
+  const buy='sc_my_featured_checkout_simulate'
+  await call(buy,{...question,idempotency_key:id})
+  assert.deepEqual(calls[0].args,{p_level:5,p_period_days:365,p_promo:false,p_idempotency_key:id})
+  const full=setup({isolated:true,reply:()=>({error:{code:'53400'}})})
+  await assert.rejects(full.call(buy,{...question,idempotency_key:id}),{code:'53400'})
+  await assert.rejects(setup({isolated:true,url:'https://example.invalid'}).call(buy,{...question,idempotency_key:id}),{code:'DISABLED'})
+})
+
+test('V38: privacidade só revoga, ativação de campanha e nova modalidade recusadas',async()=>{
+  const {call,calls}=setup({isolated:true})
+  await assert.rejects(call('sc_set_advertiser_contact_consent',{channel:'telegram',consent:true}),{code:'22023'})
+  await assert.rejects(call('sc_admin_set_launch_campaign',{enabled:true,starts_at:'2027-01-01',ends_at:'2027-04-01'}),{code:'22023'})
+  await assert.rejects(call('sc_admin_set_live_modality_rate',{modality:'collective_paid',rate_cents:300,active:true}),{code:'22023'})
+  await assert.rejects(setup({isolated:true,level:'aal1'}).call('sc_admin_verify_payout_destination',{user_id:id,approve:true}),{code:'MFA'})
+  assert.deepEqual(calls,[])
+})
