@@ -2148,3 +2148,9 @@ Supabase `mqtzyuusvninahljvvwf` (sa-east-1, ACTIVE_HEALTHY): 70 migrations remot
 
 ## Ordem 30 — implantação INTERROMPIDA no passo 1 (backup) (2026-12-29)
 Autorização de Max recebida (condicionada a confirmar `preview` como produção). Passo 1 não concluído: o ambiente não tem credencial de conexão ao banco nem token do CLI; a ferramenta do Supabase não gera dump; exportar por SELECT exporia dados pessoais e não seria recuperável (auth/Storage). Sem backup validado, nada foi alterado: nenhuma migration, edge function, PR, variável ou deploy. Pendente: backup feito por Max (painel do Supabase) com confirmação de horário, e confirmação explícita de que `preview` é produção.
+
+## Ordem 31 — validação do backup (diagnóstico)
+- Diagnóstico local do Max: contagens estruturais e 42 tabelas públicas iguais ao remoto (42 tabelas + 1 view). Critério "43" era erro do script (incluía a view).
+- Pendência única: papel `supabase_realtime_admin` ausente no container temporário (não é defeito do backup). Script final cria no container os papéis referenciados pelo dump, restaura preservando owner/ACL e exige código 0.
+- Diferença 1.317 (cabeçalho) vs 1.310 (listadas): causa não provada; o script final imprime ambos e o delta como informativo. Critério de aprovação = código 0 + estrutura + dados.
+- Nada aplicado no remoto. Migrations/functions/PR aguardam o resultado APROVADO.
