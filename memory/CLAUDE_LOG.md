@@ -2154,3 +2154,9 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - Pendência única: papel `supabase_realtime_admin` ausente no container temporário (não é defeito do backup). Script final cria no container os papéis referenciados pelo dump, restaura preservando owner/ACL e exige código 0.
 - Diferença 1.317 (cabeçalho) vs 1.310 (listadas): causa não provada; o script final imprime ambos e o delta como informativo. Critério de aprovação = código 0 + estrutura + dados.
 - Nada aplicado no remoto. Migrations/functions/PR aguardam o resultado APROVADO.
+
+## Ordem 31 — implantação em produção (andamento)
+- Backup validado pelo Max (restauração isolada APROVADA, pg_restore 0, ensure_rls idêntico e funcional). Autorização expressa recebida para: 20 migrations, 2 Edge Functions, PR sem merge.
+- Método: SQL de cada arquivo executado em uma chamada (transação implícita) + registro da versão EXATA do repositório em supabase_migrations.schema_migrations. Comentários de linha inteira removidos do texto enviado; SQL executável idêntico.
+- Aplicadas, em ordem, sem erro: 20261121051900, 20261126170500, 20261220224310, 20261223150000 (ProntoID endurecido, sem ativar), 20261227110000, 20261228130100, 20261230110000, 20261230120000, 20261230130000, 20261230140000, 20261231100000, 20261231110000, 20261231120000, 20261231130000 (14/20).
+- Pendentes: 20261231140000, 150000, 160000, 170000, 180000, 190000. Parar no primeiro erro.
