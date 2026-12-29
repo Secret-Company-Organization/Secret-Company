@@ -46,9 +46,14 @@ Deno.serve(async (request) => {
  const listing = params.get('listing');
  if (!listing || !uuid.test(listing)) return unavailable();
  const media = params.get('media');
+ // scope=private: galeria privada (assinante verificado + solicitação aceita, não expirada nem revogada). Cada requisição
+ // reavalia a autorização com o JWT de quem navega; não há URL durável (revogação/expiração valem na hora).
+ const priv = params.get('scope') === 'private';
+ const itemsRpc = priv ? 'sc_private_gallery_items' : 'sc_public_gallery_items';
+ const sourceRpc = priv ? 'sc_private_gallery_item_source' : 'sc_public_gallery_item_source';
 
  if (!media) {
-  const { data: items, error } = await userDb.rpc('sc_public_gallery_items', { p_listing_id: listing });
+  const { data: items, error } = await userDb.rpc(itemsRpc, { p_listing_id: listing });
   if (error) {
    console.error('Gallery listing failed', error.code);
    return new Response(null, { status: 503, headers });
@@ -57,14 +62,14 @@ Deno.serve(async (request) => {
    id: item.id,
    mediaType: item.media_type,
    mimeType: item.mime_type,
-   isCover: item.is_cover
+   isCover: item.is_cover ?? false
   })));
   return new Response(body, { headers: { ...headers, 'Content-Type': 'application/json' } });
  }
 
  if (!uuid.test(media)) return unavailable();
  const { data: source, error } = await userDb
-  .rpc('sc_public_gallery_item_source', { p_listing_id: listing, p_media_id: media })
+  .rpc(sourceRpc, { p_listing_id: listing, p_media_id: media })
   .maybeSingle();
  if (error) {
   console.error('Gallery item lookup failed', error.code);

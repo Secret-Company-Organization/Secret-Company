@@ -153,7 +153,9 @@ await rpc('sc_admin_set_subscription_gating', { p_enforce: true }, S);
 sql(`update sc_advertiser_plan set tier='basico' where user_id='${qp.id}'`); // rebaixa Premium→Básico: excedente preservado
 ok('rebaixar plano NÃO apaga mídia (excedente preservado)', sql(`select count(*) from advertiser_media where user_id='${qp.id}'`) === '50');
 const lid = qp.listing;
-ok('galeria pública serve só a quota vigente (5 fotos/1 vídeo), excedente não publicado', sql(`select count(*) filter (where media_type='image')||'/'||count(*) filter (where media_type='video') from sc_public_gallery_items('${lid}')`) === '5/1');
+const gv = await mkSub('gv25'); // #45: a galeria exige assinante verificado
+const gal = async (listing) => (await rpc('sc_public_gallery_items', { p_listing_id: listing }, gv.token)).body ?? [];
+ok('galeria pública serve só a quota vigente (5 fotos/1 vídeo), excedente não publicado', (await (async () => { const g = await gal(lid); return g.filter((x) => x.media_type === 'image').length + '/' + g.filter((x) => x.media_type === 'video').length; })()) === '5/1');
 ok('mídia privada fora da galeria pública', sql(`select count(*) from sc_public_gallery_items('${lid}') g join advertiser_media m on m.id=g.id where m.visibility='private'`) === '0');
 await rpc('sc_admin_set_subscription_gating', { p_enforce: false }, S);
 
@@ -262,7 +264,7 @@ ok('1s antes do fim ainda é Premium', sql(`select source from sc_private.sc_ent
 await sleep(3000);
 ok('no instante do fim: encerra sem job (expiração idempotente server-side)', sql(`select source from sc_private.sc_entitlement('${c1.id}')`) === 'legacy' && (await rpc('sc_my_campaign_status', {}, c1.token)).body[0].state === 'ended');
 ok('plano pago Básico mantém o contratado após a campanha', sql(`select tier||'/'||source from sc_private.sc_entitlement('${cPaid.id}')`) === 'basico/paid');
-ok('pós-campanha: mídia excedente preservada, apenas 5 servidas', sql(`select count(*) from advertiser_media where user_id='${c1.id}'`) === '20' && (await (async () => { await rpc('sc_admin_set_subscription_gating', { p_enforce: true }, S); return sql(`select count(*) from sc_public_gallery_items('${c1.listing}')`); })()) === '5');
+ok('pós-campanha: mídia excedente preservada, apenas 5 servidas', sql(`select count(*) from advertiser_media where user_id='${c1.id}'`) === '20' && (await (async () => { await rpc('sc_admin_set_subscription_gating', { p_enforce: true }, S); return String((await gal(c1.listing)).length); })()) === '5');
 await rpc('sc_admin_set_launch_campaign', { p_enabled: true, p_starts_at: iso(-D), p_ends_at: iso(10 * D) }, S);
 ok('prorrogação reativa a campanha para todos', sql(`select source from sc_private.sc_entitlement('${c1.id}')`) === 'campaign' && sql(`select count(*) from sc_commercial_config_audit where config_key='launch_campaign'`) >= '5');
 await rpc('sc_admin_set_launch_campaign', { p_enabled: true, p_starts_at: iso(-D), p_ends_at: iso(-1000) }, S);

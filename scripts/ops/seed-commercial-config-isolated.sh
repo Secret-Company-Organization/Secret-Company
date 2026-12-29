@@ -10,4 +10,5 @@ esac
 psql "$DB_URL" -v ON_ERROR_STOP=1 -q -At <<'SQL'
 select set_config('sc.allow_commercial_seed', 'on', false);
 select sc_private.sc_seed_initial_commercial_config();
+select sc_private.sc_seed_business_holidays();
 SQL
