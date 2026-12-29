@@ -28,7 +28,7 @@ async function restrictCompanion(n,client,user){
  clearCompanion()
  updatePresence(null)
  window.scV4Show?.(null)
- const {expiredSubscription}=await import('./commercial-views.mjs?v=38')
+ const {expiredSubscription}=await import('./commercial-views.js?v=38-31')
  if(n!==seq)return
  const links=expiredSubscription(shell())
  const account=document.createElement('div')
@@ -46,7 +46,7 @@ async function restrictCompanion(n,client,user){
  logout.textContent='Sair'
  logout.onclick=()=>window.logoutSecretCompany?.()
  links.append(logout)
- const {mount}=await import('./financial-panels.mjs?v=38-28')
+ const {mount}=await import('./financial-panels.js?v=38-31')
  if(n===seq)await mount(account,client,'regularizacao',null,navigate)
 }
 function watchAccess(n,client,user,initial){
@@ -300,7 +300,7 @@ window.addEventListener('DOMContentLoaded',()=>{
    window.scrollTo(0,0);
   }else if(location.hash==='#planos'){
    document.title='Planos | Secret Company';
-   import('./commercial-views.mjs?v=38').then(({publicPlans})=>{
+   import('./commercial-views.js?v=38-31').then(({publicPlans})=>{
     if(location.hash==='#planos')return publicPlans(document.getElementById('planos'),window.scClient);
    }).catch(()=>{ /* Mantém o aviso estático de indisponibilidade. */ });
    document.getElementById('scPlansTitle').focus({preventScroll:true});

@@ -193,3 +193,16 @@ test('Ordem 28 • canal pessoal e controles de conciliação, feriado e saque',
   assert.equal(s.calls.length,4)
   assert.equal(s.calls.at(-1).args.p_cancel,true)
 })
+
+test('Ordem 31 • checkout bloqueado informa indisponibilidade sem repetir a operação',async()=>{
+  const s=setup({isolated:true,reply:()=>({error:{code:'55000'}})})
+  const unavailable={code:'PAYMENT_UNAVAILABLE',message:'Pagamento indisponível.'}
+  await assert.rejects(s.call('sc_my_checkout_simulate',{
+    purpose:'wallet_topup',package_slug:'teste',idempotency_key:id
+  }),unavailable)
+  await assert.rejects(s.call('sc_my_featured_checkout_simulate',{
+    level:1,period_days:30,idempotency_key:id
+  }),unavailable)
+  await assert.rejects(s.call('sc_my_plan'),{code:'55000'})
+  assert.equal(s.calls.length,3)
+})

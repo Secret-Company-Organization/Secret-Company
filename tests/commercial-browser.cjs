@@ -14,13 +14,13 @@ async function run(){
       if(u.origin!=='http://127.0.0.1')return r.abort()
       if(u.pathname==='/')return r.fulfill({contentType:'text/html',body:
         '<link rel="stylesheet" href="/assets/css/financial.css"><main class="sc-fin"></main>'})
-      if(['/assets/js/financial-client.mjs','/assets/js/financial-panels.mjs','/assets/js/commercial-views.mjs','/assets/css/financial.css'].includes(u.pathname))
+      if(['/assets/js/financial-client.js','/assets/js/financial-panels.js','/assets/js/commercial-views.js','/assets/css/financial.css'].includes(u.pathname))
         return r.fulfill({path:'.'+u.pathname})
       return r.abort()
     })
     await p.goto('http://127.0.0.1/')
     await p.evaluate(async id=>{
-      const {mount}=await import('/assets/js/financial-panels.mjs')
+      const {mount}=await import('/assets/js/financial-panels.js')
       window.calls=[]
       window.data={
         sc_financial_system_status:false,sc_admin_financial_system_status:[{suspended:false}],

@@ -176,7 +176,7 @@ const scProfileTools=(()=>{
     const privateSlot=el(panel,'div');
     privateSlot.dataset.galleryHost='';
     const listing=current.id;
-    import('./private-gallery.mjs?v=28').then(({privateGallery})=>{
+    import('./private-gallery.js?v=38-31').then(({privateGallery})=>{
      if(!signal.aborted)return privateGallery(privateSlot,window.scClient,session.user.id,listing,signal);
     }).catch(()=>{privateSlot.textContent='Galeria privada indisponível.'});
     const options={signal,cache:'no-store',headers:{Authorization:'Bearer '+session.access_token}};

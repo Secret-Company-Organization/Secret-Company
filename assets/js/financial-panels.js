@@ -1,5 +1,5 @@
-import {balanceBreakdown,campaign,featured} from './commercial-views.mjs?v=38'
-import {createFinancialClient,FinancialError,local} from './financial-client.mjs?v=38-28'
+import {balanceBreakdown,campaign,featured} from './commercial-views.js?v=38-31'
+import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-31'
 
 const methods={sandbox:'Simulação',pix:'Pix',card:'Cartão',boleto:'Boleto'}
 const tiers={basico:'Básico',premium:'Premium',destaque:'Destaque'}
@@ -151,7 +151,7 @@ export async function mount(host,client,role,section,refreshAccess){
   const read=(key,args)=>call('sc_admin_'+key,args)
   host.replaceChildren()
   const banner=el(host,'div',null,'fin-banner')
-  el(banner,'strong',admin?'Financeiro administrativo • Pagamentos reais desativados':lab?'Simulador • Ambiente de teste • Sem dinheiro real':'Homologação • Valores de teste • Operações reais desativadas')
+  el(banner,'strong',admin?'Financeiro administrativo • Pagamentos reais desativados':lab?'Simulador • Ambiente de teste • Sem dinheiro real':'Pagamento indisponível. Nenhuma cobrança será realizada.')
   const mode=admin&&el(banner,'p','Consultando modo operacional…')
   const state=el(banner,'p','Verificando disponibilidade…')
   state.role='status'
@@ -236,16 +236,18 @@ export async function mount(host,client,role,section,refreshAccess){
       next.click()
     }
     async function checkout(plans){
+      const packages=plans?[]:await call('sc_public_credit_packages')
+      if(!plans)cards(page,packages,'label price_cents credit_cents','Nenhum pacote disponível.')
+      if(locked)return
       const catalog=await call('sc_public_payment_methods')
-      const sandbox=catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox')
-      if(!sandbox)return note('Checkout indisponível. O método de simulação não está habilitado no provedor principal.')
+      if(!catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox'))return note('Pagamento indisponível.')
       const options=plans?.filter(p=>['basico','premium'].includes(p.tier)&&p.period_days>=30&&p.active!==false&&p.price_cents!=null)
       const choices=Object.create(null)
       if(plans){
         options.forEach(({tier,period_days},i)=>{choices[i]=tiers[tier]+' • '+period_days+' dias'})
       }else{
         note('O crédito inclui o bônus aplicável ao pacote. Não há desconto adicional.')
-        for(const pack of await call('sc_public_credit_packages'))choices[pack.slug]=pack.label+' • crédito '+display('credit_cents',pack.credit_cents,pack)
+        for(const pack of packages)choices[pack.slug]=pack.label+' • crédito '+display('credit_cents',pack.credit_cents,pack)
       }
       if(!Object.keys(choices).length)return note(plans?'Nenhuma assinatura configurada.':'Nenhum pacote disponível.')
       const box=el(page,'details')
@@ -329,8 +331,9 @@ export async function mount(host,client,role,section,refreshAccess){
         if(q.available!==true)return reasons[q.reason]||'Oferta indisponível.'
         if(q.currency!=='BRL'||!Number.isSafeInteger(q.final_cents)||q.final_cents<=0)throw new FinancialError('UNAVAILABLE')
         cards(review,[q],'level period_days list_cents final_cents')
+        if(locked)return 'Pagamento indisponível.'
         const request={...item,idempotency_key:crypto.randomUUID()}
-        const messageBox=el(review,'p',locked?'Simulação indisponível.':'A vaga será conferida novamente ao confirmar.')
+        const messageBox=el(review,'p','A vaga será conferida novamente ao confirmar.')
         messageBox.role='status'
         const confirm=button(review,'Confirmar Destaque simulado',async()=>{
           if(locked||current!==revision||!page.isConnected||confirm.disabled)return

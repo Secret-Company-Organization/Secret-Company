@@ -6,6 +6,7 @@ const messages = {
   '22023': 'Parâmetros inválidos.',
   '23514': 'A operação violaria um limite de saldo ou de integridade.',
   '55000': 'Operação indisponível no estado ou configuração atual.',
+  PAYMENT_UNAVAILABLE: 'Pagamento indisponível.',
   MFA: 'Confirme o segundo fator para continuar.',
   SESSION: 'Sessão ausente ou alterada. Entre novamente.',
   UNAVAILABLE: 'Serviço financeiro indisponível.',
@@ -231,6 +232,8 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
       sent = true
       const {data,error} = await client.rpc(name,args)
       if (error) {
+        if(error.code==='55000'&&['sc_my_checkout_simulate','sc_my_featured_checkout_simulate'].includes(name))
+          throw new FinancialError('PAYMENT_UNAVAILABLE')
         if (['42501','22023','23514','55000','53400','23505'].includes(error.code)) throw new FinancialError(error.code)
         if (error.code === 'PGRST202') throw new FinancialError('UNAVAILABLE')
         throw new FinancialError(simulate ? 'UNCERTAIN' : 'UNAVAILABLE')

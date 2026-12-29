@@ -98,7 +98,7 @@ function select(role,id){
    const slot=root.querySelector('[data-slot="galeria"]');
    slot.querySelector('[data-requests]')?.remove();
    const parent=node(slot,'div');parent.dataset.requests='';
-   import('./private-gallery.mjs?v=28').then(({galleryRequests})=>{
+   import('./private-gallery.js?v=38-31').then(({galleryRequests})=>{
     if(parent.isConnected)return galleryRequests(parent,window.scClient);
    }).catch(()=>{parent.textContent='Solicitações indisponíveis.'});
   }
@@ -118,7 +118,7 @@ function select(role,id){
   host.className='sc-fin';
   host.textContent='Carregando financeiro…';
   slot.replaceChildren(host);
-  import('./financial-panels.mjs?v=38-28').then(async module=>{
+  import('./financial-panels.js?v=38-31').then(async module=>{
    if(role==='admin')await scRequireReviewAccess();
    if(host.isConnected)await module.mount(host,window.scClient,role,id);
   }).catch(()=>{host.textContent='Financeiro indisponível. Verifique a sessão e o acesso.'});

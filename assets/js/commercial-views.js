@@ -1,5 +1,5 @@
 // Componentes de apresentação. Autorização, valores e vigências pertencem ao servidor.
-import {createFinancialClient,local} from './financial-client.mjs?v=38-28'
+import {createFinancialClient,local} from './financial-client.js?v=38-31'
 
 const brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'})
 const money=cents=>Number.isSafeInteger(cents)&&cents>=0?brl.format(cents/100):'Indisponível'
