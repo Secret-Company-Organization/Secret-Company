@@ -1,0 +1,12 @@
+# Configuração LiveKit para homologação LOCAL e referência de staging (chaves de DESENVOLVIMENTO, nunca produção).
+# room.auto_create=false é obrigatório: sem ele um token residual (TTL 60 s) recria a sala após o encerramento.
+port: 7880
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: false
+room:
+  auto_create: false
+keys:
+  devkey: secret
