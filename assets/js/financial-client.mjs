@@ -1,4 +1,4 @@
-// Financeiro V30 • contrato 4cf64b7
+// Financeiro V36 • contrato 9750758
 const messages = {
   '42501': 'Acesso não autorizado.',
   '22023': 'Parâmetros inválidos.',
@@ -45,14 +45,15 @@ const fields = {
     (typeof v === 'string' && /^[1-9]\d{0,18}$/.test(v) && BigInt(v) <= 9223372036854775807n),
   status: v => ['pending','paid','failed'].includes(v),
   since: v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v)),
-  listing: uuid, position:v=>Number.isInteger(v)&&v>=1&&v<=20, days:v=>[7,14,21,30].includes(v),
+  listing: uuid, position:v=>Number.isInteger(v)&&v>=1&&v<=20, days:v=>positive(v)&&v<=366,
   max_photos:v=>Number.isInteger(v)&&v>=0, max_videos:v=>Number.isInteger(v)&&v>=0,
   featured_level:v=>Number.isInteger(v)&&v>=0, state_code:v=>typeof v==='string'&&v.length<=10,
   city:v=>typeof v==='string'&&v.length<=120, code:v=>typeof v==='string'&&v.length<=80,
   percent_bps:v=>Number.isInteger(v)&&v>=0&&v<=10000, fixed_cents:v=>Number.isInteger(v)&&v>=0,
   valid_from:v=>typeof v==='string'&&Number.isFinite(Date.parse(v)), valid_until:v=>typeof v==='string'&&Number.isFinite(Date.parse(v)),
   label:required, credit_cents:positive, min_withdrawal_cents:v=>Number.isSafeInteger(v)&&v>=0,
-  id:v=>Number.isSafeInteger(v)&&v>0,
+  id:uuid, contract:uuid, level:v=>positive(v)&&v<=10,
+  package_slug:required, period_slug:required, discount_code:required,
   metadata: v => v && Object.getPrototypeOf(v) === Object.prototype &&
     Object.keys(v).length === 2 && Object.hasOwn(v,'tier') && Object.hasOwn(v,'period_days') &&
     ['basico','premium','destaque'].includes(v.tier) && positive(v.period_days)
@@ -72,6 +73,11 @@ const reads = {
   sc_admin_wallet_statement: ['user_id','limit?'], sc_admin_payouts_list: ['status?'],
   sc_admin_refunds_and_chargebacks: ['since?'], sc_admin_commission_summary: ['since?','include_simulator?'],
   sc_admin_financial_audit_log: ['since?','limit?'],
+  sc_public_credit_packages:[], sc_public_featured_periods:[], sc_my_featured_contracts:[],
+  sc_admin_list_featured_contracts:['listing?'], sc_admin_list_featured_periods:[],
+  sc_admin_list_featured_level_positions:[], sc_admin_operating_mode:[],
+  sc_admin_financial_segregation_report:[],
+  sc_my_checkout_quote:['purpose','tier?','period_days?','package_slug?','discount_code?'],
   sc_admin_list_home_featured:[], sc_admin_list_media_quota:[], sc_admin_list_pricing:['tier?'],
   sc_admin_list_discount_rules:['scope?'], sc_admin_list_credit_packages:[], sc_my_media_quota:[],
   sc_my_withdrawal_rules:[], sc_admin_commercial_config_history:['config_key?','limit?']
@@ -82,7 +88,11 @@ const simulations = {
   sc_admin_set_pricing:['tier','period_days','price_cents','currency','active','featured_level?','state_code?','city?'],
   sc_admin_set_live_billing:['rate_cents_per_minute','active'],
   sc_admin_set_commission_rule:['scope','commission_bps','active'],
-  sc_my_checkout_simulate:['purpose','idempotency_key','amount_cents?','tier?','period_days?'],
+  sc_admin_set_featured_period:['slug','label','days','active'],
+  sc_admin_set_featured_level_position:['level','position','active'],
+  sc_admin_grant_featured_contract:['listing','level','period_slug','note?'],
+  sc_admin_place_featured_contract:['contract','position?'],
+  sc_my_checkout_simulate:['purpose','idempotency_key','amount_cents?','tier?','period_days?','package_slug?','discount_code?'],
   sc_my_request_payout:['amount_cents?'],
   sc_admin_simulate_transfer:['advertiser_id','amount_cents','mark_paid'],
   sc_admin_set_secondary_payment_provider:['provider_id?'],
@@ -119,7 +129,9 @@ function params(schema, input, name) {
     const key = field.replace(/\?$/, '')
     if (!Object.hasOwn(input,key) && field.endsWith('?')) continue
     const value = input[key]
-    const validate = name === 'sc_admin_wallet_adjust' && key === 'amount_cents'
+    const validate = key==='scope' && name.includes('discount_rule')
+      ? v=>['subscription','gift','credit_package','live_minute'].includes(v)
+      : name === 'sc_admin_wallet_adjust' && key === 'amount_cents'
       ? n=>positive(Math.abs(n)) && typeof n==='number'
       : name === 'sc_admin_report_payment_provider_health' && key === 'status'
         ? v=>['up','down','unknown','degraded'].includes(v) : fields[key]
@@ -127,10 +139,12 @@ function params(schema, input, name) {
     args['p_'+key] = key === 'metadata' ? {tier:value.tier, period_days:value.period_days} : value
   }
   requireValid(Object.keys(args).length === Object.keys(input).length)
-  if(name==='sc_my_checkout_simulate'){
+  if(name==='sc_my_checkout_simulate'||name==='sc_my_checkout_quote'){
     const subscription=args.p_purpose==='subscription'
-    requireValid(subscription ? !!args.p_tier && !!args.p_period_days && !args.p_amount_cents
-      : !!args.p_amount_cents && !args.p_tier && !args.p_period_days)
+    const manual=name==='sc_my_checkout_simulate' && !!args.p_amount_cents && !args.p_discount_code
+    requireValid(subscription
+      ? !!args.p_tier && !!args.p_period_days && !args.p_amount_cents && !args.p_package_slug
+      : !args.p_tier && !args.p_period_days && (args.p_package_slug ? !args.p_amount_cents : manual))
   }else if (args.p_purpose) requireValid((args.p_purpose === 'subscription') === !!args.p_metadata)
   if (args.p_intent_id && args.p_amount_cents) requireValid(['refunded','chargeback'].includes(args.p_outcome))
   return args
@@ -153,7 +167,7 @@ export function local(client) {
   } catch { return false }
 }
 export function createFinancialClient(client, {isolatedSimulator = false} = {}) {
-  async function call(name, input = {}) {
+  async function call(name, input = {}, expectedOwner) {
     const simulate = Object.hasOwn(simulations,name)
     if (typeof name !== 'string' || (simulate ? !isolatedSimulator || !local(client) : !Object.hasOwn(reads,name)))
       throw new FinancialError('DISABLED')
@@ -163,6 +177,7 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
     let sent = false
     try {
       const owner = personal && await authorize(client,admin)
+      if(expectedOwner!==undefined && owner!==expectedOwner)throw new FinancialError('SESSION')
       sent = true
       const {data,error} = await client.rpc(name,args)
       if (error) {

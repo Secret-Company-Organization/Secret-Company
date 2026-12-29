@@ -353,3 +353,11 @@ Arquivos em assets/js/financial-*.mjs, assets/js/workspaces.js, index.html, test
 - Painéis pessoais consultam as quotas e regras efetivamente disponíveis. Sem checkout público novo, cobrança real, ProntoID, backend, migrations, merge ou deploy.
 - Validação focal: `node --test tests/financial-client.test.mjs` (9/9), `node --check` nos módulos alterados e `git diff --check` aprovados. Homologação real de PostgREST/MFA e captura visual aguardam ambiente autenticado autorizado.
 - Pendências reais: aprovação visual de Max, credenciais de homologação, confirmação das capacidades V35 no ambiente remoto e definição futura de valores comerciais. 
+
+## Ordem 23 · Integração comercial V36 · 29/12/2026
+- Codex · #71 · dev/codex-frontend · contrato do backend 9750758 (#66). Reserva registrada na #71.
+- assets/js/financial-client.mjs e financial-panels.mjs, versões em workspaces.js e index.html. Descontos por UUID, períodos ativos e fallback apenas com catálogo vazio, mapa nível/posição, contratos administrativos e pessoais, modo somente leitura e relatório por origem. Escritas administrativas locais com staff, AAL2 e modo simulação.
+- Assinaturas e pacotes usam cotação do servidor, desconto opcional e confirmação separada. Reenvio explícito de resultado incerto preserva chave e parâmetros na mesma tela. Mudança de titular impede envio. Recarga avulsa anterior permanece separada, sem desconto.
+- tests/financial-client.test.mjs 12/12. tests/commercial-browser.cjs aprovado em Chromium com dados sintéticos, painel Comercial em 320/360/375/390/430/768/1366 px. node --check e git diff --check aprovados.
+- Homologação focal em cópia descartável das 86 migrations de 9750758. Imagem PostgreSQL local compactada em camada única por espaço no Docker vfs. GoTrue, TOTP, JWT e PostgREST locais com usuários sintéticos. Cliente validado para períodos, mapa, concessão e posicionamento, UUID, cotação, assinatura, pacote, idempotência e relatório. Chromium com adaptador de sessão de teste e RPCs reais confirmou painel Comercial e assinatura com desconto. Sonda interna do GoTrue recebeu 403 do proxy apesar de login e MFA funcionarem via API local.
+- Pendente aprovação visual de Max. Sem valores reais, alterações de backend, produção, merge ou deploy.

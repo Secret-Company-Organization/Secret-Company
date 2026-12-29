@@ -109,3 +109,42 @@ test('checkout ignora configuração externa e recusa valor ou provedor na assin
   await assert.rejects(staff.call('sc_admin_set_secondary_payment_provider'),{code:'MFA'})
   assert.deepEqual(staff.calls,[])
 })
+
+test('V36: desconto por UUID, contratos e permissões administrativas',async()=>{
+  const {call,calls}=setup({isolated:true})
+  const toggle='sc_admin_set_discount_rule_active'
+  await assert.rejects(call(toggle,{id:12,active:true}),{code:'22023'})
+  await call(toggle,{id,active:false})
+  assert.deepEqual(calls[0].args,{p_id:id,p_active:false})
+  await call('sc_admin_set_discount_rule',{scope:'credit_package',active:true,percent_bps:100})
+  await call('sc_admin_set_home_featured',{listing:id,position:20,days:180})
+  await call('sc_admin_place_featured_contract',{contract:id})
+  assert.deepEqual(calls.at(-1).args,{p_contract:id})
+  await assert.rejects(call('sc_admin_set_featured_level_position',{level:11,position:1,active:true}),{code:'22023'})
+  await assert.rejects(call('sc_admin_set_operating_mode'),{code:'DISABLED'})
+  for(const name of ['sc_admin_list_featured_periods','sc_admin_operating_mode','sc_admin_financial_segregation_report']){
+    await assert.rejects(setup({level:'aal1'}).call(name),{code:'MFA'})
+    await assert.rejects(setup({staff:false}).call(name),{code:'42501'})
+  }
+})
+
+test('V36: cotação e simulação de pacote sem preço informado pelo cliente',async()=>{
+  const {call,calls}=setup({isolated:true})
+  const quote='sc_my_checkout_quote',simulate='sc_my_checkout_simulate'
+  const item={purpose:'wallet_topup',package_slug:'teste',discount_code:'TESTE'}
+  await call(quote,item)
+  await call(simulate,{...item,idempotency_key:id})
+  assert.deepEqual(calls[1].args,{...calls[0].args,p_idempotency_key:id})
+  await assert.rejects(call(quote,{...item,amount_cents:1}),{code:'22023'})
+  await assert.rejects(call(simulate,{...item,idempotency_key:id,amount_cents:1}),{code:'22023'})
+  await assert.rejects(call(quote,{...item,purpose:'subscription',tier:'premium',period_days:7}),{code:'22023'})
+  await assert.rejects(setup({id:null}).call(quote,item),{code:'SESSION'})
+})
+
+test('V36: troca de titular após a cotação bloqueia a confirmação antes do envio',async()=>{
+  const {call,calls}=setup({isolated:true})
+  await assert.rejects(call('sc_my_checkout_simulate',{
+    purpose:'wallet_topup',package_slug:'teste',idempotency_key:id
+  },'outro-titular'),{code:'SESSION'})
+  assert.deepEqual(calls,[])
+})
