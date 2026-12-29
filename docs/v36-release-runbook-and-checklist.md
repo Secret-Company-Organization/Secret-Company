@@ -1,5 +1,7 @@
 # Implantação, backup, rollback e checklist definitivo de liberação comercial (#66, Ordem 22)
 
+> **Ordem 24:** a lista de migrations pendentes passou a **17** (acrescenta `20261231160000_regional_pricing_uf_resolution.sql`); lista canônica em `scripts/ops/pending-migrations.txt` e relatório final em `docs/v37-release-report.md`. Onde este documento diz "16 migrations", leia 17.
+
 Substitui `docs/v34-…-checklist.md` §5–6 (que continua válido como histórico). Tudo que está marcado
 **EXECUTADO** foi rodado de verdade no stack Supabase local descartável; **NÃO EXECUTADO** exige produção,
 credenciais ou autorização de Max — nenhum passo de produção foi realizado.
@@ -55,7 +57,8 @@ configuráveis · [x] ensaio de backup/restauração/rollback · [x] contrato co
 - [ ] **Max:** autorizar janela e aplicar as 16 migrations em produção (§2) e fazer o backup real (§2.2).
 - [ ] **Max:** contratar provedor(es) de pagamento e fornecer credenciais/segredos de webhook (fora do repositório); depois,
   ligar o adaptador em `apps/api/payments-gateway.mjs` e habilitar `lifecycle`/`charge` — hoje 503 por construção.
-- [ ] **Max/produto:** derivar **estado** do anunciante para preço por UF (hoje só nacional/cidade); limite de usos de código de desconto.
+- [x] UF do anunciante para preço regional resolvida na Ordem 24 (`sc_public_listings.state_code`).
+- [ ] **Max/produto:** limite de usos de código de desconto.
 - [ ] **Max:** ativar ProntoID (decisão separada, continua bloqueado).
 - [ ] **Codex (Ordem 23):** itens 1–6 do contrato `docs/v36-commercial-closure-contract-and-release.md` §7 + aprovação visual de Max.
 - [ ] **Go-live:** `sc_admin_set_operating_mode('production','ENTER_PRODUCTION')` só com ledger limpo, provedor real `adapter_ready`
