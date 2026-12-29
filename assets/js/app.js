@@ -276,6 +276,8 @@ function renderStaffRevisionApproval(host,draft,button,onApprove){
 }
 async function scLoadStaffQueues(){
  const status=document.getElementById('staffStatus'),apps=document.getElementById('staffApplications'),media=document.getElementById('staffMedia');
+ const summary=document.getElementById('scQueueSummary');
+ summary.replaceChildren();
  document.getElementById('scAdminMetrics')?.replaceChildren();
  apps.textContent=media.textContent=status.textContent='Carregando solicitações…';
  const [a,d,m]=await Promise.all([
@@ -294,6 +296,20 @@ async function scLoadStaffQueues(){
  const queue=[...a.data,...readyApps.data];status.textContent=queue.length?'Pendências de cadastro e perfil carregadas.':'Nenhum cadastro ou perfil para revisar.';
  let metrics=document.getElementById('scAdminMetrics');if(!metrics){metrics=document.createElement('div');metrics.id='scAdminMetrics';metrics.className='sc-metrics';status.after(metrics)}metrics.replaceChildren();
  for(const [label,value] of [['Cadastros pendentes',pendingApps],['Mídias para revisar',m.error?'—':m.data.length],['Perfis para revisar',readyApps.data.length]]){const item=document.createElement('div');item.className='sc-metric';const num=document.createElement('strong');num.textContent=String(value);const caption=document.createElement('span');caption.textContent=label;item.append(num,caption);metrics.append(item)}
+ summary.className='sc-overview-box';
+ const heading=document.createElement('h3');heading.textContent='Fila de moderação';summary.append(heading);
+ const row=document.createElement('div');row.className='sc-overview-row';
+ const detail=document.createElement('div');
+ const first=queue[0];
+ if(first){
+  const draft=d.data.find(item=>item.user_id===first.user_id);
+  const title=document.createElement('b');title.textContent=draft?.stage_name||'Cadastro de acompanhante';
+  const hint=document.createElement('small');hint.textContent=first.status==='pending'?'Cadastro pendente':'Perfil enviado para revisão';
+  detail.append(title,hint);
+ }else detail.textContent='Fila em dia.';
+ const review=document.createElement('button');review.type='button';review.className='sc-v4-action';
+ review.textContent='Revisar';review.onclick=()=>window.scV4Select('admin','anuncios');
+ row.append(detail,review);summary.append(row);
  if(!queue.length) apps.textContent='Nenhum cadastro ou perfil para revisar.';
  if(m.error){
   media.textContent='Não foi possível carregar as mídias. Atualize a visão geral.';
@@ -639,7 +655,7 @@ async function scLoadModerationCases(){
 let staffRefresh;
 function scClearStaffQueues(){
  approvedSearch++;
- for(const id of ['staffStatus','scAdminMetrics','staffApplications','staffMedia','staffListings','staffModerationCases','staffComments','staffAppeals','staffIdentityDocuments','staffSupportSubscribers','staffSupportAdvertisers','staffSupportHistoryResults']){
+ for(const id of ['staffStatus','scQueueSummary','scAdminMetrics','staffApplications','staffMedia','staffListings','staffModerationCases','staffComments','staffAppeals','staffIdentityDocuments','staffSupportSubscribers','staffSupportAdvertisers','staffSupportHistoryResults']){
   document.getElementById(id)?.replaceChildren();
  }
  document.querySelectorAll('#scPanel-admin .sc-review-result').forEach(el=>el.remove());

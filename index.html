@@ -4,9 +4,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>Secret Company | Experiências exclusivas — V3.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/css/base.css?v=login-choice-1"><link rel="stylesheet" href="/assets/css/routes.css?v=private-media-1">
-<link rel="stylesheet" href="/assets/css/catalog.css?v=individual-profile-1">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/base.css?v=login-choice-1"><link rel="stylesheet" href="/assets/css/routes.css?v=70">
+<link rel="stylesheet" href="/assets/css/catalog.css?v=v30-final">
 <link rel="stylesheet" href="/assets/css/password-visibility.css?v=1"><script defer src="/assets/js/password-visibility.js?v=1"></script><link rel="stylesheet" href="/assets/css/navigation-actions.css?v=3"><style>
 #planos { display: none; }
 .sc-plans-route #planos { display: block; }
@@ -22,58 +22,64 @@
  }
  syncHeader();
  window.addEventListener('hashchange',syncHeader);
+ document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return;
+  const menu=document.querySelector('.sc-mobile-menu[open]');
+  if(!menu)return;
+  menu.open=false;
+  menu.querySelector('summary').focus();
+ });
+ document.addEventListener('click',event=>{
+  const menu=document.querySelector('.sc-mobile-menu[open]');
+  if(menu&&!menu.contains(event.target))menu.open=false;
+ });
 })();
-</script><link rel="stylesheet" href="/assets/css/brand.css?v=1"><link rel="stylesheet" href="/assets/css/luxury.css?v=6"></head>
+</script><link rel="stylesheet" href="/assets/css/brand.css?v=1"><link rel="stylesheet" href="/assets/css/luxury.css?v=71"><link rel="stylesheet" href="/assets/css/home-v1.css?v=69"><link rel="stylesheet" href="/assets/css/profile-v1.css?v=1"><link rel="stylesheet" href="/assets/css/financial.css?v=17">
+</head>
 <body>
-<header id="scSiteHeader"><div class="nav"><a class="brand sc-brand-home" href="#inicio" onclick="showHome()"><img class="sc-brand-logo" src="/assets/images/secret-company-logo.webp" width="1200" height="375" alt="Secret Company"></a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar">Buscar</a><a href="#ao-vivo">Ao Vivo</a><a href="#planos">Planos</a><a href="#anunciar">Anunciar</a><a class="btn sc-header-action" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
- <a class="btn sc-mobile-login sc-header-action" href="#/entrar">Entrar</a>
+<header id="scSiteHeader"><div class="nav"><a class="brand sc-brand-home" href="#inicio" onclick="showHome()"><span class="sc-crown" aria-hidden="true"></span><span class="sc-signature">Secret Company</span></a><a class="sc-nav-action sc-profile-back" href="#inicio">Voltar à vitrine</a><nav class="links" aria-label="Navegação"><a href="#inicio" onclick="showHome()">Início</a><a href="#explorar">Buscar</a><a href="#ao-vivo">Ao Vivo</a><a href="#planos">Planos</a><a href="#anunciar">Anunciar</a><a class="btn sc-header-action" href="#/entrar">Entrar</a></nav><div class="sc-mobile-header">
  <details class="sc-mobile-menu" onclick="if(event.target.closest('a'))this.open=false">
   <summary class="sc-nav-action sc-header-action">Menu</summary>
   <nav class="sc-mobile-menu-panel" aria-label="Navegação no celular">
    <div class="sc-mobile-menu-links"><a href="#inicio" onclick="showHome()">Início</a>
-    <a href="#explorar">Buscar</a>
     <a href="#ao-vivo">Ao Vivo</a>
+    <a href="#explorar">Buscar</a>
     <a href="#planos">Planos</a></div>
-   <div class="sc-mobile-menu-links sc-mobile-panel-links">
-    <a href="#/assinante">Painel do Assinante</a>
-    <a href="#/acompanhante">Painel do Acompanhante</a>
-    <a class="sc-admin-link" href="#/admin">Administrativo</a>
-   </div>
   </nav>
  </details>
+ <a class="btn sc-mobile-login sc-header-action" href="#/entrar">Entrar</a>
 </div></div></header>
 <main class="container">
 <div id="home">
-<div class="hero" id="inicio"><img class="sc-editorial-photo" src="/assets/images/secret-company-hero.webp" width="760" height="1140" fetchpriority="high" alt=""><div><h1>Encontros, companhia e <em>experiências exclusivas.</em></h1><p>Encontre acompanhantes verificados na sua região.</p><div class="actions"><a class="btn" href="#explorar">Buscar acompanhantes</a><a class="btn outline" href="#ao-vivo">Conhecer salas ao vivo</a></div></div></div>
+<div class="hero" id="inicio"><img class="sc-editorial-photo" src="/assets/images/secret-company-hero.webp" width="760" height="1140" fetchpriority="high" alt=""><div><h1>O desejo de escolher <span>o extraordinário</span> <em>não tem hora marcada.</em></h1><p>Explore o fascinante universo de encontros exclusivos e viva uma experiência única, com discrição e sofisticação.</p><div class="actions"><a class="btn" href="#explorar">Buscar acompanhantes</a><a class="btn outline" href="#ao-vivo">Conhecer salas ao vivo</a></div></div></div>
 <section id="scHomeOnline" aria-labelledby="scHomeOnlineTitle">
  <div class="sc-home-live-main">
   <div class="sc-home-live-copy">
    <span class="sc-home-live-icon" aria-hidden="true"><span class="sc-home-live-camera"></span></span>
-   <div><h2 id="scHomeOnlineTitle">Secret Live</h2><p id="scHomeLiveCount" role="status" aria-live="polite">Consultando câmeras ao vivo…</p></div>
+   <div><h2 id="scHomeOnlineTitle">Secret Life</h2><p id="scHomeLiveCount" role="status" aria-live="polite">Consultando perfis online…</p></div>
   </div>
   <a class="btn sc-home-live-cta" href="#ao-vivo">Ver câmeras ao vivo <span aria-hidden="true">→</span></a>
  </div>
- <div class="sc-home-online-secondary" id="scHomeOnlineSecondary" hidden><h3>Perfis online agora</h3><div id="scHomeOnlineList"></div></div>
 </section>
 <div id="scHomeSearch"></div>
 <section id="scLegacyShowcase" class="hidden"><div class="section-head"><div><div class="eyebrow">Seleção exclusiva</div><h2>Destaques Premium (15–20)</h2><p>Posições publicitárias identificadas. Os níveis 15–20 têm recursos reservados a assinantes.</p></div></div><div class="filters"><input id="search" type="search" placeholder="Buscar por nome ou cidade" aria-label="Buscar perfis"><select id="city" aria-label="Filtrar cidade"><option value="">Todas as cidades</option><option>São Paulo</option><option>Curitiba</option><option>Rio de Janeiro</option></select><select id="tier" aria-label="Filtrar categoria"><option value="">Todos os destaques</option><option value="alto">Destaques 15–20</option><option value="regular">Destaques 1–14</option></select></div><div class="grid" id="featured"></div><div class="section-head" style="margin-top:45px"><div><h2>Outros Perfis (1–14)</h2><p>Conheça mais acompanhantes no catálogo demonstrativo.</p></div></div><div class="grid" id="others"></div><p id="empty" class="muted hidden">Nenhum perfil encontrado para os filtros escolhidos.</p></section>
 
 <section id="scHomeFeatured" class="sc-real-section" aria-labelledby="scHomeFeaturedTitle">
-<div class="sc-explore-heading"><h2 id="scHomeFeaturedTitle">Perfis em Destaque</h2></div>
+<div class="sc-explore-heading"><h2 id="scHomeFeaturedTitle">Perfis em Destaque</h2><a class="btn sc-featured-ad" href="#anunciar">Anunciar</a></div>
 <div class="sc-real-grid" id="scHomeFeaturedProfiles"></div>
 <p id="scHomeFeaturedStatus" role="status">Carregando destaques…</p>
 </section>
 <section id="scExplorePreview" class="sc-real-section" aria-labelledby="scHomeProfilesTitle">
-<div class="sc-explore-heading"><h2 id="scHomeProfilesTitle">Perfis Verificados</h2></div>
+<div class="sc-explore-heading"><h2 id="scHomeProfilesTitle">Perfis publicados</h2></div>
 <div class="sc-real-grid" id="scHomeProfiles"></div>
 <p id="scHomeProfilesStatus" role="status"></p>
 <button id="scHomeMore" class="btn outline" type="button" hidden>Carregar mais perfis</button>
 </section>
-<div class="features"><div class="feature"><span>◇</span> Perfis verificados</div><div class="feature"><span>♢</span> Privacidade e segurança</div><div class="feature"><span>♛</span> Acesso Premium</div><div class="feature"><span>◉</span> Salas ao vivo</div></div>
+<div class="features"><div class="feature"><span>◇</span> Perfis publicados</div><div class="feature"><span>♢</span> Privacidade e segurança</div><div class="feature"><span>♛</span> Acesso Premium</div><div class="feature"><span>◉</span> Salas ao vivo</div></div>
 <div class="note"><strong>Protótipo demonstrativo 18+.</strong> Perfis, idades, disponibilidades, verificações e imagens são fictícios. Sem cadastro, pagamentos, mensagens ou transmissões reais. Antes da operação serão necessários verificação de maioridade e identidade, consentimento, moderação e revisão jurídica.</div>
 </div>
 <section id="planos" class="sc-real-section sc-plans" aria-labelledby="scPlansTitle">
- <div class="sc-explore-heading"><h2 id="scPlansTitle">Planos para acompanhantes</h2><a class="sc-nav-action" href="#inicio" onclick="showHome()">Voltar</a></div>
+ <div class="sc-explore-heading"><h2 id="scPlansTitle" tabindex="-1">Planos para acompanhantes</h2><a class="sc-nav-action" href="#inicio" onclick="showHome()">Voltar</a></div>
  <div class="sc-plan-cards">
   <article class="sc-plan-card">
    <h3>Plano Básico</h3>
@@ -94,7 +100,7 @@
   </article>
  </div>
 </section>
-<section id="explorar" class="sc-explore-page hidden" aria-label="Explorar acompanhantes"><header class="sc-explore-heading"><h1>Explorar</h1><a class="sc-nav-action" href="#inicio" onclick="showHome()" aria-label="Voltar ao início">Voltar</a></header></section>
+<section id="explorar" class="sc-explore-page hidden" aria-label="Explorar acompanhantes"><header class="sc-explore-heading"><h1>Buscar perfil</h1><a class="sc-nav-action" href="#inicio" onclick="showHome()" aria-label="Voltar ao início">Voltar</a></header></section>
 <section id="anunciar" class="hidden" aria-labelledby="adTitle">
  <div>
   <p class="sc-kicker">SECRET COMPANY · ACOMPANHANTES</p>
@@ -111,7 +117,7 @@
   <li><strong>Moderação</strong>Envie o perfil para aprovação inicial e acompanhe o resultado no painel.</li>
  </ol>
 </section>
-<section id="ao-vivo" class="sc-live-page hidden" aria-label="Secret Live"><div class="sc-live-page-heading"><h1>Ao vivo</h1><a class="sc-nav-action" href="#explorar" aria-label="Voltar para explorar">Voltar</a></div></section>
+<section id="ao-vivo" class="sc-live-page hidden" aria-label="Secret Life"><div class="sc-live-page-heading"><h1>Secret Life</h1><a class="sc-nav-action" href="#explorar" aria-label="Voltar para explorar">Voltar</a></div></section>
 <div id="profilePage" class="hidden"><button type="button" class="sc-nav-action" onclick="showHome()" aria-label="Voltar ao início">Voltar</button><div class="detail"><div class="detail-photo" role="img" aria-label="Ilustração abstrata de perfil fictício">♟</div><div><div class="eyebrow" id="detailTier">Destaque</div><h1 id="detailName">Perfil</h1><p id="detailMeta"></p><span class="pill">Perfil fictício • não verificado</span><div class="actions"><button class="btn" onclick="demo('Chat')">Conversar</button><button class="btn outline" onclick="demo('Solicitar sala privada')">Solicitar Sala Privada</button></div><div class="tabs" role="tablist" aria-label="Informações do perfil"><button class="active" onclick="tab('sobre',this)">Sobre</button><button onclick="tab('galeria',this)">Galeria</button><button onclick="tab('aovivo',this)">Ao Vivo</button><button onclick="tab('planos',this)">Planos</button><button onclick="tab('avaliacoes',this)">Avaliações</button></div><div class="tab-panel" id="tabContent" role="tabpanel" aria-live="polite"></div></div></div></div>
 <dialog id="demoDialog" class="demo-dialog" aria-labelledby="demoTitle" aria-describedby="demoDescription"><button class="dialog-close" type="button" onclick="document.getElementById('demoDialog').close()" aria-label="Fechar janela">✕</button><div class="sc-dialog-brand"><img class="sc-brand-logo" src="/assets/images/secret-company-logo.webp" width="1200" height="375" alt="Secret Company"></div><div class="dialog-eyebrow">Prévia 18+</div><h2 id="demoTitle">Funcionalidade em desenvolvimento</h2><p id="demoDescription"></p><div class="dialog-actions"><button class="btn" type="button" onclick="document.getElementById('demoDialog').close()">Entendi</button></div></dialog></main>
 <footer><div class="container">© Secret Company — versão de demonstração. Acesso destinado exclusivamente a maiores de 18 anos. Nenhum perfil real ou serviço ativo. Os destaques são posições publicitárias, não certificações de qualidade.<p><label><input type="checkbox" autocomplete="off" id="home-metrics" style="width:auto;height:auto"> Permitir que o PostHog conte aberturas da página inicial neste navegador.</label> Opcional. O PostHog recebe seu IP na conexão e um código aleatório por abertura. Desmarque para interromper os próximos envios. <span id="metrics-status" role="status"></span></p></div></footer>
@@ -123,13 +129,14 @@
 <div id="staffDocumentsPane" class="account-interest"><div id="staffIdentityDocuments"></div></div>
 <div id="staffProfilesPane" class="account-interest"><form id="staffProfileSearchForm"><label for="staffProfileSearch">Nome artístico, cidade ou ID do usuário</label><input id="staffProfileSearch" class="sc-v4-field" type="search" maxlength="80"><button type="submit" class="auth-role">Buscar</button></form><div id="staffListings" aria-live="polite"></div></div>
 <div id="staffReportsPane" class="account-interest"><h3>Denúncias e suspensões</h3><div id="staffModerationCases"></div><div id="staffComments"></div><h3>Recursos</h3><div id="staffAppeals"></div></div>
-<div id="staffSupportPane" class="account-interest"><h3>Central de suporte</h3><div class="sc-tools-row"><div id="staffSupportSubscribers" aria-live="polite"></div><div id="staffSupportAdvertisers" aria-live="polite"></div></div><h4>Histórico de atendimentos</h4><form id="staffSupportHistoryForm" onsubmit="scProfileTools.supportHistory(event)"><label for="staffSupportHistoryRole">Perfil<select id="staffSupportHistoryRole" name="staffSupportHistoryRole"><option value="">Todos</option><option value="subscriber">Assinantes</option><option value="advertiser">Acompanhantes</option><option value="unidentified">Não identificado</option></select></label><label for="staffSupportHistoryName">Nome<input id="staffSupportHistoryName" name="staffSupportHistoryName" class="sc-v4-field" maxlength="80"></label><label for="staffSupportHistorySince">De<input id="staffSupportHistorySince" name="staffSupportHistorySince" type="date"></label><label for="staffSupportHistoryUntil">Até<input id="staffSupportHistoryUntil" name="staffSupportHistoryUntil" type="date"></label><label for="staffSupportHistoryStatus">Situação<select id="staffSupportHistoryStatus" name="staffSupportHistoryStatus"><option value="">Todas</option><option value="awaiting_reply">Aguardando resposta</option><option value="answered">Respondida</option></select></label><button type="submit" class="auth-role">Buscar</button></form><div id="staffSupportHistoryResults" aria-live="polite"></div></div>
+<div id="scQueueSummary"></div>
+<div id="staffSupportPane" class="account-interest"><h3>Central de suporte</h3><div class="sc-tools-row"><div id="staffSupportSubscribers" aria-live="polite"></div><div id="staffSupportAdvertisers" aria-live="polite"></div></div><h4>Histórico de atendimentos</h4><form id="staffSupportHistoryForm" onsubmit="scProfileTools.supportHistory(event)"><label for="staffSupportHistoryRole">Perfil<select id="staffSupportHistoryRole" name="staffSupportHistoryRole"><option value="">Todos</option><option value="subscriber">Assinantes</option><option value="advertiser">Acompanhantes</option><option value="unidentified">Não identificado</option></select></label><label for="staffSupportHistoryName">Nome<input id="staffSupportHistoryName" name="staffSupportHistoryName" class="sc-v4-field" maxlength="80"></label><label for="staffSupportHistoryStatus">Situação<select id="staffSupportHistoryStatus" name="staffSupportHistoryStatus"><option value="">Todas</option><option value="awaiting_reply">Aguardando resposta</option><option value="answered">Respondida</option></select></label><label for="staffSupportHistorySince">De<input id="staffSupportHistorySince" name="staffSupportHistorySince" type="date"></label><label for="staffSupportHistoryUntil">Até<input id="staffSupportHistoryUntil" name="staffSupportHistoryUntil" type="date"></label><button type="submit" class="auth-role">Buscar</button></form><div id="staffSupportHistoryResults" aria-live="polite"></div></div>
 <div id="staffMediaPane" class="account-interest"><div id="staffMedia" class="draft-grid"></div></div>
-</section><p class="auth-note">Conteúdo adulto, recursos Premium e publicação de anúncios permanecem indisponíveis até verificação de idade, identidade e aprovação.</p></section><p class="auth-note">O cadastro e o login utilizam Supabase Auth. A declaração de 18 anos não substitui a verificação de idade; perfis de acompanhantes e recursos adultos permanecem bloqueados até validação e aprovação.</p></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.min.js"></script><script defer src="/assets/js/password-reset-feedback.js?v=1"></script><script defer src="/assets/js/app.js?v=27-support"></script>
+</section><p class="auth-note">Conteúdo adulto, recursos Premium e publicação de anúncios permanecem indisponíveis até verificação de idade, identidade e aprovação.</p></section><p class="auth-note">O cadastro e o login utilizam Supabase Auth. A declaração de 18 anos não substitui a verificação de idade; perfis de acompanhantes e recursos adultos permanecem bloqueados até validação e aprovação.</p></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.min.js"></script><script defer src="/assets/js/password-reset-feedback.js?v=1"></script><script defer src="/assets/js/app.js?v=70"></script>
 
-<script defer src="/assets/js/profile-tools.js?v=27-support"></script>
-<script defer src="/assets/js/catalog.js?v=52-eligibility"></script>
+<script defer src="/assets/js/profile-tools.js?v=69"></script>
+<script defer src="/assets/js/catalog.js?v=v30-final"></script>
 <link rel="stylesheet" href="/assets/css/live.css?v=live-compact-1">
-<link rel="stylesheet" href="/assets/css/experience.css?v=53-homolog">
-<script defer src="/assets/js/live.js?v=issue50"></script>
-<script defer src="/assets/js/workspaces.js?v=27-support"></script><script defer src="/assets/js/routes.js?v=issue50"></script></body></html>
+<link rel="stylesheet" href="/assets/css/experience.css?v=71">
+<script defer src="/assets/js/live.js?v=v30-final"></script>
+<script defer src="/assets/js/workspaces.js?v=23"></script><script defer src="/assets/js/routes.js?v=71"></script></body></html>

@@ -89,12 +89,22 @@ async function resolveAccess(n,route,admin){
   status('Acesso de desenvolvimento indisponível.');
   return;
  }
+ window.scV4Show?.(null);
  status('Verificando acesso…');
  const client=window.scClient;
  if(!client){status('Autenticação indisponível.');return}
  const {data:{user},error}=await client.auth.getUser();
  if(n!==seq)return;
- if(error||!user){renderDeveloperNavigation(false);window.scV4Show?.(null);status('Entre na sua conta para continuar.');const dialog=document.getElementById('authDialog');if(dialog&&!dialog.open)window.openAuth(route==='anunciante'?'anunciante':'assinante','login');return}
+ if(error||!user){
+  renderDeveloperNavigation(false);window.scV4Show?.(null);
+  status('Entre na sua conta para continuar. ');
+  const retry=document.createElement('button');
+  retry.type='button';retry.className='sc-v4-action';retry.textContent='Entrar';
+  retry.onclick=navigate;shell().append(retry);
+  const dialog=document.getElementById('authDialog');
+  if(dialog&&!dialog.open)window.openAuth(route==='anunciante'?'anunciante':'assinante','login');
+  return;
+ }
  const [staffResult,applicationResult,isDeveloper]=await Promise.all([
  route==='admin'?client.rpc('sc_is_staff'):null,
  client.from('advertiser_applications').select('status').eq('user_id',user.id).maybeSingle(),
@@ -181,7 +191,7 @@ window.addEventListener('DOMContentLoaded',()=>{
  navigate();
  window.scClient?.auth.onAuthStateChange((event,session)=>{
   if(event==='SIGNED_IN'&&session?.user?.id===displayedWorkspaceUser)return;
-  if(event==='SIGNED_OUT'){displayedWorkspaceUser=null;renderDeveloperNavigation(false)}
+  if(event==='SIGNED_OUT'){window.scV4Show?.(null);displayedWorkspaceUser=null;renderDeveloperNavigation(false)}
   if(event==='SIGNED_IN'||event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='MFA_CHALLENGE_VERIFIED')setTimeout(navigate,0);
  });
 });
@@ -199,7 +209,11 @@ window.addEventListener('DOMContentLoaded',()=>{
    document.title='Anunciar | Secret Company';
    document.getElementById('adTitle').focus({preventScroll:true});
    window.scrollTo(0,0);
-  }else if(leaving&&['','#inicio','#planos'].includes(location.hash))window.showHome();
+  }else if(location.hash==='#planos'){
+   document.title='Planos | Secret Company';
+   document.getElementById('scPlansTitle').focus({preventScroll:true});
+   window.scrollTo(0,0);
+  }else if(leaving&&['','#inicio'].includes(location.hash))window.showHome();
  }
  document.getElementById('adCreate').onclick=()=>openAuth('anunciante','cadastro');
  document.getElementById('adLogin').onclick=()=>openAuth('anunciante','login');
