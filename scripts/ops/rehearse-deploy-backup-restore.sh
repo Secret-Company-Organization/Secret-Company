@@ -34,10 +34,11 @@ psqlc -d postgres -c "drop database if exists rb_restore" -c "create database rb
 RERR=$(docker exec -i "$DBC" pg_restore -U supabase_admin -d rb_restore --no-owner < "$BK" 2>&1 | grep -E "^pg_restore: error" | grep -v 'schema "public" already exists' || true)
 [ -z "$RERR" ] && echo "   restauração sem erros (exceto o schema public pré-existente, benigno)" || { echo "$RERR"; echo "FALHA: erros na restauração"; exit 1; }
 POST_SUM=$(psqlc -d rb_restore -c "select md5(string_agg(t::text, '|' order by id)) from public.sc_payment_intents t")
-ARGS=$(psqlc -d rb_restore -c "select pronargs from pg_proc where proname='sc_my_checkout_simulate'")
-HAS=$(psqlc -d rb_restore -c "select count(*) from pg_proc where proname='sc_admin_set_operating_mode'")
-echo "   checksum restaurado: $POST_SUM | sc_my_checkout_simulate args: $ARGS | RPC da ordem nova presente: $HAS"
-[ "$PRE_SUM" = "$POST_SUM" ] && [ "$ARGS" = "5" ] && [ "$HAS" = "0" ] \
+PRE_N=$(psqlc -d postgres -c "select count(*) from supabase_migrations.schema_migrations where version <> '$LAST'" )
+POST_N=$(psqlc -d rb_restore -c "select count(*) from supabase_migrations.schema_migrations")
+HAS=$(psqlc -d rb_restore -c "select count(*) from supabase_migrations.schema_migrations where version='$LAST'")
+echo "   checksum restaurado: $POST_SUM | migrations restauradas: $POST_N (pré-deploy: $PRE_N) | última migration ($LAST) presente: $HAS"
+[ "$PRE_SUM" = "$POST_SUM" ] && [ "$POST_N" = "$PRE_N" ] && [ "$HAS" = "0" ] \
   && echo "OK: restauração reproduz exatamente o estado pré-deploy (rollback validado)" \
   || { echo "FALHA: restauração diverge do pré-deploy"; exit 1; }
 psqlc -d postgres -c "drop database rb_restore" >/dev/null
