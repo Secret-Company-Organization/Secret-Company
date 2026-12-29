@@ -130,4 +130,5 @@ await p.close()
 }finally{await b.close()}
 }
 module.exports=run
+module.exports.stub=stub
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1})

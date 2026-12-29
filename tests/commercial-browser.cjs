@@ -14,7 +14,7 @@ async function run(){
       if(u.origin!=='http://127.0.0.1')return r.abort()
       if(u.pathname==='/')return r.fulfill({contentType:'text/html',body:
         '<link rel="stylesheet" href="/assets/css/financial.css"><main class="sc-fin"></main>'})
-      if(['/assets/js/financial-client.mjs','/assets/js/financial-panels.mjs','/assets/css/financial.css'].includes(u.pathname))
+      if(['/assets/js/financial-client.mjs','/assets/js/financial-panels.mjs','/assets/js/commercial-views.mjs','/assets/css/financial.css'].includes(u.pathname))
         return r.fulfill({path:'.'+u.pathname})
       return r.abort()
     })

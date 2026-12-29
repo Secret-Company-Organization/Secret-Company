@@ -28,3 +28,12 @@
  .sc-fin .fin-metrics .fin-row>div{padding:10px}
  .sc-fin .fin-metrics strong{font-size:1rem}
 }
+
+/* Ordem 26: componentes comerciais dentro dos cartões existentes. */
+.sc-fin dl.fin-row dd{margin:4px 0 0;font-weight:700}
+.sc-fin dl.fin-row dt{color:#dfc49d}
+.sc-fin fieldset.fin-form{min-width:0}
+.sc-fin fieldset.fin-form .fin-nav,.sc-fin fieldset.fin-form p{flex-basis:100%}
+.sc-fin .fin-region p{margin:4px 0}
+.sc-fin .fin-region{display:block}
+.sc-fin .fin-banner .fin-nav a{white-space:normal;text-align:center}
