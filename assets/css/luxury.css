@@ -359,6 +359,10 @@ body main:has(>.sc-recovery-brand) {
 #scPublicListings > h2 {color:#fff}
 
 /* #49 — acabamento de Planos: sem mudar benefícios, durações ou ações. */
+#planos .sc-explore-heading {flex-wrap:nowrap}
+#planos #scPlansTitle {min-width:0;text-wrap:balance}
+#planos .sc-explore-heading a {flex:none;min-height:44px}
+#planos :is(a,#scPlansTitle):focus-visible {outline:2px solid #ffe3a7;outline-offset:3px}
 #planos .sc-plan-cards {gap:clamp(12px,2vw,22px);align-items:stretch}
 #planos .sc-plan-card {
  display:flex;flex-direction:column;gap:11px;padding:clamp(17px,2.8vw,29px);
@@ -388,5 +392,9 @@ body main:has(>.sc-recovery-brand) {
 #planos .sc-plan-periods dd {color:#fff0c9;font-size:1.06rem}
 @media(max-width:600px){
  #planos .sc-plan-card .btn {width:100%;align-self:stretch}
- #planos .sc-plan-card {gap:9px}
+ #planos .sc-plan-card {gap:9px;padding:15px}
+ #planos.sc-plans {padding:12px}
+ #planos #scPlansTitle {font-size:clamp(18px,5.6vw,26px)}
+ #planos .sc-plan-periods div {padding:9px}
+ #planos .sc-plan-card .btn {display:grid;place-items:center;padding-inline:9px}
 }

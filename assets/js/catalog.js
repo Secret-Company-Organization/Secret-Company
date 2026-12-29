@@ -2,6 +2,16 @@ const catalogBase='https://mqtzyuusvninahljvvwf.supabase.co';
 const catalogHeaders={apikey:'sb_publishable_aX8C6tmf-uACmKm1uz--iw_e9ijyhNh'};
 const brazilianStates=[["AC","Acre"],["AL","Alagoas"],["AP","Amapá"],["AM","Amazonas"],["BA","Bahia"],["CE","Ceará"],["DF","Distrito Federal"],["ES","Espírito Santo"],["GO","Goiás"],["MA","Maranhão"],["MT","Mato Grosso"],["MS","Mato Grosso do Sul"],["MG","Minas Gerais"],["PA","Pará"],["PB","Paraíba"],["PR","Paraná"],["PE","Pernambuco"],["PI","Piauí"],["RJ","Rio de Janeiro"],["RN","Rio Grande do Norte"],["RS","Rio Grande do Sul"],["RO","Rondônia"],["RR","Roraima"],["SC","Santa Catarina"],["SP","São Paulo"],["SE","Sergipe"],["TO","Tocantins"]];
 const stateNames=new Map(brazilianStates);
+// #66: publicação e presença não comprovam identidade. Não consultar dados privados.
+function hasVerifiedIdentity(item){return item.identity_verified===true}
+function appendIdentityCheck(parent,item){
+ if(!hasVerifiedIdentity(item))return;
+ const check=catalogNode('span','sc-card-verified');
+ check.setAttribute('role','img');
+ check.setAttribute('aria-label','Perfil verificado');
+ check.title='Perfil verificado';
+ parent.append(check);
+}
 const catalogName=item=>[item.stage_name||'Acompanhante',Number.isInteger(item.displayed_age)?item.displayed_age:null].filter(value=>value!==null).join(', ');
 const coverUrl=id=>catalogBase+'/functions/v1/catalog-cover?listing='+encodeURIComponent(id);
 const locationText=item=>[item.neighborhood,[item.city,item.state_code].filter(Boolean).join(' - ')].filter(Boolean).join(' · ');
@@ -33,7 +43,10 @@ function catalogPhoto(item){
  photo.alt='Foto principal de '+item.stage_name;
  photo.width=480;photo.height=600;
  photo.loading='lazy';photo.decoding='async';photo.referrerPolicy='no-referrer';
- photo.addEventListener('error',()=>photo.remove(),{once:true});
+ photo.addEventListener('error',()=>{
+  const fallback=catalogNode('span','sc-cover-unavailable','Foto indisponível');
+  photo.replaceWith(fallback);
+ },{once:true});
  photo.src=coverUrl(item.id);
  frame.append(photo);
  return frame;
@@ -43,6 +56,44 @@ async function catalogRequest(path,params){
  if(!response.ok)throw Error('Consulta indisponível');
  return response.json();
 }
+// A RPC alterna o estado. Uma ação de salvar repetida não deve remover um favorito.
+async function catalogFavorites(client,userId){
+ const result=await client.rpc('sc_my_favorites');
+ if(result.error?.code!=='PGRST202')return result;
+ const legacy=await client.from('sc_subscriber_favorites').select('listing_id,created_at').eq('user_id',userId);
+ return {...legacy,legacy:true};
+}
+async function setCatalogFavorite(client,userId,id,desired){
+ const state=await catalogFavorites(client,userId);
+ if(state.error||!Array.isArray(state.data))throw Error('Não foi possível consultar os favoritos.');
+ if(state.data.some(row=>row.listing_id===id)===desired)return desired;
+ if(state.legacy){
+  const table=client.from('sc_subscriber_favorites');
+  const result=await (desired?table.upsert({user_id:userId,listing_id:id},{onConflict:'user_id,listing_id',ignoreDuplicates:true}):
+   table.delete().eq('user_id',userId).eq('listing_id',id));
+  if(result.error)throw Error('Não foi possível atualizar os favoritos.');
+  return desired;
+ }
+ const result=await client.rpc('sc_toggle_favorite',{p_listing_id:id});
+ if(result.error||typeof result.data!=='boolean')throw Error('Não foi possível atualizar os favoritos.');
+ return result.data;
+}
+async function catalogIdentityVerified(rows){
+ const items=Array.isArray(rows)?rows:[];
+ for(const item of items)item.identity_verified=false;
+ for(let start=0;start<items.length;start+=40){
+  const batch=items.slice(start,start+40).map(item=>item.listingId||item.id).filter(Boolean);
+  if(!batch.length)continue;
+  try{
+   const response=await fetch(catalogBase+'/rest/v1/rpc/sc_catalog_identity_verified',{method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:batch})});
+   if(!response.ok)continue;
+   const verified=new Map((await response.json()).map(row=>[row.listing_id,row.identity_verified===true]));
+   for(const item of items){const id=item.listingId||item.id;if(verified.has(id))item.identity_verified=verified.get(id);}
+  }catch{}
+ }
+ return items;
+}
+window.scCatalogIdentityVerified=catalogIdentityVerified;
 
 function catalogDistanceKm(from,to){
  const radians=degrees=>degrees*Math.PI/180;
@@ -108,13 +159,15 @@ function catalogDistanceLabel(km){
  const guidance=catalogNode('p','sc-nearby-guidance');guidance.setAttribute('role','status');
  nearbyControls.append(nearby,radiusLabel,refresh,guidance);
  section.append(form,catalogNode('p','sc-catalog-status','Alguns filtros estão temporariamente indisponíveis por privacidade.'),nearbyControls,catalogNode('h2','','Explorar perfis'),status,results,more);
+ const searchHeading=host.querySelector('.sc-explore-heading');
+ section.prepend(searchHeading);
  host.append(section);
  const option=(name,value)=>new Option(name,value);
  const reset=(select,label,disabled=false)=>{select.replaceChildren(option(label,''));select.disabled=disabled};
- reset(state,'Selecione o estado');
+ reset(state,'Selecione');
  for(const [code,name] of [...brazilianStates].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR')))state.add(option(name,code));
- reset(city,'Selecione um estado',true);
- reset(neighborhood,'Selecione uma cidade',true);
+ reset(city,'Escolha a UF',true);
+ reset(neighborhood,'Escolha a cidade',true);
  const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
  const municipalityCache=new Map();
  const centersCache=new Map();
@@ -129,11 +182,11 @@ function catalogDistanceLabel(km){
   }
   return centersCache.get(code);
  }
- function clearNearby(){
+ function clearNearby(searchAgain=true){
   locationRequest++;position=null;nearbyRows=[];
   nearby.disabled=false;nearby.textContent='Perto de mim';
   nearby.setAttribute('aria-pressed','false');radiusLabel.hidden=true;guidance.textContent='';
-  search();
+  if(searchAgain)search();
  }
  nearby.addEventListener('click',()=>{
   if(position){clearNearby();return}
@@ -167,65 +220,65 @@ function catalogDistanceLabel(km){
  let locationSequence=0;
  state.addEventListener('change',async()=>{
   const sequence=++locationSequence,code=state.value;
-  reset(city,code?'Carregando cidades…':'Selecione um estado',true);
-  reset(neighborhood,'Selecione uma cidade',true);
+  reset(city,code?'Carregando cidades…':'Escolha a UF',true);
+  reset(neighborhood,'Escolha a cidade',true);
   if(!code)return;
   const [official,local]=await Promise.allSettled([municipalities(code),available(code)]);
   if(sequence!==locationSequence)return;
   const choices=new Map();
   for(const name of official.value||[])choices.set(normalize(name),name);
   for(const item of local.value||[])choices.set(normalize(item.city),item.city);
-  reset(city,'Todas as cidades',!choices.size);
+  reset(city,choices.size?'Selecione':'Sem cidades',!choices.size);
   for(const name of [...choices.values()].sort((a,b)=>a.localeCompare(b,'pt-BR')))city.add(option(name,name));
   if(official.status==='rejected')status.textContent='Lista do IBGE indisponível. A cidade mostra as opções com anúncios publicados.';
   else status.textContent='';
  });
  city.addEventListener('change',async()=>{
   const sequence=++locationSequence,town=city.value;
-  reset(neighborhood,town?'Carregando bairros…':'Selecione uma cidade',true);
+  reset(neighborhood,town?'Carregando bairros…':'Escolha a cidade',true);
   if(!town)return;
   try{
    const data=await available(state.value,town);
    if(sequence!==locationSequence)return;
    const names=[...new Set(data.map(item=>item.neighborhood).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
-   reset(neighborhood,names.length?'Todos os bairros':'Sem bairros cadastrados',!names.length);
+   reset(neighborhood,names.length?'Todos':'Sem bairros cadastrados',!names.length);
    for(const name of names)neighborhood.add(option(name,name));
   }catch {if(sequence===locationSequence)reset(neighborhood,'Bairros indisponíveis',true)}
  });
 
  const groups=new Map();
  const presenceBadges=new Map(),showcaseBadges=new Map(),showcaseProfiles=new Map();
- function renderHomeOnline(){
-  const list=document.getElementById('scHomeOnlineList');
-  if(!list)return;
-  const online=[...showcaseProfiles.values()].filter(item=>showcaseBadges.get(item.id)?.classList.contains('is-online'));
-  const links=online.map(item=>{
-   const link=catalogNode('a','sc-home-online-profile');
-   link.href='#/perfil/'+item.id;
-   link.append(catalogPhoto(item),catalogNode('span','',catalogName(item)));
-   return link;
-  });
-  list.replaceChildren(...links);
-  const secondary=document.getElementById('scHomeOnlineSecondary');
-  if(secondary)secondary.hidden=!links.length;
+ // Keep the backend's original ranking as the tie-breaker across refreshes.
+ const initialRank=new WeakMap();
+ function orderShowcase(){
+  for(const id of ['scHomeFeaturedProfiles','scHomeProfiles']){
+   const grid=document.getElementById(id);
+   if(!grid)continue;
+   const cards=Array.from(grid.children);
+   const priority=new Map(cards.map(card=>[card,card.querySelector('.sc-card-presence.is-online')?0:1]));
+   cards.sort((a,b)=>priority.get(a)-priority.get(b)||initialRank.get(a)-initialRank.get(b));
+   const active=document.activeElement;
+   const restore=grid.contains(active);
+   cards.forEach((card,index)=>{
+    if(grid.children[index]!==card)grid.insertBefore(card,grid.children[index]);
+   });
+   if(restore&&document.activeElement!==active)active.focus({preventScroll:true});
+  }
  }
- let homeLiveRevision=0;
- async function refreshHomeLive(){
+ function renderHomeOnline(){
+  orderShowcase();
   const output=document.getElementById('scHomeLiveCount');
   if(!output)return;
-  const revision=++homeLiveRevision;
-  try{
-   const active=await window.scPublicLiveListings?.();
-   if(revision!==homeLiveRevision)return;
-   if(!(active instanceof Set))throw Error('Consulta indisponível');
-   const count=active.size;
-   output.textContent=count===0?'Nenhuma câmera ao vivo agora':count===1?'1 câmera ao vivo agora':count+' câmeras ao vivo agora';
-   output.dataset.state=count?'live':'empty';
-  }catch{
-   if(revision!==homeLiveRevision)return;
-   output.textContent='Disponibilidade das câmeras indisponível no momento.';
-   output.dataset.state='unavailable';
+  const badges=[...showcaseBadges.values()];
+  const online=badges.filter(badge=>badge.classList.contains('is-online')).length;
+  const unknown=badges.some(badge=>!badge.classList.contains('is-online')&&!badge.classList.contains('is-offline'));
+  if(unknown||!badges.length){
+   output.textContent=unknown?'Status online indisponível':'Nenhum perfil online na vitrine';
+   output.dataset.state=unknown?'unavailable':'empty';
+   return;
   }
+  output.textContent=online===1?'1 pessoa online na vitrine':online+' pessoas online na vitrine';
+  output.dataset.state=online?'live':'empty';
  }
  let presenceRevision=0;
  async function refreshPresence(){
@@ -242,18 +295,24 @@ function catalogDistanceLabel(km){
     if(!response.ok)throw Error('Presença indisponível');
     const states=await response.json();
     if(revision!==presenceRevision)return;
-    for(const {listing_id,is_online} of states){
+    const reported=new Map(states.map(row=>[row.listing_id,row.is_online]));
+    for(const listing_id of batch){
+     const is_online=reported.get(listing_id);
      for(const badge of [presenceBadges.get(listing_id),showcaseBadges.get(listing_id)]){
+     if(badge&&typeof is_online!=='boolean'){
+      badge.textContent='Status indisponível';badge.classList.remove('is-online','is-offline');continue;
+     }
      if(badge){badge.textContent=is_online?'Online':'Offline';badge.classList.toggle('is-online',is_online);badge.classList.toggle('is-offline',!is_online)}
      }
     }
    }catch {if(revision===presenceRevision)for(const id of batch)for(const badge of [presenceBadges.get(id),showcaseBadges.get(id)]){if(badge){badge.textContent='Status indisponível';badge.classList.remove('is-online','is-offline')}}}
   }
-  if(revision===presenceRevision&&showcaseProfiles.size)renderHomeOnline();
+  if(revision===presenceRevision)renderHomeOnline();
  }
  const refreshVisiblePresence=()=>{
-  if(document.visibilityState==='visible'&&(!host.closest('.hidden')||!document.getElementById('home')?.classList.contains('hidden'))&&!document.body.classList.contains('sc-workspace-route')){void refreshHomeLive();void refreshPresence();}
+  if(document.visibilityState==='visible'&&(!host.closest('.hidden')||!document.getElementById('home')?.classList.contains('hidden'))&&!document.body.classList.contains('sc-workspace-route')){void refreshPresence();}
  };
+ window.addEventListener('hashchange',refreshVisiblePresence);
  setInterval(refreshVisiblePresence,45000);
  document.addEventListener('visibilitychange',refreshVisiblePresence);
  function addProfile(item){
@@ -271,25 +330,23 @@ function catalogDistanceLabel(km){
  function profileCard(item,badges,showcase=false){
   const card=catalogNode('article','sc-real-card');
   const photo=catalogPhoto(item);
-  const verified=catalogNode('span','sc-card-verified','✔');
-  verified.setAttribute('role','img');
-  verified.setAttribute('aria-label','Perfil verificado');
-  verified.title='Perfil verificado';
-  photo.append(verified);
   const caption=catalogNode('div','sc-card-caption');
-  const district=[item.neighborhood?.trim()||'Bairro não informado',item.state_code].filter(Boolean).join(' ');
+  const district=[item.neighborhood?.trim()||item.city?.trim()||'Bairro não informado',item.state_code].filter(Boolean).join(' ');
   const badge=catalogNode('span','sc-card-presence','Consultando status…');
   badges.set(item.id,badge);
   const distance=Number.isFinite(item.distanceKm)?'≈ '+catalogDistanceLabel(item.distanceKm):'';
   caption.append(catalogNode('strong','',catalogName(item)),catalogNode('span','sc-card-location',district),badge);
   if(distance)caption.append(catalogNode('span','sc-card-distance',distance));
+  appendIdentityCheck(caption.querySelector('strong'),item);
   if(showcase){
+   initialRank.set(card,showcaseProfiles.size);
+   caption.querySelector('.sc-card-location').textContent=[item.neighborhood?.trim()||item.city?.trim(),item.state_code].filter(Boolean).join(' · ')||'Local não informado';
    const link=catalogNode('a','sc-home-card-link');
    link.href='#/perfil/'+item.id;
    const position=item.home_featured_position;
-   if(Number.isInteger(position)&&position>=1&&position<=20){
-    const rank=catalogNode('span','sc-home-featured-label','♛ '+position);
-    rank.setAttribute('aria-label','Destaque '+position);
+   if(Number.isInteger(position)&&position>=1&&position<=100){
+    const rank=catalogNode('span','sc-home-featured-label','Destaque');
+    rank.setAttribute('aria-label','Perfil em destaque');
     photo.append(rank);
    }
    const live=catalogNode('span','sc-home-card-live hidden','◉ Ao vivo');
@@ -299,11 +356,11 @@ function catalogDistanceLabel(km){
    card.append(link);
    return card;
   }
-  const link=catalogNode('a','sc-card-link','Ver perfil');
+  const link=catalogNode('a','sc-result-link');
   link.href='#/perfil/'+item.id;
   link.setAttribute('aria-label','Ver perfil de '+item.stage_name);
   const live=catalogLiveLink(item.id);live.dataset.liveListing=item.id;
-  card.append(photo,caption,link,live);return card;
+  link.append(photo,caption);card.append(link,live);return card;
  }
  let filters={},offset=0,searchSequence=0;
  async function findNearby(filters,sequence,origin){
@@ -311,7 +368,7 @@ function catalogDistanceLabel(km){
   let pageOffset=0;
   while(sequence===searchSequence){
    const page=await catalogRequest('sc_public_listings',{
-    select:'id,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'id.asc',limit:500,offset:pageOffset,...filters
+    select:'id,published,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'id.asc',limit:500,offset:pageOffset,...filters
    });
    rows.push(...page);
    if(page.length<500)break;
@@ -366,8 +423,10 @@ function catalogDistanceLabel(km){
    }
    if(sequence!==searchSequence)return;
    const rows=position?nearbyRows.slice(offset,offset+41):await catalogRequest('sc_public_listings',{
-    select:'id,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:41,offset,...filters
+    select:'id,published,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:41,offset,...filters
    });
+   if(sequence!==searchSequence)return;
+   await catalogIdentityVerified(rows.slice(0,40));
    if(sequence!==searchSequence)return;
    for(const item of rows.slice(0,40))addProfile(item);
    refreshPresence();
@@ -379,13 +438,16 @@ function catalogDistanceLabel(km){
  const homeSearch=document.getElementById('scHomeSearch');
  function placeSearch(){
   if(homeSearch&&(!location.hash||location.hash==='#inicio'))homeSearch.append(form);
-  else section.prepend(form);
+  else searchHeading.after(form);
  }
  window.addEventListener('hashchange',placeSearch);
  placeSearch();
  form.addEventListener('submit',event=>{
   event.preventDefault();
   if(!state.value||!city.value||!form.reportValidity())return;
+  if(form.parentElement===homeSearch&&window.matchMedia('(max-width:680px)').matches){
+   nameInput.value='';bodyType.value='';clearNearby(false);
+  }
   if(location.hash!=='#explorar')location.hash='#explorar';
   void search();
  });
@@ -400,26 +462,48 @@ function catalogDistanceLabel(km){
   const more=document.getElementById('scHomeMore');
   if(!grid||!featured||!feedback||!more)return;
   const pageSize=40;
-  const fields='id,stage_name,displayed_age,state_code,city,neighborhood';
+  const fields='id,published,stage_name,displayed_age,state_code,city,neighborhood';
   const shown=new Set();
   let nextOffset=0;
+  const nextFeatured=catalogNode('button','sc-nav-action','Mais destaques')
+  nextFeatured.type='button'
+  nextFeatured.hidden=true
+  featured.after(nextFeatured)
+  const displayed=new Set()
+  let featuredOffset=0
   async function loadFeatured(){
-   const rows=await catalogRequest('sc_public_listings',{
-    select:fields+',home_featured_position',published:'eq.true',home_featured_position:'not.is.null',or:'(home_featured_until.is.null,home_featured_until.gt.'+new Date().toISOString()+')',order:'home_featured_position.asc',limit:20
-   });
-   for(const item of rows){
-    showcaseProfiles.set(item.id,item);
-    featured.append(profileCard(item,showcaseBadges,true));
-   }
-   if(featuredStatus)featuredStatus.textContent=rows.length?'':'Nenhum destaque ativo no momento.';
-   if(rows.length)void refreshPresence();
+   nextFeatured.disabled=true
+   try{
+    const query=window.scClient.rpc('sc_public_home_featured')
+    const {data:slots,error}=await query.range(featuredOffset,featuredOffset+20)
+    if(error||!Array.isArray(slots))throw Error('Destaques indisponíveis')
+    const batch=slots.slice(0,20)
+    const items=batch.length?await catalogRequest('sc_public_listings',{
+     select:fields+',home_featured_position',published:'eq.true',id:'in.('+batch.map(x=>x.listing_id).join(',')+')'
+    }):[]
+    await catalogIdentityVerified(items)
+    const byId=new Map(items.map(item=>[item.id,item]))
+    for(const slot of batch){
+     const item=byId.get(slot.listing_id)
+     if(!item||displayed.has(item.id))continue
+     displayed.add(item.id)
+     showcaseProfiles.set(item.id,item)
+     featured.append(profileCard(item,showcaseBadges,true))
+    }
+    featuredOffset+=batch.length
+    nextFeatured.hidden=slots.length<=20
+    if(featuredStatus)featuredStatus.textContent=displayed.size?'':'Nenhum destaque ativo no momento.'
+    if(items.length)void refreshPresence()
+   }finally{nextFeatured.disabled=false}
   }
+  nextFeatured.onclick=()=>loadFeatured().catch(()=>{if(featuredStatus)featuredStatus.textContent='Falha ao consultar as próximas vagas.'})
   async function loadRegular(){
    more.disabled=true;
    try{
     const rows=await catalogRequest('sc_public_listings',{
      select:fields,published:'eq.true',or:'(home_featured_position.is.null,home_featured_until.lte.'+new Date().toISOString()+')',order:'published_at.desc,id.asc',offset:nextOffset,limit:pageSize+1
     });
+    await catalogIdentityVerified(rows.slice(0,pageSize));
     for(const item of rows.slice(0,pageSize)){
      if(shown.has(item.id))continue;
      showcaseProfiles.set(item.id,item);
@@ -447,7 +531,7 @@ function catalogDistanceLabel(km){
  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
  const page=catalogNode('section','sc-real-section hidden');page.id='scRealProfilePage';
  page.setAttribute('aria-label','Perfil do acompanhante');
- const back=catalogNode('a','sc-nav-action','Voltar');back.href='#explorar';back.setAttribute('aria-label','Voltar à pesquisa');
+ const back=document.querySelector('#scSiteHeader .sc-profile-back');
  const header=catalogNode('div','sc-profile-header');
  const portrait=catalogNode('div','sc-profile-portrait');
  const identity=catalogNode('div','sc-profile-identity');
@@ -455,7 +539,7 @@ function catalogDistanceLabel(km){
  const highlight=catalogNode('span','sc-profile-highlight');highlight.hidden=true;
  const verified=catalogNode('span','sc-profile-verified','✔ Perfil verificado');
  const titleRow=catalogNode('div','sc-profile-title-row');
- const identityVerified=catalogNode('span','sc-profile-identity-check','✓');
+ const identityVerified=catalogNode('span','sc-profile-identity-check');
  identityVerified.hidden=true;identityVerified.setAttribute('aria-label','Perfil verificado');identityVerified.title='Perfil verificado';identityVerified.setAttribute('role','img');
  titleRow.append(heading,identityVerified);
  const city=catalogNode('p','sc-profile-location');
@@ -466,18 +550,22 @@ function catalogDistanceLabel(km){
  const actions=catalogNode('div','sc-profile-actions');
  const chat=catalogNode('button','btn','Chamar no chat');
  const request=catalogNode('button','btn outline','Solicitar sala privada');
- const favorite=catalogNode('button','btn outline','☆ Favoritar');
+ const favorite=catalogNode('button','btn outline sc-favorite','Favoritar');
  for(const button of [chat,request,favorite])button.type='button';
  favorite.setAttribute('aria-pressed','false');
- actions.append(chat,request,favorite);
+ chat.classList.add('sc-chat');
+ request.className='sc-private';
+ const contacts=catalogNode('div','sc-external');
+ actions.append(chat,contacts,request);
+ identity.append(actions);
+ header.append(favorite);
  const feedback=catalogNode('p','sc-profile-feedback');feedback.setAttribute('role','status');
  const links=catalogNode('nav','sc-profile-sections');links.setAttribute('aria-label','Seções do perfil');
  const aboutLink=catalogNode('button','', 'Sobre');
  const photoLink=catalogNode('button','', 'Galeria');
  for(const button of [aboutLink,photoLink])button.type='button';
  const liveTab=catalogNode('a','sc-profile-section-link','Ao vivo');liveTab.href='#ao-vivo';
- const plansTab=catalogNode('a','sc-profile-section-link','Planos');plansTab.href='#planos';
- links.append(aboutLink,photoLink,liveTab,plansTab);
+ links.append(aboutLink,photoLink,liveTab);
  const about=catalogNode('section','sc-profile-about');
  const bio=catalogNode('p');
  const report=catalogNode('button','sc-profile-report','Denunciar anúncio');report.type='button';
@@ -486,40 +574,62 @@ function catalogDistanceLabel(km){
  const bodyChip=catalogNode('span','sc-profile-attribute');attributes.append(bodyChip);
  aboutIntro.append(catalogNode('h2','','Sobre mim'),bio,attributes);
  const trust=catalogNode('aside','sc-profile-trust');
- trust.append(verified,catalogNode('p','','Identidade confirmada pela plataforma.'));
+ trust.append(verified);
  const summary=catalogNode('div','sc-profile-summary');
  summary.append(aboutIntro,trust);
  const galleryPreview=catalogNode('section','sc-profile-gallery-preview');
  const galleryHeading=catalogNode('div','sc-profile-gallery-heading');
  const openGallery=catalogNode('button','sc-nav-action sc-profile-view-gallery','Ver galeria');openGallery.type='button';
- galleryHeading.append(catalogNode('h2','','Galeria'),openGallery);
+ const mediaCount=catalogNode('span','sc-media-count');
+ galleryHeading.append(catalogNode('h2','','Galeria'),mediaCount,openGallery);
  const galleryPreviewButton=catalogNode('button','sc-profile-preview-photo');galleryPreviewButton.type='button';galleryPreviewButton.setAttribute('aria-label','Abrir foto principal na galeria');
- galleryPreview.append(galleryHeading,galleryPreviewButton);
+ galleryPreview.append(galleryPreviewButton,galleryHeading);
  const planCard=catalogNode('section','sc-profile-premium-card');
- const planIcon=catalogNode('span','sc-profile-diamond','◇');planIcon.setAttribute('aria-hidden','true');
+ about.classList.add('sc-profile-overview');
  const planCopy=catalogNode('div','sc-profile-premium-copy');planCopy.append(catalogNode('h2','','Acesso Premium'),catalogNode('p','','Conheça os planos e os recursos disponíveis.'));
  const planAction=catalogNode('a','btn','Conhecer planos');planAction.href='#planos';
- planCard.append(planIcon,planCopy,planAction);
- about.append(summary,galleryPreview,planCard,report);
+ planCard.append(planCopy,planAction);
+ about.append(summary,galleryPreview,planCard);
  const photoPanel=catalogNode('section','sc-profile-about');
  photoPanel.append(catalogNode('h2','','Galeria'));
  function showPhoto(show){
   if(!show)photoPanel.querySelectorAll('video').forEach(video=>video.pause());
   about.hidden=show;photoPanel.hidden=!show;
+  if(show)extras.openGallery();else extras.resetGallery();
   aboutLink.setAttribute('aria-pressed',String(!show));photoLink.setAttribute('aria-pressed',String(show));
  }
  aboutLink.onclick=()=>showPhoto(false);
  photoLink.onclick=()=>showPhoto(true);
  function openProfileGallery(){showPhoto(true);photoLink.focus()}
  openGallery.onclick=openProfileGallery;galleryPreviewButton.onclick=openProfileGallery;
- const extras=scProfileTools.publicProfile(page,about,photoPanel);
- page.append(back,header,actions,feedback,links,about,photoPanel,extras.comments);
+ const extras=scProfileTools.publicProfile(page,aboutIntro,photoPanel,contacts,mediaCount);
+ page.append(header,feedback,links,about,photoPanel,extras.comments,report);
  document.querySelector('main.container')?.append(page);
 
  let activeId,version=0,presenceTimer;
- let profileLive;
+ let liveRevision=0;
+ async function refreshLive(id,revision){
+  const check=++liveRevision;
+  let live=false;
+  try{live=(await window.scPublicLiveListings?.())?.has(id)===true}catch{}
+  if(check!==liveRevision||revision!==version)return;
+  liveTab.textContent=live?'Assistir ao vivo':'Ao vivo';
+  liveTab.onclick=live?event=>{
+   if(!window.scOpenPublicLive)return;
+   event.preventDefault();window.scOpenPublicLive(id);
+  }:null;
+ }
+ function availability(online){
+  const known=typeof online==='boolean';
+  presence.classList.toggle('is-online',online===true);
+  presence.classList.toggle('is-offline',online===false);
+  presence.textContent=known?(online?'Online agora':'Offline'):'Status indisponível';
+  request.hidden=!known;
+  request.disabled=!online;
+  request.textContent=online?'Solicitar sala privada':'Sala privada  |  Disponível quando online';
+ }
  async function refreshPresence(id,revision){
-  if(profileLive)void updateCatalogLive(new Map([[id,profileLive]]));
+  void refreshLive(id,revision);
   try{
    const response=await fetch(catalogBase+'/rest/v1/rpc/sc_catalog_online',{
     method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:[id]})
@@ -527,13 +637,12 @@ function catalogDistanceLabel(km){
    if(!response.ok)throw Error('Presença indisponível');
    const [entry]=await response.json();
    if(revision!==version)return;
-   presence.classList.toggle('is-online',entry?.is_online===true);
-   presence.textContent=entry?(entry.is_online?'Online agora':'Offline'):'';
-  }catch{if(revision===version){presence.classList.remove('is-online');presence.textContent='Status indisponível'}}
+   availability(entry?.is_online);
+  }catch{if(revision===version)availability(null)}
  }
  function showFavorite(saved){
   favorite.setAttribute('aria-pressed',String(saved));
-  favorite.textContent=saved?'★ Favoritado':'☆ Favoritar';
+  favorite.textContent=saved?'Favoritado':'Favoritar';
  }
  async function withUser(button,revision,operation){
   button.disabled=true;feedback.textContent='';
@@ -554,36 +663,47 @@ function catalogDistanceLabel(km){
  };
  window.scOpenRealListing=async(id)=>{
   if(!uuid.test(id)||id===activeId)return;
+  if(!activeId&&back){
+   const fromSearch=location.hash==='#explorar'||!document.getElementById('explorar')?.classList.contains('hidden');
+   back.href=fromSearch?'#explorar':'#inicio';
+   back.textContent=fromSearch?'Voltar à busca':'Voltar à vitrine';
+  }
   extras.clear();activeId=id;const revision=++version;
+  favorite.hidden=true;report.hidden=true;request.hidden=true;
+  liveTab.onclick=null;liveTab.textContent='Ao vivo';
+  page.classList.remove('sc-featured-profile');
+  photoPanel.querySelectorAll('video').forEach(video=>video.pause());
   clearInterval(presenceTimer);
   document.getElementById('home')?.classList.add('hidden');document.getElementById('profilePage')?.classList.add('hidden');
   page.classList.remove('hidden');heading.textContent='Carregando perfil…';
   city.textContent='';presence.textContent='';presence.classList.remove('is-online');feedback.textContent='';
   portrait.replaceChildren();photoPanel.querySelector('.sc-real-cover-frame')?.remove();galleryPreviewButton.replaceChildren();
- identityVerified.hidden=true;attributes.hidden=true;bodyChip.textContent='';
+ trust.hidden=identityVerified.hidden=true;attributes.hidden=true;bodyChip.textContent='';
   highlight.hidden=true;actions.hidden=true;links.hidden=true;about.hidden=true;photoPanel.hidden=true;
   const hash='#/perfil/'+id;if(location.hash!==hash)location.hash=hash;
   window.scrollTo(0,0);
   try{
    const [item]=await catalogRequest('sc_public_listings',{
-    select:'id,advertiser_id,stage_name,displayed_age,city,state_code,neighborhood,bio,body_type,home_featured_position,home_featured_until',published:'eq.true',id:'eq.'+id,limit:1
+    select:'id,published,advertiser_id,stage_name,displayed_age,city,state_code,neighborhood,bio,body_type,home_featured_position,home_featured_until',published:'eq.true',id:'eq.'+id,limit:1
    });
    if(revision!==version)return;
    if(!item){heading.textContent='Perfil não encontrado';return}
+   await catalogIdentityVerified([item]);
+   if(revision!==version)return;
    heading.textContent=catalogName(item);city.textContent=locationText(item);
    const position=item.home_featured_position;
-   const featured=Number.isInteger(position)&&position>=1&&position<=20&&
+   const featured=Number.isInteger(position)&&position>=1&&position<=100&&
     (!item.home_featured_until||Date.parse(item.home_featured_until)>Date.now());
    highlight.hidden=!featured;
-   highlight.textContent=featured?'♛ Destaque '+position:'';
+   highlight.textContent=featured?'Destaque':'';
+   page.classList.toggle('sc-featured-profile',featured);
    portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));extras.load(item);
    galleryPreviewButton.append(catalogPhoto(item));
-   identityVerified.hidden=false;
+   trust.hidden=identityVerified.hidden=!hasVerifiedIdentity(item);
    const bodyType=typeof item.body_type==='string'?item.body_type.trim():'';
    attributes.hidden=!bodyType;bodyChip.textContent=bodyType?'Tipo físico: '+bodyType:'';
    bio.textContent=item.bio||'Apresentação ainda não informada.';
-   profileLive?.remove();
-   profileLive=catalogLiveLink(item.id);actions.prepend(profileLive);
+   favorite.hidden=false;report.hidden=false;
    actions.hidden=false;links.hidden=false;showPhoto(false);
    chat.disabled=false;favorite.disabled=false;showFavorite(false);
    chat.onclick=()=>withUser(chat,revision,async(client,userId)=>{
@@ -595,21 +715,16 @@ function catalogDistanceLabel(km){
     if(revision===version)location.hash='#/assinante/mensagens';
    });
    favorite.onclick=()=>withUser(favorite,revision,async(client,userId)=>{
-    const table=client.from('sc_subscriber_favorites');
-    const saved=favorite.getAttribute('aria-pressed')==='true';
-    const {error}=await (saved?table.delete().eq('user_id',userId).eq('listing_id',id):
-     table.upsert({user_id:userId,listing_id:id},{onConflict:'user_id,listing_id',ignoreDuplicates:true}));
-    if(error)throw Error('Não foi possível atualizar os favoritos.');
-    if(revision===version)showFavorite(!saved);
+    const saved=await setCatalogFavorite(client,userId,id,favorite.getAttribute('aria-pressed')!=='true');
+    if(revision===version)showFavorite(saved);
    });
    request.onclick=()=>window.scRequestFromListing?.(item.id,request,item.advertiser_id);
    report.onclick=()=>window.scReportListing?.(id,report);
    const client=window.scClient;
    if(client)client.auth.getSession().then(async({data:{session}})=>{
     if(!session||revision!==version)return;
-    const {data}=await client.from('sc_subscriber_favorites').select('listing_id')
-     .eq('user_id',session.user.id).eq('listing_id',id).maybeSingle();
-    if(revision===version&&!favorite.disabled)showFavorite(!!data);
+    const {data,error}=await catalogFavorites(client,session.user.id);
+    if(!error&&revision===version&&!favorite.disabled)showFavorite(data.some(row=>row.listing_id===id));
    }).catch(()=>{});
    refreshPresence(id,revision);
    presenceTimer=setInterval(()=>{if(document.visibilityState==='visible')refreshPresence(id,revision)},45000);

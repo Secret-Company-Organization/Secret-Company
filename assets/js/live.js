@@ -118,6 +118,7 @@ async function connectMedia(endpoint,roomId,output,message,{host=false}={}){
   if(host){
    const camera=await room.localParticipant.setCameraEnabled(true,{facingMode:'user'});
    if(!camera?.track)throw Error('A câmera não foi publicada.');
+   if(change!==roomChange){await room.disconnect();return}
    await call('/v1/live/media/activate','POST',{roomId});
   }else{
    await room.startAudio().catch(()=>{});
@@ -213,6 +214,7 @@ const es=el('p','sc-live-status','');es.setAttribute('role','status');
 const publicRooms=el('div','sc-live-directory'),recentRooms=el('div','sc-live-directory'),privateRooms=el('div','sc-private-list');
 const directoryStatus=el('p','sc-live-status');directoryStatus.setAttribute('role','status');
 const endedFormatter=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+publicRooms.classList.add('sc-broadcasts');
 let directoryRun=0;
 function renderDirectory(target,items,active){
  target.replaceChildren();
@@ -231,7 +233,8 @@ function renderDirectory(target,items,active){
   imageFrame.append(photo);
   const info=el('div','sc-live-directory-info');
   const profile=el('a','sc-live-directory-name',item.name);profile.href='#/perfil/'+encodeURIComponent(item.listingId);
-  const state=el('span',active?'sc-live-tag sc-live-tag-active':'sc-live-tag',active?'Ao vivo':'Offline');
+  appendIdentityCheck(profile,item);
+  const state=el('span',active?'sc-live-tag sc-live-tag-active':'sc-live-tag',active?'Online':'Offline');
   info.append(state,profile);
   if(item.city)info.append(el('span','sc-live-directory-meta',item.city));
   if(!active&&item.endedAt)info.append(el('span','sc-live-directory-meta','Última transmissão · '+endedFormatter.format(new Date(item.endedAt))));
@@ -239,20 +242,48 @@ function renderDirectory(target,items,active){
   if(active){
    const watch=el('button','sc-live-directory-watch','Assistir');watch.type='button';
    watch.onclick=()=>window.scOpenPublicLive(item.listingId);
-   entry.append(watch);
+   const save=el('button','sc-live-save','♡ Favoritar');save.type='button';
+   save.onclick=async()=>{
+    save.disabled=true;
+    try{
+     const session=(await scClient?.auth.getSession())?.data.session;
+     if(!session){openAuth('assinante','login');return}
+     if(!await setCatalogFavorite(scClient,session.user.id,item.listingId,true))throw Error();
+     save.textContent='♥ Favoritado';
+    }catch{directoryStatus.textContent='Não foi possível favoritar o perfil.'}
+    finally{save.disabled=false}
+   };
+   entry.append(watch,save);
+  }else{
+   const contacts=el('div','sc-live-contacts');
+   contacts.dataset.listing=item.listingId;info.append(contacts);
   }
   target.append(entry);
  }
 }
+async function refreshContacts(run){
+ const session=(await scClient?.auth.getSession())?.data.session;
+ if(!session||run!==directoryRun)return;
+ const {data,error}=await scClient.rpc('sc_is_verified_subscriber');
+ if(error||data!==true||run!==directoryRun)return;
+ for(const host of recentRooms.querySelectorAll('.sc-live-contacts')){
+  if(run!==directoryRun)return;
+  const links=await scClient.rpc('sc_public_contact_links',{p_listing_id:host.dataset.listing});
+  if(!links.error&&run===directoryRun)scProfileTools.appendContacts(host,links.data||[]);
+ }
+}
 async function refreshDirectory(){
  const run=++directoryRun;
+ if(!publicRooms.childElementCount)directoryStatus.textContent='Carregando transmissões…';
  try{
   const response=await fetch(API+'/v1/live/public-directory');
   if(!response.ok)throw Error('Não foi possível carregar a programação ao vivo.');
   const directory=await response.json();
+  await window.scCatalogIdentityVerified?.([...(directory.active||[]),...(directory.recent||[])]);
   if(run!==directoryRun)return;
   renderDirectory(publicRooms,directory.active,true);
   renderDirectory(recentRooms,directory.recent,false);
+  if(directory.recent.length)void refreshContacts(run).catch(()=>{});
   directoryStatus.textContent='';
  }catch{
   if(run!==directoryRun)return;
@@ -319,7 +350,29 @@ function mountPrivateTimer(container,room,sdk){
   timer.remove();
  };
 }
-function showViewer(room,sdk,mode,listing){
+function mountContributions(parent,roomId,host){
+ const box=el('details','sc-fin')
+ box.append(el('summary','',host?'Contribuições recebidas':'Contribuir'))
+ const content=el('div','')
+ box.append(content)
+ parent.append(box)
+ let loaded=false
+ box.ontoggle=async()=>{
+  if(!box.open||loaded)return
+  loaded=true
+  content.textContent='Consultando…'
+  try{
+   const {roomContributions}=await import('./commercial-views.mjs?v=38')
+   content.replaceChildren()
+   await roomContributions(content,scClient,roomId,host)
+   if(!content.childElementCount&&!content.textContent)content.textContent='Contribuições indisponíveis.'
+  }catch{content.textContent='Contribuições indisponíveis.'}
+  if(host)loaded=false
+ }
+ return ()=>box.remove()
+}
+function showViewer(room,sdk,mode,listing,roomId){
+ const removeContributions=mountContributions(viewerControls,roomId,false)
  const isPublic=mode==='public';
  const removeChat=mountRoomChat(isPublic?viewerFrame:viewerStage,room,sdk,isPublic?viewerControls:null);
  const removeTimer=isPublic?null:mountPrivateTimer(viewerControls,room,sdk);
@@ -333,6 +386,7 @@ function showViewer(room,sdk,mode,listing){
  },close(){
   room.off(event,playback.syncSound);
   removeChat();
+  removeContributions();
   privateInvite?.remove();
   removeTimer?.();
   activeViewer=null;
@@ -349,7 +403,7 @@ async function joinViewer(roomId,mode,listing){
  es.textContent='Conectando à transmissão…';
  try{
   const connection=await connectMedia('/v1/live/media/join',roomId,viewerMedia,es);
-  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk,mode,listing);
+  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk,mode,listing,roomId);
  }catch(error){es.textContent=error.message}
 }
 const attend=(roomId,mode,listing)=>liveButton('Assistir',()=>joinViewer(roomId,mode,listing));
@@ -366,7 +420,7 @@ async function loadViewerRooms(promptLogin=false){
  try{
   const {data:{session}}=await scClient.auth.getSession();
   if(request!==roomListRequest)return;
-  if(!session){if(promptLogin||requestedListing)openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
+  if(!session){if(promptLogin)openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
   const eligibility=await call('/v1/live/eligibility');
   if(request!==roomListRequest)return;
   privateRooms.replaceChildren();
@@ -394,21 +448,21 @@ async function loadViewerRooms(promptLogin=false){
   }
  }catch(error){if(request===roomListRequest)es.textContent=error.message}
 }
-const refreshViewer=liveButton('Atualizar',async()=>{await Promise.all([refreshDirectory(),loadViewerRooms(true)])});
+const refreshViewer=liveButton('Atualizar',async()=>{await Promise.all([refreshDirectory(),loadViewerRooms()])});
 refreshViewer.classList.add('sc-nav-action');
 refreshViewer.setAttribute('aria-label','Atualizar salas e solicitações');
 const leave=liveButton('Sair da transmissão',async()=>{await disconnectMedia();es.textContent='Você saiu da sala.'});
 viewerControls.append(viewerSound,viewerZoom,leave);
 viewerStage.append(viewerFrame,viewerControls,viewerStatus);
 const publicHeading=el('div','sc-live-directory-heading');
-publicHeading.append(el('h2','','Transmitindo agora'),refreshViewer);
+publicHeading.append(el('h2','','Transmissões ao vivo'),refreshViewer);
 explorer.append(es,viewerStage,viewerDialog,publicHeading,directoryStatus,
  publicRooms,el('h2','','Transmissões recentes'),recentRooms,
  el('h2','','Minhas solicitações privadas'),privateRooms);
 const livePage=document.getElementById('ao-vivo');
 livePage?.append(explorer);
 window.addEventListener('pagehide',()=>{void disconnectMedia()});
-function loadVisibleRooms(){if(location.hash==='#ao-vivo'&&scClient)void loadViewerRooms();}
+function loadVisibleRooms(){if(location.hash==='#ao-vivo'&&scClient)void loadViewerRooms(Boolean(requestedListing));}
 let wasLive=false;
 function syncLivePage(){
  const visible=location.hash==='#ao-vivo';
@@ -416,11 +470,12 @@ function syncLivePage(){
  if(visible){
   document.getElementById('home')?.classList.add('hidden');
   document.getElementById('profilePage')?.classList.add('hidden');
-  document.title='Ao vivo | Secret Company';
+  document.title='Secret Life | Secret Company';
   if(!wasLive)window.scrollTo(0,0);
   void refreshDirectory();
   loadVisibleRooms();
  }else if(wasLive){
+  ++directoryRun;recentRooms.replaceChildren();publicRooms.replaceChildren();
   requestedListing=null;
   ++roomListRequest;
   if(!location.hash||['#inicio','#planos'].includes(location.hash))window.showHome?.();
@@ -432,9 +487,13 @@ window.addEventListener('sc:live-login-complete',loadVisibleRooms);
 setInterval(()=>{if(location.hash==='#ao-vivo'&&document.visibilityState==='visible')void refreshDirectory()},30000);
 syncLivePage();
 scClient?.auth.onAuthStateChange(event=>{
+ if(event==='SIGNED_IN'||event==='SIGNED_OUT'){
+  ++directoryRun;recentRooms.replaceChildren();publicRooms.replaceChildren();
+  setTimeout(()=>{if(location.hash==='#ao-vivo')void refreshDirectory()},0);
+ }
  if(event==='SIGNED_OUT'){
   ++roomListRequest;
-  publicRooms.replaceChildren();privateRooms.replaceChildren();
+  privateRooms.replaceChildren();
   if(location.hash==='#ao-vivo')es.textContent='Entre para consultar suas salas.';
   setTimeout(()=>{void disconnectMedia()},0);
  }
@@ -574,6 +633,7 @@ function showHost(room,sdk,roomId,mode){
  stageFeedback.textContent='';
  controls.replaceChildren(camera.button,microphone.button,turn,liveButton('Encerrar',()=>endRoom(roomId)));
  const isPublic=mode==='public';
+ const removeContributions=mountContributions(controls,roomId,true);
  const liveRequests=el('div','sc-live-private-inbox');
  if(isPublic){
   const feedback=el('p','sc-live-stage-feedback');feedback.setAttribute('role','status');
@@ -609,6 +669,7 @@ function showHost(room,sdk,roomId,mode){
  const removeChat=mountRoomChat(isPublic?hostFrame:stage,room,sdk,isPublic?controls:null);
  const removeTimer=isPublic?null:mountPrivateTimer(controls,room,sdk);
  activeHost={room,close(){
+  removeContributions();
   removeTimer?.();
   removeChat();
   for(const event of events)room.off(event,sync);
@@ -682,7 +743,13 @@ create.addEventListener('click',async()=>{
 });
 tab.addEventListener('click',load);
 window.scLoadLiveStudio=load;
-window.scCloseLiveStudio=()=>{if(mediaHost)void disconnectMedia()};
+window.scCloseLiveStudio=()=>{
+ loadVersion++
+ create.disabled=true
+ inbox.replaceChildren()
+ rooms.replaceChildren()
+ if(mediaHost)void disconnectMedia()
+};
 window.addEventListener('hashchange',()=>{
  if(!/^#\/?(acompanhante|anunciante)(?:\/|$)/.test(location.hash))window.scCloseLiveStudio();
  if(location.hash!=='#ao-vivo'&&!mediaHost)void disconnectMedia();
