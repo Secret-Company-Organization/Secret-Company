@@ -33,6 +33,10 @@ async function verified(id) {
 }
 async function advertiserEligible(id) {
  if (!(await verified(id))) return false;
+ // Ordem 25: sem assinatura/campanha/Destaque vigente a anfitriã não transmite em nenhuma modalidade
+ // (criação, início, retomada, token de publicação e novas sessões pagas). Fail-closed em erro.
+ const { data: enabled, error: enabledError } = await db.rpc('sc_live_host_enabled', { p_user: id });
+ if (enabledError || enabled !== true) return false;
  const { data, error } = await db.from('advertiser_applications').select('status').eq('user_id', id).eq('status','approved').limit(1);
  if (error) throw error;
  return data.length > 0;
@@ -537,6 +541,22 @@ async function expireMediaRooms(){
   }
  }finally{sweeping=false}
 }
+// Ordem 25: direito expirado durante a transmissão → encerra com segurança (cobrança para pois
+// sc_charge_private_broadcast_minute recusa anfitriã sem direito; ledger legítimo permanece).
+async function endLapsedHostRooms(){
+ const {data,error}=await db.rpc('sc_live_lapsed_active_rooms');
+ if(error)throw error;
+ for(const row of data||[]){
+  try{
+   const {data:room,error:roomError}=await db.from('sc_live_rooms').select(roomFields).eq('id',row.id).maybeSingle();
+   if(roomError)throw roomError;
+   if(room&&activeRoomStates.includes(room.status))await endRoom(room,room.advertiser_id);
+   else if(room&&room.status==='paused')await db.from('sc_live_rooms').update({status:'ended',ended_at:new Date().toISOString()}).eq('id',room.id).eq('status','paused');
+  }catch(error){console.error('Secret Live lapsed-host end failure',error.code||error.status||error.name)}
+ }
+}
+if(mediaEnabled)setInterval(()=>endLapsedHostRooms().catch(error=>console.error('Secret Live lapsed sweep',error.code||error.name)),15000).unref();
+if(mediaEnabled)setInterval(()=>db.rpc('sc_dispatch_subscription_notices').then(({error})=>{if(error)console.error('notice dispatch',error.code)}),3600000).unref();
 if(mediaEnabled)setInterval(()=>expireMediaRooms().catch(error=>console.error('Secret Live expiration',error.code||error.name)),15000).unref();
 
 http.createServer(async (req,res) => {

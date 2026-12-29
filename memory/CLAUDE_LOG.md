@@ -2121,3 +2121,12 @@ Referências: backend `9750758`, frontend `cb4cf1e` (Ordem 23 lida no `CODEX_LOG
   isoladamente em ordem ≡ replay completo (schema idêntico, 6154 linhas) — `verify-pending-migration-order.sh`.
 - **Relatório:** `docs/v37-release-report.md` (impedimentos técnicos × decisões comerciais); runbook v36 atualizado.
 - Não executado: backup/aplicação reais, provedor, ProntoID, valores, aprovação visual, validação no projeto hospedado.
+
+## Ordem 25 — modelo comercial de lançamento (2026-12-29)
+Escopo: backend + testes isolados; sem merge/deploy/migration em produção/cobrança real/ProntoID. Última instrução de Max prevalece (Fechamento > Ajuste final > Correção).
+Entregue: migration `20261231170000_order25_launch_commercial_model.sql`; seed isolado `scripts/ops/seed-commercial-config-isolated.sh` (recusa não-loopback/sem GUC/modo real);
+eligibilidade única (`sc_my_access_status`, `sc_entitlement`), campanha, Destaque por UF (100/UF, unicidade (UF,posição), quote/compra simulada, promo R$59,90), quotas públicas+privadas,
+carteira pago×bônus, contribuições, comissão 20/80, tarifas, saque (Pix verificado, reservas, SLA), bloqueios por assinatura vencida (triggers, wrappers de painel, RLS restritiva do chat, trigger de live),
+API (`advertiserEligible`+varredura de anfitriãs vencidas+avisos). Testes: Ordem 25 130/130; Ordem 22 72/72 (ajuste: zera bônus no truncate); contrato frontend 81 RPCs/0 incompat. (cb4cf1e e 57f7d4f);
+node 8/8 e 19/19; pendentes 18 ≡ replay. Contrato: `docs/v38-order25-commercial-launch-contract.md` (decisões abertas no §8).
+Bugs corrigidos no caminho: 42702 (colunas ambíguas — `#variable_conflict use_column`), generate_series(smallint) ambíguo, trigger copia UF do rascunho (testes fixam UF), `sc_listing_audit.action` só aceita published/unpublished.

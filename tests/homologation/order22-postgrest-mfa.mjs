@@ -190,7 +190,7 @@ ok('provedor real (adapter_ready) recusado em modo simulation', code(await rpc('
 ok('produção sem token de confirmação → 22023', code(await rpc('sc_admin_set_operating_mode', { p_mode: 'production' }, S)) === '22023');
 ok('produção com ledger simulado → 55000', code(await rpc('sc_admin_set_operating_mode', { p_mode: 'production', p_confirm: 'ENTER_PRODUCTION' }, S)) === '55000');
 console.log('  (limpando ledger simulado do stack local descartável para testar a virada)');
-sql(`truncate public.sc_refunds, public.sc_chargebacks, public.sc_webhook_events, public.sc_payment_intents, public.sc_payouts, public.sc_wallet_ledger cascade; update public.sc_wallet set balance_cents=0`);
+sql(`truncate public.sc_refunds, public.sc_chargebacks, public.sc_webhook_events, public.sc_payment_intents, public.sc_payouts, public.sc_wallet_ledger cascade; update public.sc_wallet set balance_cents=0, bonus_balance_cents=0`);
 r = await rpc('sc_admin_set_operating_mode', { p_mode: 'production', p_confirm: 'ENTER_PRODUCTION' }, S);
 ok('produção com ledger limpo → ok', r.status < 300, JSON.stringify(r.body));
 ok('em produção o checkout simulado é recusado (55000)', code(await rpc('sc_my_checkout_simulate', { p_purpose: 'wallet_topup', p_idempotency_key: 'prod-' + run, p_amount_cents: 100 }, sub.token)) === '55000');
