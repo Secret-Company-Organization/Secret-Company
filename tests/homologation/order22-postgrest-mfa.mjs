@@ -169,6 +169,19 @@ const rules = await rpc('sc_admin_list_discount_rules', {}, S);
 ok('INCOMPATIBILIDADE (para a Ordem 23): sc_admin_list_discount_rules.id é uuid (string), mas o painel valida id como "number"', typeof rules.body?.[0]?.id === 'string' && (await rpc('sc_admin_set_discount_rule_active', { p_id: 1, p_active: false }, S)).status >= 400);
 ok('sc_admin_set_discount_rule_active com o uuid real funciona', (await rpc('sc_admin_set_discount_rule_active', { p_id: rules.body[0].id, p_active: false }, S)).status < 300);
 
+console.log('== Ordem 24 — UF do próprio anúncio no preço regional (nunca do cliente)');
+await rpc('sc_admin_set_pricing', { p_tier: 'basico', p_period_days: 30, p_price_cents: 4000 }, S);
+await rpc('sc_admin_set_pricing', { p_tier: 'basico', p_period_days: 30, p_price_cents: 3000, p_state_code: 'SP' }, S);
+const qb = (t) => rpc('sc_my_checkout_quote', { p_purpose: 'subscription', p_tier: 'basico', p_period_days: 30 }, t);
+sql(`update public.sc_public_listings set state_code='PR' where id='${listing}'`);
+ok('UF sem regra regional (PR) → preço nacional 4000', (await qb(adv.token)).body?.[0]?.final_cents === 4000);
+sql(`update public.sc_public_listings set state_code='SP' where id='${listing}'`);
+ok('UF do anúncio (SP) → regra estadual 3000', (await qb(adv.token)).body?.[0]?.final_cents === 3000);
+ok('usuário sem anúncio (sem UF) → nacional 4000, nunca assume UF', (await qb(sub.token)).body?.[0]?.final_cents === 4000);
+ok('cliente não consegue informar UF (parâmetro inexistente na RPC)', (await rpc('sc_my_checkout_quote', { p_purpose: 'subscription', p_tier: 'basico', p_period_days: 30, p_state_code: 'SP' }, sub.token)).status >= 400);
+const ufC = await rpc('sc_my_checkout_simulate', { p_purpose: 'subscription', p_idempotency_key: 'uf-' + run, p_tier: 'basico', p_period_days: 30 }, adv.token);
+ok('checkout cobra o valor estadual e congela na intenção', sql(`select amount_cents from sc_payment_intents where id='${ufC.body}'`) === '3000');
+
 console.log('== Ordem 22 — isolamento simulado × real, rotas bloqueadas');
 r = await rpc('sc_admin_financial_segregation_report', {}, S);
 ok('relatório separa simulado de real (nenhuma linha real)', r.body?.length > 0 && r.body.every((x) => x.origin === 'simulated'), JSON.stringify(r.body));

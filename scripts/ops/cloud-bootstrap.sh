@@ -20,3 +20,7 @@ echo "supabase CLI $($SB --version) | docker $(docker --version | cut -d' ' -f3 
 "$SB" start -x studio,imgproxy,vector,logflare,edge-runtime,inbucket,postgres-meta,mailpit 2>&1 | tail -3
 echo "stack local no ar: API http://127.0.0.1:54321 | DB postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 echo "export SUPABASE_BIN=$SB   # para scripts/ops/rehearse-deploy-backup-restore.sh"
+# Sonda de saúde do GoTrue: loopback NUNCA deve passar por proxy. Um 403 aqui vem do proxy do sandbox
+# (HTTP(S)_PROXY sem 127.0.0.1 em NO_PROXY), não do GoTrue — ver docs/v37-release-report.md §2.
+code=$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' http://127.0.0.1:54321/auth/v1/health -H 'apikey: x' || true)
+[ "$code" = 200 ] && echo "GoTrue saudável (HTTP 200, sonda direta)" || echo "AVISO: sonda GoTrue HTTP $code — se 403, o tráfego de loopback está passando pelo proxy; use NO_PROXY=127.0.0.1,localhost"
