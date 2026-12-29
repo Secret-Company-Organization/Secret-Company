@@ -595,7 +595,7 @@ function catalogDistanceLabel(km){
  function showPhoto(show){
   if(!show)photoPanel.querySelectorAll('video').forEach(video=>video.pause());
   about.hidden=show;photoPanel.hidden=!show;
-  if(show)extras.openGallery();
+  if(show)extras.openGallery();else extras.resetGallery();
   aboutLink.setAttribute('aria-pressed',String(!show));photoLink.setAttribute('aria-pressed',String(show));
  }
  aboutLink.onclick=()=>showPhoto(false);

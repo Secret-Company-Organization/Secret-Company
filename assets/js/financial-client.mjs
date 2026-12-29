@@ -1,4 +1,4 @@
-// Financeiro V38 • contrato 1a77801
+// Financeiro V38 • contrato 4a93713
 const messages = {
   '53400':'As vagas em sua UF acabaram. Consulte novamente.',
   '23505':'Posição ocupada. Consulte a disponibilidade novamente.',
@@ -28,6 +28,8 @@ const required = v => typeof v === 'string' && !!v.trim() && v.length <= 300
 const boolean = v => typeof v === 'boolean'
 const nonnegative=n=>n===0||positive(n)
 const fields = {
+  review:uuid,cancel:boolean,source:required,year:v=>Number.isInteger(v)&&v>=1000&&v<=9999,
+  day:v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().startsWith(v),
   modality:v=>['public_room','private_individual'].includes(v),rate_cents:nonnegative,
   channel:v=>['whatsapp','telegram'].includes(v),consent:v=>v===false,
   promo:boolean,room_id:uuid,approve:boolean,blocks_all:boolean,hold:uuid,payout:uuid,
@@ -71,6 +73,7 @@ const fields = {
 }
 // O nome da operação nunca é encaminhado sem conferir a lista. O sufixo ? mantém o default SQL.
 const reads = {
+  sc_my_financial_channel:[],sc_public_business_holidays:['year?'],sc_admin_featured_refund_reviews:['status?'],
   sc_my_access_status:[],sc_my_campaign_status:[],sc_my_media_quota_v2:[],
   sc_my_featured_quote:['level','period_days','promo?'],sc_wallet_breakdown:[],
   sc_public_contribution_options:[],sc_my_contribution_receipts:['limit?'],
@@ -101,6 +104,9 @@ const reads = {
 }
 // Escritas permitidas apenas no laboratório local.
 const simulations = {
+  sc_admin_set_business_holiday:['day','name','source','active'],
+  sc_admin_set_withdrawal_provider:['name','provider_fee_cents'],
+  sc_admin_resolve_featured_refund_review:['review','cancel','note?'],
   sc_set_advertiser_contact_consent:['channel','consent'],
   sc_my_featured_checkout_simulate:['level','period_days','idempotency_key','promo?'],
   sc_send_contribution:['room_id','amount_cents','idempotency_key'],sc_my_withdraw_ad:[],
@@ -160,7 +166,11 @@ function params(schema, input, name) {
     const key = field.replace(/\?$/, '')
     if (!Object.hasOwn(input,key) && field.endsWith('?')) continue
     const value = input[key]
-    const validate = name==='sc_admin_preview_commission' && key==='scope'
+    const validate = name==='sc_admin_featured_refund_reviews'&&key==='status'
+      ? v=>['open','cancelled','dismissed'].includes(v)
+      : name==='sc_admin_set_withdrawal_provider'&&key==='name'
+      ? v=>v===''||required(v)
+      : name==='sc_admin_preview_commission' && key==='scope'
       ? v=>['contribution','live_minute'].includes(v)
       : name==='sc_admin_set_featured_level_position' && key==='position'
       ? v=>positive(v)&&v<=20
@@ -181,6 +191,7 @@ function params(schema, input, name) {
       ? !!args.p_tier && !!args.p_period_days && !args.p_amount_cents && !args.p_package_slug
       : !args.p_tier && !args.p_period_days && (args.p_package_slug ? !args.p_amount_cents : manual))
   }else if (args.p_purpose) requireValid((args.p_purpose === 'subscription') === !!args.p_metadata)
+  if(name==='sc_admin_set_withdrawal_provider'&&!args.p_name)requireValid(args.p_provider_fee_cents===0)
   if(name==='sc_admin_set_live_modality_rate')requireValid(args.p_modality==='public_room'?args.p_rate_cents===0:positive(args.p_rate_cents))
   if(name==='sc_admin_set_launch_campaign'||name==='sc_admin_set_featured_promo'){
     requireValid(!args.p_enabled&&Date.parse(args.p_starts_at)<Date.parse(args.p_ends_at))

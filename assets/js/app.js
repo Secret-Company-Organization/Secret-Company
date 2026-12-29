@@ -884,18 +884,18 @@ function renderGalleryPreview(parent,item,onReady=()=>{}){
 async function loadPrivateGallery(userId){
  const list=document.getElementById('galleryPrivateList'),message=document.getElementById('galleryMessage');
  const {data,error}=await scClient.from('advertiser_media')
-  .select('id,storage_path,media_type,review_status,display_order,is_cover')
+  .select('id,storage_path,media_type,review_status,display_order,is_cover,visibility')
   .eq('user_id',userId).order('display_order').order('created_at',{ascending:false});
  list.replaceChildren();
  if(error){message.textContent='Galeria indisponível: '+error.message;return}
- message.textContent=data.length?data.length+' arquivo(s) na galeria privada.':'Nenhum arquivo enviado.';
+ message.textContent=data.length?data.length+' arquivo(s) na galeria.':'Nenhum arquivo enviado.';
  for(const [index,item] of data.entries()){
   const card=document.createElement('article');card.className='sc-gallery-item';
-  const title=document.createElement('p');title.textContent=galleryLabels[item.media_type]+' · '+galleryStatuses[item.review_status];
+  const title=document.createElement('p');title.textContent=galleryLabels[item.media_type]+' · '+galleryStatuses[item.review_status]+(item.visibility==='private'?' · Privada':' · Pública');
   card.append(title);
   renderGalleryPreview(card,item);
   const controls=document.createElement('div');controls.className='sc-gallery-actions';
-  if(item.media_type==='image'){
+  if(item.media_type==='image'&&item.visibility==='public'){
    const cover=galleryAction(item.is_cover?'Foto principal ✓':'Definir principal',()=>setGalleryCover(item.id));
    cover.disabled=!!item.is_cover;controls.append(cover);
   }
@@ -918,6 +918,9 @@ async function uploadAdvertiserMedia(){
  const format=Object.hasOwn(galleryFormats,mime)&&galleryFormats[mime];
  if(!format||!file.size||file.size>galleryMaxBytes){message.textContent='Selecione um formato aceito com até 5 MB.';return}
  const [kind,extension]=format;
+ const visibility=document.getElementById('galleryVisibility').value;
+ if(!visibility){message.textContent='Escolha a visibilidade do arquivo.';return}
+ if(visibility==='private'&&kind==='audio'){message.textContent='A galeria privada aceita somente fotos e vídeos.';return}
  button.disabled=true;input.disabled=true;message.textContent='Enviando arquivo…';
  try{
   const {data:{user},error:authError}=await scClient.auth.getUser();
@@ -927,12 +930,12 @@ async function uploadAdvertiserMedia(){
   const {error:uploadError}=await bucket.upload(path,file,{contentType:mime,upsert:false});
   if(uploadError)throw uploadError;
   const {error:metadataError}=await scClient.from('advertiser_media')
-   .insert({user_id:user.id,storage_path:path,mime_type:mime,media_type:kind});
+   .insert({user_id:user.id,storage_path:path,mime_type:mime,media_type:kind,visibility});
   if(metadataError){
    await bucket.remove([path]);
    throw metadataError;
   }
-  input.value='';
+  input.value='';document.getElementById('galleryVisibility').value='';
   await loadPrivateGallery(user.id);
   message.textContent='Arquivo enviado para análise.';
  }catch(error){message.textContent='Não foi possível enviar: '+error.message}

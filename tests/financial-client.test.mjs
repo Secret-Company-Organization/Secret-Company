@@ -171,3 +171,25 @@ test('V38: privacidade só revoga, ativação de campanha e nova modalidade recu
   await assert.rejects(setup({isolated:true,level:'aal1'}).call('sc_admin_verify_payout_destination',{user_id:id,approve:true}),{code:'MFA'})
   assert.deepEqual(calls,[])
 })
+
+test('Ordem 28 • canal pessoal e controles de conciliação, feriado e saque',async()=>{
+  const s=setup({isolated:true})
+  await assert.rejects(s.call('sc_my_financial_channel',{user_id:id}),{code:'22023'})
+  await s.call('sc_my_financial_channel')
+  const holiday={day:'2028-02-29',name:'Teste',source:'Local',active:true}
+  await assert.rejects(s.call('sc_admin_set_business_holiday',{...holiday,day:'2027-02-29'}),{code:'22023'})
+  await assert.rejects(s.call('sc_admin_set_withdrawal_provider',{name:'',provider_fee_cents:1}),{code:'22023'})
+  await assert.rejects(s.call('sc_admin_featured_refund_reviews',{status:'pending'}),{code:'22023'})
+  for(const [name,args] of [
+    ['sc_admin_set_business_holiday',holiday],
+    ['sc_admin_set_withdrawal_provider',{name:'',provider_fee_cents:0}],
+    ['sc_admin_resolve_featured_refund_review',{review:id,cancel:true,note:'Teste local'}]
+  ]){
+    s.level='aal1'
+    await assert.rejects(s.call(name,args),{code:'MFA'})
+    s.level='aal2'
+    await s.call(name,args)
+  }
+  assert.equal(s.calls.length,4)
+  assert.equal(s.calls.at(-1).args.p_cancel,true)
+})

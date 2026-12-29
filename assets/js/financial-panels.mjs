@@ -1,11 +1,11 @@
 import {balanceBreakdown,campaign,featured} from './commercial-views.mjs?v=38'
-import {createFinancialClient,FinancialError,local} from './financial-client.mjs?v=38'
+import {createFinancialClient,FinancialError,local} from './financial-client.mjs?v=38-28'
 
 const methods={sandbox:'Simulação',pix:'Pix',card:'Cartão',boleto:'Boleto'}
 const tiers={basico:'Básico',premium:'Premium',destaque:'Destaque'}
 const outcomes={succeeded:'Confirmado',failed:'Falhou',refunded:'Estornado',chargeback:'Chargeback'}
 const health={up:'Disponível',down:'Indisponível',unknown:'Sem verificação',degraded:'Instável'}
-const names={public_room:'Pública',private_individual:'Privada individual',public:"Pública",private:"Privada",verified:"Verificado",rejected:"Recusado",simulated:'Simulado',real:'Real',payment_intents_succeeded:'Pagamentos confirmados',
+const names={open:'Em análise',cancelled:'Contrato cancelado',dismissed:'Contrato mantido',lapsed:'Vencida',public_room:'Pública',private_individual:'Privada individual',public:"Pública",private:"Privada",verified:"Verificado",rejected:"Recusado",simulated:'Simulado',real:'Real',payment_intents_succeeded:'Pagamentos confirmados',
   refunds:'Estornos',payouts_net:'Repasses líquidos',...tiers,...outcomes,...health,gratuito:'Gratuito',active:'Ativo',pending:'Pendente',paid:'Pago',
   canceled:'Cancelado',expired:'Vencido',partially_refunded:'Estorno parcial',subscription:'Assinatura',
   topup:'Recarga',wallet_topup:'Recarga',private_call_charge:'Secret Life privado',private_call_payout:'Receita de transmissão',
@@ -33,7 +33,9 @@ const labels={
   outcome:'Resultado',expires_at:'Vigência até',immediate:'Imediato',since:'Desde',expired:'Assinaturas',gift_slug:'Presente'
 }
 Object.assign(labels,{
-  rules_active:'Regras ativas',rate_cents:'Tarifa por minuto',modality:'Modalidade',enabled:'Ativa',starts_at:'Início',ends_at:'Fim',capacity_per_uf:'Limite por UF',state:'UF',
+  review:'ID da conciliação',decision:'Decisão',account_state:'Assinatura',pending_payout:'Saque pendente',blocked:'Bloqueado',requested_at:'Solicitado em',
+  provider_name:'Provedor do saque',fee_cents:'Custo',day:'Data',year:'Ano',source:'Fonte',contract_id:'Contrato',
+  cumulative_cents:'Estorno acumulado',rules_active:'Regras ativas',rate_cents:'Tarifa por minuto',modality:'Modalidade',enabled:'Ativa',starts_at:'Início',ends_at:'Fim',capacity_per_uf:'Limite por UF',state:'UF',
   room_id:'Sala',promo:'Promoção',pos_from:'Primeira posição',pos_to:'Última posição',slot:'Posição',until:'Até',
   visibility:'Visibilidade',over_limit:'Acima da quota',max_private_photos:'Fotos privadas',max_private_videos:'Vídeos privados',
   pix_key_type:'Tipo de chave Pix',pix_key:'Chave Pix de teste',holder_name:'Titular de teste',destination_status:'Situação do Pix',
@@ -155,7 +157,7 @@ export async function mount(host,client,role,section,refreshAccess){
   state.role='status'
   const nav=el(host,'div',null,'fin-nav')
   const main=el(host,'div')
-  const tabs=recovery?['Regularizar','Saldo e extrato','Repasses','Privacidade']:admin?(section==='provedores'?['Provedores','Transações','Histórico']:
+  const tabs=recovery?['Regularizar','Canal financeiro','Suporte','Privacidade']:admin?(section==='provedores'?['Provedores','Transações','Histórico']:
     ['Visão geral','Planos','Comercial','Carteiras','Cobranças','Comissões e contribuições','Repasses','Estornos','Conciliação','Emergência']):
     ['Carteira','Meu plano',advertiser?'Recebimentos':'Contribuições','Secret Life','Pagamentos',advertiser?'Repasses':'Recarga']
   let since=new Date(Date.now()-30*86400000).toISOString()
@@ -312,7 +314,7 @@ export async function mount(host,client,role,section,refreshAccess){
       if(!periods.length)return note('Nenhum período disponível.')
       const box=el(page,'details')
       el(box,'summary',promo?'Destaque de lançamento':'Destaque na vitrine • '+launch.state_code)
-      el(box,'p','O nível contratado não fixa a posição. Sem renovação automática ou compra conjunta de Premium.')
+      el(box,'p','O nível contratado não fixa a posição. Durante a vigência, o Destaque inclui Premium e mantém suas próprias quotas, sem outra assinatura.')
       if(promo)el(box,'p',launch.period_days+' dias • '+display('final_cents',launch.final_cents,launch))
       const choices=Object.fromEntries(periods.map(d=>[d,d+' dias']))
       const fields=promo?{}:{level:levels,days:choices}
@@ -453,7 +455,17 @@ export async function mount(host,client,role,section,refreshAccess){
           await report('Catálogo',()=>read('list_credit_packages'),'slug label credit_cents price_cents currency active','Nenhum pacote configurado.')
           action('Criar pacote','sc_admin_set_credit_package',{slug:'text',label:'text',credit_cents:'number',price_cents:'number',active:'checkbox',currency:{BRL:'BRL'}})
           heading('Regras de saque')
-          await report('Regra vigente',()=>call('sc_my_withdrawal_terms'),'min_cents provider_fee_cents sla_business_days rules_active','Regra indisponível.')
+          await report('Regra vigente',()=>call('sc_my_withdrawal_terms'),'min_cents provider_name provider_fee_cents sla_business_days rules_active','Regra indisponível.')
+          action('Configurar provedor de saque','sc_admin_set_withdrawal_provider',{name:'text',provider_fee_cents:'number'})
+          action('Remover provedor e zerar custo','sc_admin_set_withdrawal_provider',{},()=>({name:'',provider_fee_cents:0}))
+          heading('Calendário de dias úteis')
+          note('Confira a fonte oficial antes de alterar o calendário. Informe a mesma data para atualizar ou desativar.')
+          const holidays=el(page,'div')
+          holidays.before(form(page,'Consultar feriados',{year:'number'},async args=>{
+            holidays.replaceChildren()
+            cards(holidays,await call('sc_public_business_holidays',args),'day name source','Nenhum feriado ativo neste ano.')
+          }))
+          action('Salvar feriado','sc_admin_set_business_holiday',{day:'date',name:'text',source:'text',active:'checkbox'})
           action('Definir termos de saque','sc_admin_set_withdrawal_terms',{min_cents:'number',provider_fee_cents:'number',sla_business_days:'number',active:'checkbox'},a=>({...a,fee_bps:0}))
           note('Sem tarifa adicional da plataforma. Eventuais custos externos devem ser confirmados antes do saque.')
           heading('Histórico comercial unificado')
@@ -510,22 +522,40 @@ export async function mount(host,client,role,section,refreshAccess){
           await rate()
           note('Somente modalidades já disponíveis. Nenhuma operação real.')
           break
+        case 'Canal financeiro':
         case 'Repasses': {
           if(!admin){
-            const [terms]=await call('sc_my_withdrawal_terms')
+            const [terms]=await call('sc_my_withdrawal_terms',{},owner)
+            const channel=recovery?(await call('sc_my_financial_channel',{},owner))[0]:null
+            if(recovery&&channel?.account_state!=='lapsed'){
+              note('Situação da conta alterada ou indisponível. Verifique a regularização.')
+              break
+            }
             if(!terms)throw new FinancialError('UNAVAILABLE')
-            cards(page,[terms],'destination_status eligible_cents held_cents min_cents sla_business_days'+(terms.provider_fee_cents>0?' provider_fee_cents':''))
+            if(channel){
+              heading('Ganhos e solicitações de saque')
+              cards(page,[channel],'account_state eligible_cents held_cents blocked pending_payout destination_status min_cents sla_business_days')
+              note('Apenas ganhos elegíveis. Créditos comprados e bônus não são sacáveis.')
+            }else cards(page,[terms],'destination_status eligible_cents held_cents min_cents sla_business_days')
+            if(terms.provider_name||terms.provider_fee_cents>0)cards(page,[terms],'provider_name provider_fee_cents')
+            else note('Provedor de saque ainda não configurado.')
+            note('Prazo em dias úteis a partir da aprovação, considerando os feriados cadastrados.')
             note('Pix de titularidade verificada. Alterações exigem nova aprovação. Use somente dados fictícios no simulador.')
             action('Cadastrar Pix de teste','sc_my_set_payout_destination',{pix_key_type:{cpf:'CPF',cnpj:'CNPJ',email:'E-mail',phone:'Telefone',random:'Aleatória'},pix_key:'text',holder_name:'text'})
             const reasons={verified_pix_required:'Pix verificado necessário.',blocked_by_dispute:'Saque bloqueado por contestação.',payout_pending:'Já existe uma solicitação pendente.',below_minimum:'Saldo elegível abaixo do mínimo para saque.'}
-            const blocked=terms.rules_active!==true||terms.can_request!==true||terms.blocked!==false||
+            const inconsistent=channel&&(['eligible_cents','held_cents','min_cents','destination_status','sla_business_days'].some(k=>terms[k]!==channel[k])||
+              channel.pending_payout!==false||channel.blocked!==false)
+            const blocked=inconsistent||terms.rules_active!==true||terms.can_request!==true||terms.blocked!==false||
               terms.destination_status!=='verified'||terms.fee_bps!==0||!Number.isSafeInteger(terms.provider_fee_cents)||
               terms.provider_fee_cents<0||!(terms.min_cents>0&&terms.eligible_cents>=terms.min_cents)
             if(blocked)note(reasons[terms.reason]||'Saque indisponível.')
             const request=action('Solicitar repasse','sc_my_request_payout',{amount_cents:'number'},a=>a,locked||blocked)
             request.elements.amount_cents.min=terms.min_cents
             request.elements.amount_cents.max=terms.eligible_cents
-            if(!recovery)await report('Acompanhamento de repasses',()=>call('sc_my_payouts',{limit:200}),payouts+' expected_pay_by')
+            if(channel){
+              heading('Comprovantes de saque')
+              cards(page,channel.receipts||[],'id requested_at gross_cents fee_cents net_cents status expected_pay_by paid_at','Nenhum saque registrado.')
+            }else await report('Acompanhamento de repasses',()=>call('sc_my_payouts',{limit:200}),payouts+' expected_pay_by')
             break
           }
           action('Verificar Pix','sc_admin_verify_payout_destination',{user_id:'text',approve:'checkbox'})
@@ -550,6 +580,18 @@ export async function mount(host,client,role,section,refreshAccess){
           break
         }
         case 'Estornos': {
+          heading('Conciliação de Destaque')
+          note('Estorno integral cancela o contrato e libera a posição. No parcial, revise antes de decidir.')
+          await report('Estornos parciais em aberto',()=>read('featured_refund_reviews',{status:'open'}),
+            'id contract_id intent_id source amount_cents cumulative_cents created_at','Nenhuma conciliação em aberto.')
+          const reviews=el(page,'div')
+          reviews.before(form(page,'Consultar decisões',{decision:{cancelled:'Contrato cancelado',dismissed:'Contrato mantido'}},async({decision})=>{
+            reviews.replaceChildren()
+            cards(reviews,await read('featured_refund_reviews',{status:decision}),'id contract_id status note')
+          }))
+          for(const [title,cancel] of [['Manter contrato de Destaque',false],['Cancelar contrato e liberar posição',true]]){
+            action(title,'sc_admin_resolve_featured_refund_review',{review:'text',note:'text'},a=>({...a,cancel}))
+          }
           heading('Estornos e chargebacks')
           const rows=await read('refunds_and_chargebacks',{since})
           note('Valor solicitado e montante efetivamente recuperado da carteira.')
@@ -655,11 +697,14 @@ export async function mount(host,client,role,section,refreshAccess){
         case 'Regularizar':
           await pricing()
           break
+        case 'Suporte':
+          heading('Atendimento da conta')
+          await window.scRecoverySupport(el(page,'div'),owner)
+          break
         case 'Privacidade':
           action('Retirar meu anúncio','sc_my_withdraw_ad',{},a=>a,!lab)
           action('Revogar contato externo','sc_set_advertiser_contact_consent',{channel:{whatsapp:'WhatsApp',telegram:'Telegram'}},a=>({...a,consent:false}),!lab)
           break
-        case 'Saldo e extrato':
         case 'Carteira':
         case 'Secret Life': {
           const live=title==='Secret Life'
@@ -690,6 +735,8 @@ export async function mount(host,client,role,section,refreshAccess){
           if(advertiser){
             await report('Assinatura atual',()=>call('sc_my_plan'),'effective_tier '+plan,'Sem assinatura.')
             action('Cancelar renovação','sc_cancel_my_plan')
+            const [access]=await call('sc_my_access_status',{},owner)
+            if(access?.entitlement_source==='featured')note('Destaque vigente com benefícios Premium incluídos e quotas próprias.')
             try{
               const [c]=await call('sc_my_campaign_status')
               if(c.promo_active)campaign(page,new Date(c.ends_at).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}),c.days_remaining)

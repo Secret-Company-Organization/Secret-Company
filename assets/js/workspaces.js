@@ -94,6 +94,14 @@ function select(role,id){
  root.querySelectorAll('.sc-v4-sidebar button').forEach(b=>{const active=b.dataset.section===id;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')});
  root.querySelectorAll('.sc-v4-section').forEach(s=>s.hidden=s.dataset.section!==id);
  if(role==='anunciante'){
+  if(id==='galeria'){
+   const slot=root.querySelector('[data-slot="galeria"]');
+   slot.querySelector('[data-requests]')?.remove();
+   const parent=node(slot,'div');parent.dataset.requests='';
+   import('./private-gallery.mjs?v=28').then(({galleryRequests})=>{
+    if(parent.isConnected)return galleryRequests(parent,window.scClient);
+   }).catch(()=>{parent.textContent='Solicitações indisponíveis.'});
+  }
   if(id==='live')window.scLoadLiveStudio?.();
   else window.scCloseLiveStudio?.();
  }
@@ -110,7 +118,7 @@ function select(role,id){
   host.className='sc-fin';
   host.textContent='Carregando financeiro…';
   slot.replaceChildren(host);
-  import('./financial-panels.mjs?v=38').then(async module=>{
+  import('./financial-panels.mjs?v=38-28').then(async module=>{
    if(role==='admin')await scRequireReviewAccess();
    if(host.isConnected)await module.mount(host,window.scClient,role,id);
   }).catch(()=>{host.textContent='Financeiro indisponível. Verifique a sessão e o acesso.'});
@@ -181,7 +189,7 @@ async function loadNotifications(client,user,pref){
  if(!pref.isConnected)return;
  const run=Symbol();pref.noticeRun=run;
  const loading=pref.querySelector('[data-notifications-loading]')||line(pref,'Carregando notificações…');
- const labels={message:'Nova mensagem',application_decision:'Cadastro analisado',media_decision:'Mídia analisada',identity_decision:'Verificação analisada',moderation_case_resolution:'Moderação concluída',appeal_decision:'Recurso analisado',support_reply:'Resposta do suporte',live_request_decision:'Solicitação de sala atualizada',listing_status_change:'Anúncio atualizado',report_resolved:'Denúncia analisada'};
+ const labels={private_gallery_request:'Novo pedido de galeria privada',private_gallery_decision:'Pedido de galeria privada atualizado',message:'Nova mensagem',application_decision:'Cadastro analisado',media_decision:'Mídia analisada',identity_decision:'Verificação analisada',moderation_case_resolution:'Moderação concluída',appeal_decision:'Recurso analisado',support_reply:'Resposta do suporte',live_request_decision:'Solicitação de sala atualizada',listing_status_change:'Anúncio atualizado',report_resolved:'Denúncia analisada'};
  const response=await client.rpc('sc_my_notifications',{p_limit:40,p_offset:0,p_unread_only:false});
  const modern=!response.error&&Array.isArray(response.data)&&response.data.every(item=>item.id&&typeof item.kind==='string');
  const notifications=modern?response:await client.from('sc_subscriber_notifications').select('id,title,body,read_at,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40);
@@ -195,6 +203,8 @@ async function loadNotifications(client,user,pref){
   const card=node(list,'div',null,'sc-v4-listing'),info=node(card,'div');
   node(info,'strong',modern?labels[item.kind]||'Atualização da conta':item.title);
   if(!modern)line(info,item.body);
+  if(modern&&item.kind==='private_gallery_request')line(info,'Consulte as solicitações na Galeria.');
+  if(modern&&item.kind==='private_gallery_decision')line(info,({accept:'Acesso autorizado',decline:'Pedido recusado',revoke:'Acesso revogado'})[item.payload?.action]||'Consulte a galeria do perfil.');
   if(item.created_at)line(info,new Date(item.created_at).toLocaleString('pt-BR'));
   if(!item.read_at)action(card,'Marcar como lida',async event=>{
    const button=event.currentTarget;button.disabled=true;
@@ -221,13 +231,20 @@ function subscribeRealtime(client,user,conversationId,onMessage,onNotification){
 }
 window.scV30SubscribeRealtime=subscribeRealtime;
 
-async function loadSupport(client,user,ticketSlot,sourceRole){
+window.scRecoverySupport=async (slot,owner)=>{
+ const client=window.scClient;
+ const {data,error}=await client.auth.getUser();
+ if(error||data.user?.id!==owner||!slot.isConnected)throw Error();
+ return loadSupport(client,data.user,slot,'advertiser',true);
+};
+async function loadSupport(client,user,ticketSlot,sourceRole,recovery=false){
 ticketSlot.replaceChildren();line(ticketSlot,'Envie uma solicitação à equipe. Não inclua documentos, senhas ou informações financeiras.');
  const subject=document.createElement('input');subject.setAttribute('aria-label','Assunto da solicitação');subject.placeholder='Assunto (3 a 120 caracteres)';subject.maxLength=120;subject.className='sc-v4-field';
  const message=document.createElement('textarea');message.setAttribute('aria-label','Descrição da solicitação');message.placeholder='Descreva sua solicitação (10 a 3000 caracteres)';message.maxLength=3000;message.rows=5;message.className='sc-v4-field';ticketSlot.append(subject,message);
  const ticketFeedback=line(ticketSlot,'');
  ticketFeedback.setAttribute('role','status');
- const submit=action(ticketSlot,'Enviar solicitação',async()=>{const sub=subject.value.trim(),msg=message.value.trim();if(sub.length<3||msg.length<10){ticketFeedback.textContent='Informe assunto e mensagem válidos.';return}submit.disabled=true;const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:sub,message:msg,source_role:sourceRole});submit.disabled=false;ticketFeedback.textContent=error?'Falha ao enviar solicitação.':'Solicitação registrada.';if(!error)await loadSupport(client,user,ticketSlot,sourceRole)});
+ const submit=action(ticketSlot,'Enviar solicitação',async()=>{const sub=subject.value.trim(),msg=message.value.trim();if(sub.length<3||msg.length<10){ticketFeedback.textContent='Informe assunto e mensagem válidos.';return}submit.disabled=true;const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:sub,message:msg,source_role:sourceRole});submit.disabled=false;ticketFeedback.textContent=error?'Falha ao enviar solicitação.':'Solicitação registrada.';if(!error&&!recovery)await loadSupport(client,user,ticketSlot,sourceRole);if(!error&&recovery){subject.value='';message.value=''}});
+ if(recovery)return;
  const tickets=await client.from('sc_subscriber_tickets').select('id,subject,message,status,created_at').eq('user_id',user.id).order('updated_at',{ascending:false}).limit(40);
  if(tickets.error)line(ticketSlot,'Não foi possível carregar seu histórico.');
  else if(!tickets.data?.length)line(ticketSlot,'Nenhuma solicitação anterior.');
@@ -659,6 +676,7 @@ function show(role){
    const old=root?.querySelector('[data-slot="'+id+'"]');
    if(old)old.replaceWith(old.cloneNode(false));
   }
+  root?.querySelector('[data-requests]')?.remove();
   root?.querySelector('[data-review-summary]')?.remove();
   root?.querySelector('.sc-v30-plan-status')?.remove();
  }

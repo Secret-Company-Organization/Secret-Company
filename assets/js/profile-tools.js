@@ -154,7 +154,7 @@ const scProfileTools=(()=>{
   const urls=new Set();
   function resetGallery(){
    request?.abort();request=null;
-   panel.querySelector('.sc-approved-media')?.remove();
+   panel.querySelectorAll('[data-gallery-host]').forEach(node=>node.remove());
    for(const url of urls)URL.revokeObjectURL(url);
    urls.clear();count.textContent='';
   }
@@ -164,6 +164,7 @@ const scProfileTools=(()=>{
    const {signal}=request;
    const url=catalogBase+'/functions/v1/catalog-gallery?listing='+encodeURIComponent(current.id);
    const host=el(panel,'div','Carregando galeria…','sc-approved-media');
+   host.dataset.galleryHost='';
    host.setAttribute('role','status');
    try{
     const session=(await window.scClient?.auth.getSession())?.data.session;
@@ -171,6 +172,13 @@ const scProfileTools=(()=>{
     if(!session?.access_token||(await rpc('sc_is_verified_subscriber'))!==true){
      host.textContent='Galeria exclusiva para assinantes verificados.';return;
     }
+    if(signal.aborted)return;
+    const privateSlot=el(panel,'div');
+    privateSlot.dataset.galleryHost='';
+    const listing=current.id;
+    import('./private-gallery.mjs?v=28').then(({privateGallery})=>{
+     if(!signal.aborted)return privateGallery(privateSlot,window.scClient,session.user.id,listing,signal);
+    }).catch(()=>{privateSlot.textContent='Galeria privada indisponível.'});
     const options={signal,cache:'no-store',headers:{Authorization:'Bearer '+session.access_token}};
     const result=await fetch(url,options);
     if(!result.ok)throw Error();
@@ -280,7 +288,7 @@ const scProfileTools=(()=>{
    resetGallery();
    setTimeout(()=>{render();if(!panel.hidden)openGallery()},0);
   });
-  return {comments,clear,openGallery,load(item){current=item;render()}};
+  return {comments,clear,openGallery,resetGallery,load(item){current=item;render()}};
  }
  async function owner(userId){
   document.getElementById('scOwnerTools')?.remove();

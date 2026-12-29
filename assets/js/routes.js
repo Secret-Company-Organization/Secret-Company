@@ -46,7 +46,7 @@ async function restrictCompanion(n,client,user){
  logout.textContent='Sair'
  logout.onclick=()=>window.logoutSecretCompany?.()
  links.append(logout)
- const {mount}=await import('./financial-panels.mjs?v=38')
+ const {mount}=await import('./financial-panels.mjs?v=38-28')
  if(n===seq)await mount(account,client,'regularizacao',null,navigate)
 }
 function watchAccess(n,client,user,initial){
