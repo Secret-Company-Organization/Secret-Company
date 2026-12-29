@@ -1,4 +1,4 @@
-import {createFinancialClient,FinancialError,local} from './financial-client.mjs?v=18'
+import {createFinancialClient,FinancialError,local} from './financial-client.mjs?v=19'
 
 const methods={sandbox:'Simulação',pix:'Pix',card:'Cartão',boleto:'Boleto'}
 const tiers={basico:'Básico',premium:'Premium',destaque:'Destaque'}
@@ -129,7 +129,7 @@ export async function mount(host,client,role,section){
   const nav=el(host,'div',null,'fin-nav')
   const main=el(host,'div')
   const tabs=admin?(section==='provedores'?['Provedores','Transações','Histórico']:
-    ['Visão geral','Planos','Carteiras','Cobranças','Comissões e presentes','Repasses','Estornos','Conciliação','Emergência']):
+    ['Visão geral','Planos','Comercial','Carteiras','Cobranças','Comissões e presentes','Repasses','Estornos','Conciliação','Emergência']):
     ['Carteira','Meu plano',advertiser?'Recebimentos':'Presentes','Secret Life','Pagamentos',advertiser?'Repasses':'Recarga']
   let since=new Date(Date.now()-30*86400000).toISOString()
   async function open(title){
@@ -257,6 +257,31 @@ export async function mount(host,client,role,section){
           action('Simular preço e vigência','sc_admin_set_pricing',{tier:tiers,period_days:'number',price_cents:'number',currency:{BRL:'BRL'},active:'checkbox'})
           await refresh({})
           await pricing()
+          break
+        }
+        case 'Comercial': {
+          heading('Destaques da vitrine')
+          await report('Destaques ativos',()=>read('list_home_featured'),'listing_id home_featured_position home_featured_until','Nenhum destaque ativo.')
+          action('Atribuir Destaque','sc_admin_set_home_featured',{listing:'text',position:'number',days:{7:'7 dias',14:'14 dias',21:'21 dias',30:'30 dias'}})
+          action('Remover Destaque','sc_admin_clear_home_featured',{listing:'text'})
+          heading('Quotas de mídia por plano')
+          await report('Configurações atuais',()=>read('list_media_quota'),'tier max_photos max_videos','Nenhuma quota configurada.')
+          action('Configurar quota','sc_admin_set_media_quota',{tier:tiers,max_photos:'number',max_videos:'number'})
+          heading('Tabela de preços')
+          await report('Vigências e dimensões',()=>read('list_pricing'),'tier period_days featured_level state_code city price_cents currency active valid_from valid_until','Nenhum preço configurado.')
+          action('Criar vigência de preço','sc_admin_set_pricing',{tier:tiers,period_days:'number',price_cents:'number',currency:{BRL:'BRL'},active:'checkbox',featured_level:'number',state_code:'text?',city:'text?'})
+          heading('Descontos e promoções')
+          await report('Regras cadastradas',()=>read('list_discount_rules'),'id scope code tier percent_bps fixed_cents valid_from valid_until active','Nenhuma regra configurada.')
+          action('Criar desconto','sc_admin_set_discount_rule',{scope:{subscription:'Assinatura',gift:'Presente',credit_package:'Pacote de créditos',live_minute:'Minuto privado'},code:'text?',tier:{'':'Todos',...tiers},percent_bps:'number?',fixed_cents:'number?',valid_from:'datetime-local?',valid_until:'datetime-local?',active:'checkbox'})
+          action('Ativar ou desativar desconto','sc_admin_set_discount_rule_active',{id:'number',active:'checkbox'})
+          heading('Pacotes de créditos')
+          await report('Catálogo',()=>read('list_credit_packages'),'slug label credit_cents price_cents currency active','Nenhum pacote configurado.')
+          action('Criar pacote','sc_admin_set_credit_package',{slug:'text',label:'text',credit_cents:'number',price_cents:'number',active:'checkbox',currency:{BRL:'BRL'}})
+          heading('Regras de saque')
+          await report('Regra vigente',()=>call('sc_my_withdrawal_rules'),'min_withdrawal_cents fee_bps active','Regra neutra ou indisponível.')
+          action('Configurar saque','sc_admin_set_withdrawal_rules',{min_withdrawal_cents:'number',fee_bps:'number',active:'checkbox'})
+          heading('Histórico comercial unificado')
+          await report('Alterações recentes',()=>read('commercial_config_history',{limit:100}),'config_key old_value new_value changed_by changed_at','Sem alterações registradas.')
           break
         }
         case 'Carteiras': {

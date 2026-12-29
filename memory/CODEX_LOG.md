@@ -345,3 +345,11 @@ Frontend b092dec sobre a Ordem 16, contrato da Ordem 17 em 4cf64b7 (#66). [Docum
 - [ ] Aceite de Max. O laboratório não valida desafio MFA real nem transporte PostgREST em rede. Checkout externo fora do escopo. Sem configuração comercial, PSP real, cobrança real, ProntoID, alteração de backend, merge ou deploy.
 
 Arquivos em assets/js/financial-*.mjs, assets/js/workspaces.js, index.html, tests/financial*, docs/financial-frontend.md e memory/evidence/finance18/.
+
+## Ordem 21 · Autonomia comercial do painel Administrativo · 28/12/2026
+
+- Implementado no frontend V35 o separador Comercial, preservando os componentes e a identidade V30. Inclui Destaques, quotas de mídia, matriz de preços com vigência e dimensões, descontos, pacotes de créditos, regras de saque e histórico comercial unificado.
+- RPCs novas foram adicionadas à whitelist do cliente financeiro. Escritas administrativas permanecem bloqueadas fora do simulador local e exigem sessão autenticada, staff e AAL2. Nenhum valor comercial foi pré-configurado.
+- Painéis pessoais consultam as quotas e regras efetivamente disponíveis. Sem checkout público novo, cobrança real, ProntoID, backend, migrations, merge ou deploy.
+- Validação focal: `node --test tests/financial-client.test.mjs` (9/9), `node --check` nos módulos alterados e `git diff --check` aprovados. Homologação real de PostgREST/MFA e captura visual aguardam ambiente autenticado autorizado.
+- Pendências reais: aprovação visual de Max, credenciais de homologação, confirmação das capacidades V35 no ambiente remoto e definição futura de valores comerciais. 

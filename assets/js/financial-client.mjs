@@ -45,6 +45,14 @@ const fields = {
     (typeof v === 'string' && /^[1-9]\d{0,18}$/.test(v) && BigInt(v) <= 9223372036854775807n),
   status: v => ['pending','paid','failed'].includes(v),
   since: v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v)),
+  listing: uuid, position:v=>Number.isInteger(v)&&v>=1&&v<=20, days:v=>[7,14,21,30].includes(v),
+  max_photos:v=>Number.isInteger(v)&&v>=0, max_videos:v=>Number.isInteger(v)&&v>=0,
+  featured_level:v=>Number.isInteger(v)&&v>=0, state_code:v=>typeof v==='string'&&v.length<=10,
+  city:v=>typeof v==='string'&&v.length<=120, code:v=>typeof v==='string'&&v.length<=80,
+  percent_bps:v=>Number.isInteger(v)&&v>=0&&v<=10000, fixed_cents:v=>Number.isInteger(v)&&v>=0,
+  valid_from:v=>typeof v==='string'&&Number.isFinite(Date.parse(v)), valid_until:v=>typeof v==='string'&&Number.isFinite(Date.parse(v)),
+  label:required, credit_cents:positive, min_withdrawal_cents:v=>Number.isSafeInteger(v)&&v>=0,
+  id:v=>Number.isSafeInteger(v)&&v>0,
   metadata: v => v && Object.getPrototypeOf(v) === Object.prototype &&
     Object.keys(v).length === 2 && Object.hasOwn(v,'tier') && Object.hasOwn(v,'period_days') &&
     ['basico','premium','destaque'].includes(v.tier) && positive(v.period_days)
@@ -63,12 +71,15 @@ const reads = {
   sc_admin_subscriptions_list: ['expired?'], sc_admin_pending_payments: [],
   sc_admin_wallet_statement: ['user_id','limit?'], sc_admin_payouts_list: ['status?'],
   sc_admin_refunds_and_chargebacks: ['since?'], sc_admin_commission_summary: ['since?','include_simulator?'],
-  sc_admin_financial_audit_log: ['since?','limit?']
+  sc_admin_financial_audit_log: ['since?','limit?'],
+  sc_admin_list_home_featured:[], sc_admin_list_media_quota:[], sc_admin_list_pricing:['tier?'],
+  sc_admin_list_discount_rules:['scope?'], sc_admin_list_credit_packages:[], sc_my_media_quota:[],
+  sc_my_withdrawal_rules:[], sc_admin_commercial_config_history:['config_key?','limit?']
 }
 // Escritas permitidas apenas no laboratório local.
 const simulations = {
   sc_admin_set_gift:['slug','name','price_cents','active'],
-  sc_admin_set_pricing:['tier','period_days','price_cents','currency','active'],
+  sc_admin_set_pricing:['tier','period_days','price_cents','currency','active','featured_level?','state_code?','city?'],
   sc_admin_set_live_billing:['rate_cents_per_minute','active'],
   sc_admin_set_commission_rule:['scope','commission_bps','active'],
   sc_my_checkout_simulate:['purpose','idempotency_key','amount_cents?','tier?','period_days?'],
@@ -90,6 +101,12 @@ const simulations = {
   sc_admin_set_default_payment_provider:['provider_id'],
   sc_admin_set_payment_provider_feature:['provider_id','feature','enabled'],
   sc_admin_report_payment_provider_health:['provider_id','status','note'],
+  sc_admin_set_home_featured:['listing','position','days'], sc_admin_clear_home_featured:['listing'],
+  sc_admin_set_media_quota:['tier','max_photos','max_videos'],
+  sc_admin_set_discount_rule:['scope','code?','tier?','percent_bps?','fixed_cents?','valid_from?','valid_until?','active'],
+  sc_admin_set_discount_rule_active:['id','active'],
+  sc_admin_set_credit_package:['slug','label','credit_cents','price_cents','active','currency'],
+  sc_admin_set_withdrawal_rules:['min_withdrawal_cents','fee_bps','active'],
 
   sc_admin_simulate_payment_intent: ['user_id','purpose','amount_cents','metadata?'],
   sc_admin_simulate_payment: ['user_id','purpose','amount_cents','outcome','metadata?'],
