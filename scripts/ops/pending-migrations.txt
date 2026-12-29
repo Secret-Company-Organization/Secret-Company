@@ -17,3 +17,4 @@
 20261231160000_regional_pricing_uf_resolution.sql
 20261231170000_order25_launch_commercial_model.sql
 20261231180000_order27_v38_closure.sql
+20261231190000_order27_p0_chat_select_policies.sql
