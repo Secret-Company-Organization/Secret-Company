@@ -2073,3 +2073,33 @@ erro já documentada na Ordem 17) e uma constraint de vigência foi ajustada (`>
   checkout self-service, credenciais de provedor, webhook real, slots/períodos de Destaque fixos
   em código, painéis visuais do Codex) seguem listadas no checklist §6 — nenhuma delas bloqueia
   por falta de trabalho técnico desta ordem.
+
+## 29/12/2026 — Ordem 22: encerramento comercial e preparação para implantação (#66)
+
+Referência: backend `fc5450b` (Ordem 20), frontend `70bc57c` (Ordem 21, lida em `CODEX_LOG.md`). 1 migration
+nova, aditiva, nada aplicada em produção, nenhum valor comercial definido (tabelas novas vazias/inativas).
+
+- **Cloud:** Supabase CLI 3.8.0 instalado (`npm i supabase`), `dockerd` precisa ser iniciado (não sobe sozinho),
+  stack local completo funciona (imagens via `public.ecr.aws`). `supabase/config.jsonc` commitado com MFA TOTP
+  habilitado; `scripts/ops/cloud-bootstrap.sh` recria tudo numa sessão nova.
+- **Migration `20261231150000_commercial_closure_and_checkout.sql`:** períodos de Destaque configuráveis
+  (`sc_featured_periods`, 5 inativos; vazio ⇒ conjunto fixo antigo); nível contratado separado de posição
+  (`sc_featured_level_positions`, `sc_featured_contracts`); `sc_my_checkout_quote` + `sc_my_checkout_simulate`
+  (7 args, compatível com o painel) com preço/desconto/pacote do servidor, vigência, idempotência e snapshot
+  congelado; estorno proporcional de créditos; modo operacional `simulation`/`production` (mão única, guarda
+  em intenção/webhook/repasse/checkout) + relatório de segregação.
+- **Bugs reais corrigidos:** coluna ambígua em `sc_checkout_price` (classe das Ordens 14/17); constraint
+  `clawed_back_cents <= amount_cents` incompatível com crédito-bônus; o checkout da Ordem 18 lia
+  `sc_pricing_config` sem vigência/nível (podia pegar linha antiga do histórico).
+- **API:** `apps/api/payments-gateway.mjs` (rotas de pagamento/webhook, 503 por construção).
+- **Homologação (EXECUTADA, stack local real):** replay de 86 migrations; `tests/homologation/order22-postgrest-mfa.mjs`
+  — 67/67 via PostgREST+GoTrue com JWT e MFA TOTP reais (aal1→aal2), incluindo V35, regressão de autorização
+  (`42501`), compatibilidade com as chamadas exatas do frontend da Ordem 21; `node --test` 8/8; ensaio de
+  backup→deploy→restauração (`scripts/ops/rehearse-deploy-backup-restore.sh`) com checksum idêntico.
+- **Achado p/ Codex:** `sc_admin_set_discount_rule_active` usa `id uuid`; o painel valida `id` como número.
+- Arquivos: migration acima; `apps/api/payments-gateway.mjs`, `apps/api/server.js`; `scripts/ops/*`;
+  `supabase/config.jsonc`, `supabase/.gitignore`; `tests/homologation/order22-postgrest-mfa.mjs`,
+  `tests/payments-gateway.test.mjs`; `docs/v36-commercial-closure-contract-and-release.md` (contrato Ordem 23),
+  `docs/v36-release-runbook-and-checklist.md`; `docs/v34-…-checklist.md` (ponteiro); este log.
+- Status: CONCLUÍDO no escopo. Não executado (exige produção/credenciais/Max): backup e aplicação reais, provedor
+  de pagamento, ProntoID, valores comerciais, estado do anunciante para preço por UF. Sem frontend, merge ou deploy.

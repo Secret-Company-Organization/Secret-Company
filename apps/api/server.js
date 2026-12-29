@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { routePayments } from './payments-gateway.mjs';
 import { AccessToken, RoomServiceClient, TrackSource, TwirpError } from 'livekit-server-sdk';
 
 // Independent service. Do not deploy without HTTPS, rate limits, and provider review.
@@ -548,6 +549,8 @@ http.createServer(async (req,res) => {
    const rooms=mediaEnabled?await publicLiveRooms():[];
    return send(res,200,{listingIds:rooms.map(room=>room.listingId)});
   }
+  const payRoute = routePayments(req.method, req.url);
+  if (payRoute) return send(res, payRoute.status, payRoute.body);
   // Webhooks are authenticated by provider signature, never by a Bearer session.
   if (req.url === '/v1/verification/prontoid/age/webhook' && req.method === 'POST') return await handleProntoidAgeWebhook(req,res);
   if (req.url === '/v1/verification/prontoid/kyc/webhook' && req.method === 'POST') return await handleProntoidKycWebhook(req,res);

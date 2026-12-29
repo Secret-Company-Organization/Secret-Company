@@ -111,6 +111,8 @@ preços/comissões/carteira/presentes em detalhe mas não mencionam Destaque nem
 
 ## 5. Procedimento definitivo de implantação, backup, validação e rollback (item 5)
 
+> **Atualizado pela Ordem 22:** a sequência passa a 16 migrations e o procedimento executável/checklist final estão em `docs/v36-release-runbook-and-checklist.md`.
+
 Substitui e consolida `docs/v30-financial-integration-contract.md` §11 e `docs/v32-financial-
 production-readiness.md` §7. Confirmado por leitura direta do projeto real (`mqtzyuusvninahljvvwf`,
 `list_migrations`, somente leitura) em 2026-12-28: a última migration aplicada em produção é
