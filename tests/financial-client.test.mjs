@@ -109,3 +109,100 @@ test('checkout ignora configuração externa e recusa valor ou provedor na assin
   await assert.rejects(staff.call('sc_admin_set_secondary_payment_provider'),{code:'MFA'})
   assert.deepEqual(staff.calls,[])
 })
+
+test('V36: desconto por UUID, contratos e permissões administrativas',async()=>{
+  const {call,calls}=setup({isolated:true})
+  const toggle='sc_admin_set_discount_rule_active'
+  await assert.rejects(call(toggle,{id:12,active:true}),{code:'22023'})
+  await call(toggle,{id,active:false})
+  assert.deepEqual(calls[0].args,{p_id:id,p_active:false})
+  await call('sc_admin_set_discount_rule',{scope:'credit_package',active:true,percent_bps:100})
+  await call('sc_admin_set_home_featured',{listing:id,position:20,days:180})
+  await call('sc_admin_place_featured_contract',{contract:id})
+  assert.deepEqual(calls.at(-1).args,{p_contract:id})
+  await assert.rejects(call('sc_admin_set_featured_level_position',{level:11,position:1,active:true}),{code:'22023'})
+  await assert.rejects(call('sc_admin_set_operating_mode'),{code:'DISABLED'})
+  for(const name of ['sc_admin_list_featured_periods','sc_admin_operating_mode','sc_admin_financial_segregation_report']){
+    await assert.rejects(setup({level:'aal1'}).call(name),{code:'MFA'})
+    await assert.rejects(setup({staff:false}).call(name),{code:'42501'})
+  }
+})
+
+test('V36: cotação e simulação de pacote sem preço informado pelo cliente',async()=>{
+  const {call,calls}=setup({isolated:true})
+  const quote='sc_my_checkout_quote',simulate='sc_my_checkout_simulate'
+  const item={purpose:'wallet_topup',package_slug:'teste',discount_code:'TESTE'}
+  await call(quote,item)
+  await call(simulate,{...item,idempotency_key:id})
+  assert.deepEqual(calls[1].args,{...calls[0].args,p_idempotency_key:id})
+  await assert.rejects(call(quote,{...item,amount_cents:1}),{code:'22023'})
+  await assert.rejects(call(simulate,{...item,idempotency_key:id,amount_cents:1}),{code:'22023'})
+  await assert.rejects(call(quote,{...item,purpose:'subscription',tier:'premium',period_days:7}),{code:'22023'})
+  await assert.rejects(setup({id:null}).call(quote,item),{code:'SESSION'})
+})
+
+test('V36: troca de titular após a cotação bloqueia a confirmação antes do envio',async()=>{
+  const {call,calls}=setup({isolated:true})
+  await assert.rejects(call('sc_my_checkout_simulate',{
+    purpose:'wallet_topup',package_slug:'teste',idempotency_key:id
+  },'outro-titular'),{code:'SESSION'})
+  assert.deepEqual(calls,[])
+})
+
+test('V38: UF e preço pertencem ao servidor, concorrência e reenvio mantêm o contrato',async()=>{
+  const question={level:5,period_days:365,promo:false}
+  const {call,calls}=setup({isolated:true})
+  for(const extra of [{state_code:'SP'},{price_cents:1},{position:1}]){
+    await assert.rejects(call('sc_my_featured_quote',{...question,...extra}),{code:'22023'})
+  }
+  const buy='sc_my_featured_checkout_simulate'
+  await call(buy,{...question,idempotency_key:id})
+  assert.deepEqual(calls[0].args,{p_level:5,p_period_days:365,p_promo:false,p_idempotency_key:id})
+  const full=setup({isolated:true,reply:()=>({error:{code:'53400'}})})
+  await assert.rejects(full.call(buy,{...question,idempotency_key:id}),{code:'53400'})
+  await assert.rejects(setup({isolated:true,url:'https://example.invalid'}).call(buy,{...question,idempotency_key:id}),{code:'DISABLED'})
+})
+
+test('V38: privacidade só revoga, ativação de campanha e nova modalidade recusadas',async()=>{
+  const {call,calls}=setup({isolated:true})
+  await assert.rejects(call('sc_set_advertiser_contact_consent',{channel:'telegram',consent:true}),{code:'22023'})
+  await assert.rejects(call('sc_admin_set_launch_campaign',{enabled:true,starts_at:'2027-01-01',ends_at:'2027-04-01'}),{code:'22023'})
+  await assert.rejects(call('sc_admin_set_live_modality_rate',{modality:'collective_paid',rate_cents:300,active:true}),{code:'22023'})
+  await assert.rejects(setup({isolated:true,level:'aal1'}).call('sc_admin_verify_payout_destination',{user_id:id,approve:true}),{code:'MFA'})
+  assert.deepEqual(calls,[])
+})
+
+test('Ordem 28 • canal pessoal e controles de conciliação, feriado e saque',async()=>{
+  const s=setup({isolated:true})
+  await assert.rejects(s.call('sc_my_financial_channel',{user_id:id}),{code:'22023'})
+  await s.call('sc_my_financial_channel')
+  const holiday={day:'2028-02-29',name:'Teste',source:'Local',active:true}
+  await assert.rejects(s.call('sc_admin_set_business_holiday',{...holiday,day:'2027-02-29'}),{code:'22023'})
+  await assert.rejects(s.call('sc_admin_set_withdrawal_provider',{name:'',provider_fee_cents:1}),{code:'22023'})
+  await assert.rejects(s.call('sc_admin_featured_refund_reviews',{status:'pending'}),{code:'22023'})
+  for(const [name,args] of [
+    ['sc_admin_set_business_holiday',holiday],
+    ['sc_admin_set_withdrawal_provider',{name:'',provider_fee_cents:0}],
+    ['sc_admin_resolve_featured_refund_review',{review:id,cancel:true,note:'Teste local'}]
+  ]){
+    s.level='aal1'
+    await assert.rejects(s.call(name,args),{code:'MFA'})
+    s.level='aal2'
+    await s.call(name,args)
+  }
+  assert.equal(s.calls.length,4)
+  assert.equal(s.calls.at(-1).args.p_cancel,true)
+})
+
+test('Ordem 31 • checkout bloqueado informa indisponibilidade sem repetir a operação',async()=>{
+  const s=setup({isolated:true,reply:()=>({error:{code:'55000'}})})
+  const unavailable={code:'PAYMENT_UNAVAILABLE',message:'Pagamento indisponível.'}
+  await assert.rejects(s.call('sc_my_checkout_simulate',{
+    purpose:'wallet_topup',package_slug:'teste',idempotency_key:id
+  }),unavailable)
+  await assert.rejects(s.call('sc_my_featured_checkout_simulate',{
+    level:1,period_days:30,idempotency_key:id
+  }),unavailable)
+  await assert.rejects(s.call('sc_my_plan'),{code:'55000'})
+  assert.equal(s.calls.length,3)
+})

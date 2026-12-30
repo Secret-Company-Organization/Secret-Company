@@ -4,7 +4,81 @@
 const valid=new Set(['assinante','anunciante','acompanhante','admin','desenvolvimento','entrar']);
 const previewOrigin='https://secret-company-web-preview-1b8fc3ac.up.railway.app';
 const panels=[['assinante','Painel do Assinante'],['acompanhante','Painel do Acompanhante'],['admin','Painel Administrativo']];
-let seq=0;
+let seq=0,accessTimer
+let companionOwner=null
+window.scCanOpenCompanion=id=>!!id&&id===companionOwner&&path()==='anunciante'
+function clearCompanion(){
+ clearInterval(accessTimer)
+ window.scCheckCompanion=null
+ companionOwner=null
+ window.scCloseLiveStudio?.()
+}
+function panelAllowed(row){
+ return row.state!=='lapsed'&&row.regularization_required!==true&&row.panel_allowed===true&&
+  row.can_edit===true&&row.can_broadcast===true&&row.can_use_internal_chat===true
+}
+async function accessStatus(client,user){
+ const {data,error}=await client.rpc('sc_my_access_status')
+ const row=data?.[0]
+ if(error||typeof row?.panel_allowed!=='boolean'||(await client.auth.getUser()).data?.user?.id!==user.id)
+  throw Error('Acesso indisponível')
+ return row
+}
+async function restrictCompanion(n,client,user){
+ clearCompanion()
+ updatePresence(null)
+ window.scV4Show?.(null)
+ const {expiredSubscription}=await import('./commercial-views.js?v=38-31')
+ if(n!==seq)return
+ const links=expiredSubscription(shell())
+ const account=document.createElement('div')
+ account.className='sc-fin'
+ shell().append(account)
+ const retry=document.createElement('button')
+ retry.type='button'
+ retry.className='sc-v4-action'
+ retry.textContent='Verificar regularização'
+ retry.onclick=navigate
+ links.append(retry)
+ const logout=document.createElement('button')
+ logout.type='button'
+ logout.className='sc-v4-action'
+ logout.textContent='Sair'
+ logout.onclick=()=>window.logoutSecretCompany?.()
+ links.append(logout)
+ const {mount}=await import('./financial-panels.js?v=38-31')
+ if(n===seq)await mount(account,client,'regularizacao',null,navigate)
+}
+function watchAccess(n,client,user,initial){
+ let busy=false
+ const check=async()=>{
+  if(busy||n!==seq)return
+  busy=true
+  try{
+   const row=await Promise.race([accessStatus(client,user),new Promise((_,reject)=>{
+    setTimeout(()=>reject(Error('Tempo de verificação excedido')),10000)
+   })])
+   if(n!==seq)return
+   if(!panelAllowed(row)){
+    clearCompanion()
+    window.scV4Show?.(null)
+    // Uma nova página elimina rascunhos, objetos de mídia e callbacks pendentes.
+    location.reload()
+   }else if(row.entitlement_source!==initial.entitlement_source)navigate()
+  }catch{
+   if(n===seq){clearCompanion();window.scV4Show?.(null);status('Não foi possível renovar o acesso. Recarregue para tentar novamente.')}
+  }finally{busy=false}
+ }
+ accessTimer=setInterval(check,15000)
+ window.scCheckCompanion=check
+}
+window.addEventListener('pagehide',()=>{
+ if(companionOwner){clearCompanion();window.scV4Show?.(null)}
+})
+window.addEventListener('pageshow',e=>{if(e.persisted)navigate()})
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&companionOwner)window.scCheckCompanion?.()
+})
 let displayedWorkspaceUser=null;
 let presenceTimer;
 function updatePresence(route){
@@ -56,6 +130,7 @@ function shell(){
  return el;
 }
 async function navigate(){
+ clearCompanion()
  updatePresence(null);presenceTimer=null;
  const n=++seq,route=path(),admin=document.getElementById('scAdminWorkspace');
  let timer;
@@ -66,7 +141,7 @@ async function navigate(){
   await Promise.race([resolveAccess(n,route,admin),deadline]);
  }catch(error){
   if(n!==seq)return;
-  seq++;
+  seq++;clearCompanion();
   renderDeveloperNavigation(false,route);
   window.scV4Show?.(null);
   admin?.classList.add('auth-hidden');
@@ -148,6 +223,20 @@ async function resolveAccess(n,route,admin){
   shell().append(button);
   return;
  }
+ if(route==='anunciante'){
+  const access=await accessStatus(client,user)
+  if(n!==seq)return
+  if(access.regularization_required===true||access.state==='lapsed'){
+   document.getElementById('authDialog')?.close()
+   return restrictCompanion(n,client,user)
+  }
+  if(!panelAllowed(access)){
+   status('Acesso ao painel indisponível.')
+   return
+  }
+  companionOwner=user.id
+  watchAccess(n,client,user,access)
+ }
  if(route==='admin'){
   const assurance=await client.auth.mfa.getAuthenticatorAssuranceLevel();
   if(n!==seq)return;
@@ -191,7 +280,7 @@ window.addEventListener('DOMContentLoaded',()=>{
  navigate();
  window.scClient?.auth.onAuthStateChange((event,session)=>{
   if(event==='SIGNED_IN'&&session?.user?.id===displayedWorkspaceUser)return;
-  if(event==='SIGNED_OUT'){window.scV4Show?.(null);displayedWorkspaceUser=null;renderDeveloperNavigation(false)}
+  if(event==='SIGNED_OUT'){++seq;clearCompanion();status('');window.scV4Show?.(null);displayedWorkspaceUser=null;renderDeveloperNavigation(false)}
   if(event==='SIGNED_IN'||event==='SIGNED_OUT'||event==='USER_UPDATED'||event==='MFA_CHALLENGE_VERIFIED')setTimeout(navigate,0);
  });
 });
@@ -211,6 +300,9 @@ window.addEventListener('DOMContentLoaded',()=>{
    window.scrollTo(0,0);
   }else if(location.hash==='#planos'){
    document.title='Planos | Secret Company';
+   import('./commercial-views.js?v=38-31').then(({publicPlans})=>{
+    if(location.hash==='#planos')return publicPlans(document.getElementById('planos'),window.scClient);
+   }).catch(()=>{ /* Mantém o aviso estático de indisponibilidade. */ });
    document.getElementById('scPlansTitle').focus({preventScroll:true});
    window.scrollTo(0,0);
   }else if(leaving&&['','#inicio'].includes(location.hash))window.showHome();

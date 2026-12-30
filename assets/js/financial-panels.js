@@ -1,10 +1,12 @@
-import {createFinancialClient,FinancialError,local} from './financial-client.mjs?v=19'
+import {balanceBreakdown,campaign,featured} from './commercial-views.js?v=38-31'
+import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-31'
 
 const methods={sandbox:'Simulação',pix:'Pix',card:'Cartão',boleto:'Boleto'}
 const tiers={basico:'Básico',premium:'Premium',destaque:'Destaque'}
 const outcomes={succeeded:'Confirmado',failed:'Falhou',refunded:'Estornado',chargeback:'Chargeback'}
 const health={up:'Disponível',down:'Indisponível',unknown:'Sem verificação',degraded:'Instável'}
-const names={...tiers,...outcomes,...health,gratuito:'Gratuito',active:'Ativo',pending:'Pendente',paid:'Pago',
+const names={open:'Em análise',cancelled:'Contrato cancelado',dismissed:'Contrato mantido',lapsed:'Vencida',public_room:'Pública',private_individual:'Privada individual',public:"Pública",private:"Privada",verified:"Verificado",rejected:"Recusado",simulated:'Simulado',real:'Real',payment_intents_succeeded:'Pagamentos confirmados',
+  refunds:'Estornos',payouts_net:'Repasses líquidos',...tiers,...outcomes,...health,gratuito:'Gratuito',active:'Ativo',pending:'Pendente',paid:'Pago',
   canceled:'Cancelado',expired:'Vencido',partially_refunded:'Estorno parcial',subscription:'Assinatura',
   topup:'Recarga',wallet_topup:'Recarga',private_call_charge:'Secret Life privado',private_call_payout:'Receita de transmissão',
   gift_sent:'Presente enviado',gift_received:'Presente recebido',gift:'Presente',refund:'Estorno',payout:'Repasse',
@@ -30,6 +32,25 @@ const labels={
   suspend_old:'Suspender o anterior (exceto simulador)', suspended:'Suspensão',reason:'Motivo',updated_by:'Responsável',note:'Justificativa',intent_id:'ID da intenção',payout_id:'ID do repasse',
   outcome:'Resultado',expires_at:'Vigência até',immediate:'Imediato',since:'Desde',expired:'Assinaturas',gift_slug:'Presente'
 }
+Object.assign(labels,{
+  review:'ID da conciliação',decision:'Decisão',account_state:'Assinatura',pending_payout:'Saque pendente',blocked:'Bloqueado',requested_at:'Solicitado em',
+  provider_name:'Provedor do saque',fee_cents:'Custo',day:'Data',year:'Ano',source:'Fonte',contract_id:'Contrato',
+  cumulative_cents:'Estorno acumulado',rules_active:'Regras ativas',rate_cents:'Tarifa por minuto',modality:'Modalidade',enabled:'Ativa',starts_at:'Início',ends_at:'Fim',capacity_per_uf:'Limite por UF',state:'UF',
+  room_id:'Sala',promo:'Promoção',pos_from:'Primeira posição',pos_to:'Última posição',slot:'Posição',until:'Até',
+  visibility:'Visibilidade',over_limit:'Acima da quota',max_private_photos:'Fotos privadas',max_private_videos:'Vídeos privados',
+  pix_key_type:'Tipo de chave Pix',pix_key:'Chave Pix de teste',holder_name:'Titular de teste',destination_status:'Situação do Pix',
+  min_cents:'Saque mínimo',held_cents:'Valor reservado',provider_fee_cents:'Custo do provedor',sla_business_days:'Dias úteis após aprovação',
+  approve:'Aprovar',hold:'ID da reserva',blocks_all:'Bloquear todos os saques',payout:'ID do repasse',
+  bonus_outstanding_cents:'Bônus em circulação',bonus_issued_cents:'Emitido',bonus_consumed_cents:'Consumido',bonus_annulled_cents:'Anulado',
+  expected_pay_by:'Previsão de pagamento',total_cents:'Saldo total',min_withdrawal_cents:'Saque mínimo',fee_bps:'Comissão anterior da plataforma',
+  label:'Nome',listing:'ID do anúncio',listing_id:'Anúncio',position:'Posição na vitrine',days:'Dias',
+  level:'Nível comercial',featured_level:'Nível contratado',home_position:'Posição mapeada',
+  placed_position:'Posição na vitrine',period_slug:'Período',contract:'ID do contrato',
+  valid_from:'Início da vigência',valid_until:'Fim da vigência',origin:'Origem',metric:'Indicador',
+  item_count:'Quantidade',package_slug:'Pacote de créditos',discount_code:'Código de desconto (opcional)',
+  list_cents:'Preço de lista',discount_cents:'Desconto',final_cents:'Total',credit_cents:'Crédito',
+  home_featured_position:'Posição na vitrine',home_featured_until:'Destaque até'
+})
 const overview=Object.keys(labels).slice(0,11).join(' ')
 const statement='created_at kind amount_cents balance_after_cents reference_type reference_id'
 const payments='created_at id purpose amount_cents status provider'
@@ -37,12 +58,13 @@ const payouts='period_start period_end gross_cents commission_cents net_cents st
 const plan='tier status tier_expires_at auto_renew cancel_at_period_end'
 const message=e=>e instanceof FinancialError?e.message:'Serviço financeiro indisponível.'
 function display(k,v,row){
+  if(k==='placed_position'&&v==null)return 'Ainda sem posição'
   if(v==null||v==='')return k==='price_cents'?'Não configurado':'Não informado'
   if(typeof v==='boolean')return v?'Sim':'Não'
-  if(k==='commission_bps')return (v/10000).toLocaleString('pt-BR',{style:'percent',maximumFractionDigits:2})
+  if(k==='commission_bps'||k==='fee_bps')return (v/10000).toLocaleString('pt-BR',{style:'percent',maximumFractionDigits:2})
   if(k.endsWith('_cents')||k==='rate_cents_per_minute')return Number.isSafeInteger(Number(v))?
     (Number(v)/100).toLocaleString('pt-BR',{style:'currency',currency:row.currency||'BRL'}):'Valor indisponível'
-  if(k.endsWith('_at'))return new Date(v).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
+  if(k.endsWith('_at')||['valid_from','valid_until'].includes(k))return new Date(v).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
   return Object.hasOwn(names,v)?names[v]:String(v)
 }
 function el(parent,tag,text,cls){
@@ -76,11 +98,16 @@ function field(form,key,type){
   const input=el(label,select?'select':'input')
   input.name=key
   if(select){
+    if(['level','days','period_slug','option','package_slug','tier','scope'].includes(key)&&!Object.hasOwn(type,'')){
+      input.add(new Option('Selecione…',''))
+      input.required=true
+    }
     for(const [v,title] of Object.entries(type))input.add(new Option(title,v))
   }else{
     input.type=type.replace('?','')
     input.required=!type.endsWith('?')&&type!=='checkbox'
-    if(type==='number')input.min=['commission_cents','commission_bps'].includes(key)?0:1
+    if(type==='number')input.min=['rate_cents','provider_fee_cents','max_private_photos','max_private_videos','commission_cents','commission_bps','featured_level','max_photos','max_videos','min_withdrawal_cents'].includes(key)?0:1
+    if(['position','level','days'].includes(key))input.max={position:100,level:10,days:366}[key]
     if(key.endsWith('_cents')||key==='rate_cents_per_minute')label.firstChild.appendData(' (centavos)')
   }
   return input
@@ -116,21 +143,23 @@ function form(parent,title,fields,run,disabled=false){
   return box
 }
 
-export async function mount(host,client,role,section){
+export async function mount(host,client,role,section,refreshAccess){
+  const recovery=role==='regularizacao'
   const admin=role==='admin', advertiser=role==='anunciante'
   const lab=local(client)&&['127.0.0.1','[::1]'].includes(location.hostname)
   const {call,mine}=createFinancialClient(client,{isolatedSimulator:lab})
   const read=(key,args)=>call('sc_admin_'+key,args)
   host.replaceChildren()
   const banner=el(host,'div',null,'fin-banner')
-  el(banner,'strong',lab?'Simulador • Ambiente de teste • Sem dinheiro real':'Homologação • Valores de teste • Operações reais desativadas')
+  el(banner,'strong',admin?'Financeiro administrativo • Pagamentos reais desativados':lab?'Simulador • Ambiente de teste • Sem dinheiro real':'Pagamento indisponível. Nenhuma cobrança será realizada.')
+  const mode=admin&&el(banner,'p','Consultando modo operacional…')
   const state=el(banner,'p','Verificando disponibilidade…')
   state.role='status'
   const nav=el(host,'div',null,'fin-nav')
   const main=el(host,'div')
-  const tabs=admin?(section==='provedores'?['Provedores','Transações','Histórico']:
-    ['Visão geral','Planos','Comercial','Carteiras','Cobranças','Comissões e presentes','Repasses','Estornos','Conciliação','Emergência']):
-    ['Carteira','Meu plano',advertiser?'Recebimentos':'Presentes','Secret Life','Pagamentos',advertiser?'Repasses':'Recarga']
+  const tabs=recovery?['Regularizar','Canal financeiro','Suporte','Privacidade']:admin?(section==='provedores'?['Provedores','Transações','Histórico']:
+    ['Visão geral','Planos','Comercial','Carteiras','Cobranças','Comissões e contribuições','Repasses','Estornos','Conciliação','Emergência']):
+    ['Carteira','Meu plano',advertiser?'Recebimentos':'Contribuições','Secret Life','Pagamentos',advertiser?'Repasses':'Recarga']
   let since=new Date(Date.now()-30*86400000).toISOString()
   async function open(title){
     if(!host.isConnected)return
@@ -153,7 +182,18 @@ export async function mount(host,client,role,section){
       status=null
     }
     loading.remove()
-    const locked=!lab||status?.suspended!==false
+    let operating
+    if(admin){
+      try{operating=await read('operating_mode')}catch{operating=null}
+      if(!page.isConnected)return
+      mode.textContent='Modo operacional • '+(operating==='simulation'?'Simulação':
+        operating==='production'?'Produção':'Indisponível')
+    }
+    const locked=!lab||status?.suspended!==false||(admin&&operating!=='simulation')
+    const session=await client.auth.getUser().catch(()=>null)
+    const owner=session?.data?.user?.id
+    if(!page.isConnected)return
+    if(!owner||session.error){state.textContent=message(new FinancialError('SESSION'));return}
     const heading=t=>el(page,'h3',t)
     const note=t=>el(page,'p',t)
     const action=(label,fn,fields={},prepare=x=>x,blocked=locked)=>{
@@ -162,7 +202,7 @@ export async function mount(host,client,role,section){
       if(blocked)el(box,'p',locked?'Disponível apenas com o simulador local operacional.':'Operação indisponível no estado atual.')
       return form(box,label,fields,async args=>{
         if(!confirm(label+'? Apenas no simulador.'))return
-        const id=await call(fn,prepare(args))
+        const id=await call(fn,prepare(args),owner)
         if(!page.isConnected)return
         await open(title)
         const receipt=el(page,'p',id?'Concluído • '+id:'Concluído')
@@ -196,36 +236,139 @@ export async function mount(host,client,role,section){
       next.click()
     }
     async function checkout(plans){
+      const packages=plans?[]:await call('sc_public_credit_packages')
+      if(!plans)cards(page,packages,'label price_cents credit_cents','Nenhum pacote disponível.')
+      if(locked)return
       const catalog=await call('sc_public_payment_methods')
-      const sandbox=catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox')
-      if(!sandbox)return note('Checkout indisponível. O método de simulação não está habilitado no provedor principal.')
-      const key=crypto.randomUUID()
-      if(!plans){
-        note('Método • Simulação. Nenhuma cobrança real.')
-        action('Simular recarga','sc_my_checkout_simulate',{amount_cents:'number'},
-          a=>({...a,purpose:'wallet_topup',idempotency_key:key}))
-        return
+      if(!catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox'))return note('Pagamento indisponível.')
+      const options=plans?.filter(p=>['basico','premium'].includes(p.tier)&&p.period_days>=30&&p.active!==false&&p.price_cents!=null)
+      const choices=Object.create(null)
+      if(plans){
+        options.forEach(({tier,period_days},i)=>{choices[i]=tiers[tier]+' • '+period_days+' dias'})
+      }else{
+        note('O crédito inclui o bônus aplicável ao pacote. Não há desconto adicional.')
+        for(const pack of packages)choices[pack.slug]=pack.label+' • crédito '+display('credit_cents',pack.credit_cents,pack)
       }
-      const options=plans.filter(p=>Object.hasOwn(tiers,p.tier)&&p.active!==false&&p.price_cents!=null)
-      if(!options.length)return note('Nenhuma assinatura configurada para simulação.')
-      const choices=Object.fromEntries(options.map((p,i)=>[i,tiers[p.tier]+' • '+p.period_days+' dias • '+display('price_cents',p.price_cents,p)]))
-      action('Simular assinatura','sc_my_checkout_simulate',{option:choices},({option})=>{
-        const {tier,period_days}=options[option]
-        return {purpose:'subscription',tier,period_days,idempotency_key:key}
-      })
+      if(!Object.keys(choices).length)return note(plans?'Nenhuma assinatura configurada.':'Nenhum pacote disponível.')
+      const box=el(page,'details')
+      el(box,'summary',plans?'Simular assinatura':'Simular pacote de créditos')
+      const fields=plans?{option:choices,discount_code:'text?'}:{package_slug:choices}
+      let revision=0
+      const entry=form(box,'Consultar cotação',fields,async({option,...values})=>{
+        const current=++revision
+        review.replaceChildren()
+        const args={purpose:plans?'subscription':'wallet_topup',...values}
+        if(plans){
+          const {tier,period_days}=options[option]
+          Object.assign(args,{tier,period_days})
+        }
+        const [quote]=await call('sc_my_checkout_quote',args,owner)
+        if(current!==revision||!page.isConnected)return
+        const keys=['list_cents','discount_cents','final_cents']
+        if(!plans)keys.push('credit_cents')
+        if(!quote||quote.currency!=='BRL'||quote.final_cents<=0||
+          keys.some(k=>!Number.isSafeInteger(quote[k])||quote[k]<0))throw new FinancialError('UNAVAILABLE')
+        cards(review,[quote],keys.join(' '))
+        if(values.discount_code&&!quote.discount_id)el(review,'p','Código sem desconto aplicável a este item.')
+        const request={...args,idempotency_key:crypto.randomUUID()}
+        const result=el(review,'p','Simulação local. Nenhuma cobrança real.')
+        result.role='status'
+        const submit=button(review,'Confirmar simulação',async()=>{
+          if(submit.disabled||current!==revision||!page.isConnected)return
+          submit.disabled=true
+          for(const input of entry.elements)input.disabled=true
+          result.textContent='Processando…'
+          try{
+            const id=await call('sc_my_checkout_simulate',request,owner)
+            if(!id)throw new FinancialError('UNCERTAIN')
+            result.textContent='Concluído • '+id
+            if(recovery&&page.isConnected)void refreshAccess()
+          }catch(e){
+            result.textContent=message(e)
+            if(e.code==='UNCERTAIN'){
+              submit.textContent='Repetir a mesma solicitação'
+              submit.disabled=false
+            }else{
+              for(const input of entry.elements)input.disabled=false
+              submit.remove()
+            }
+          }
+        })
+      },locked)
+      const review=el(box,'div')
+      entry.oninput=()=>{revision++;review.replaceChildren()}
     }
-    const rate=()=>report('Tarifa vigente por minuto',()=>call('sc_my_live_minute_rate'),'rate_cents_per_minute active commission_bps')
+    async function regional(campaignState){
+      const quote=async item=>(await call('sc_my_featured_quote',item,owner))[0]
+      const launch=await quote({level:6,period_days:30,promo:true})
+      const reasons={published_listing_required:'É preciso um anúncio publicado.',state_required:'A UF do anúncio precisa ser validada.',
+        promo_unavailable:'Oferta de lançamento indisponível.',invalid_period:'Período indisponível.',
+        promo_capacity_full:'Vagas promocionais esgotadas.',category_unavailable:'Categoria indisponível.',
+        price_not_configured:'Preço não configurado.',already_has_active_contract:'Seu contrato de Destaque já está vigente.',
+        no_slot_available:'Não há vagas nesta categoria.'}
+      if(!launch.state_code||['published_listing_required','state_required'].includes(launch.reason)){
+        note(reasons[launch.reason]||'UF indisponível.');return
+      }
+      const promo=launch.reason!=='promo_unavailable'
+      if(!promo&&campaignState==='active'){note(reasons.promo_unavailable);return}
+      const levels={1:'Bronze',2:'Ouro',3:'Platina',4:'Diamante',5:'Diamante Negro'}
+      const periods=promo?[30]:(await call('sc_public_featured_periods')).map(p=>p.days)
+      if(!periods.length)return note('Nenhum período disponível.')
+      const box=el(page,'details')
+      el(box,'summary',promo?'Destaque de lançamento':'Destaque na vitrine • '+launch.state_code)
+      el(box,'p','O nível contratado não fixa a posição. Durante a vigência, o Destaque inclui Premium e mantém suas próprias quotas, sem outra assinatura.')
+      if(promo)el(box,'p',launch.period_days+' dias • '+display('final_cents',launch.final_cents,launch))
+      const choices=Object.fromEntries(periods.map(d=>[d,d+' dias']))
+      const fields=promo?{}:{level:levels,days:choices}
+      let revision=0
+      const entry=form(box,'Consultar vagas e preço',fields,async values=>{
+        const current=++revision
+        review.replaceChildren()
+        const item={level:promo?6:Number(values.level),period_days:promo?30:Number(values.days),promo}
+        const q=await quote(item)
+        if(!page.isConnected||current!==revision)return
+        featured(review,q.state_code,q.slots_free)
+        if(q.available!==true)return reasons[q.reason]||'Oferta indisponível.'
+        if(q.currency!=='BRL'||!Number.isSafeInteger(q.final_cents)||q.final_cents<=0)throw new FinancialError('UNAVAILABLE')
+        cards(review,[q],'level period_days list_cents final_cents')
+        if(locked)return 'Pagamento indisponível.'
+        const request={...item,idempotency_key:crypto.randomUUID()}
+        const messageBox=el(review,'p','A vaga será conferida novamente ao confirmar.')
+        messageBox.role='status'
+        const confirm=button(review,'Confirmar Destaque simulado',async()=>{
+          if(locked||current!==revision||!page.isConnected||confirm.disabled)return
+          confirm.disabled=true
+          for(const input of entry.elements)input.disabled=true
+          try{
+            const id=await call('sc_my_featured_checkout_simulate',request,owner)
+            if(!id)throw new FinancialError('UNCERTAIN')
+            messageBox.textContent='Concluído • '+id
+          }catch(e){
+            messageBox.textContent=message(e)
+            if(e.code==='UNCERTAIN'){confirm.disabled=false;confirm.textContent='Repetir a mesma solicitação'}
+            else for(const input of entry.elements)input.disabled=false
+          }
+        })
+        confirm.disabled=locked
+      })
+      const review=el(box,'div')
+      entry.oninput=()=>{revision++;review.replaceChildren()}
+    }
+    const rate=()=>report('Tarifas disponíveis por minuto',async()=>{
+      const rows=await call('sc_public_live_modality_rates')
+      return rows.filter(r=>r.active&&['public_room','private_individual'].includes(r.modality))
+    },'modality rate_cents_per_minute')
     const pricing=async()=>{
       heading('Comparar planos')
       const rows=await call('sc_public_pricing')
-      cards(page,Object.keys(tiers).flatMap(tier=>{
-        const options=rows.filter(r=>r.tier===tier&&r.price_cents!=null&&r.active!==false)
+      cards(page,(admin?Object.keys(tiers):['basico','premium']).flatMap(tier=>{
+        const options=rows.filter(r=>r.tier===tier&&(admin||r.period_days>=30)&&r.price_cents!=null&&r.active!==false)
         return options.length?options:[{tier,period_days:'—',price_cents:null}]
       }),'tier period_days price_cents')
       note('Preços ausentes não estão configurados. Contratação real indisponível.')
       if(!admin)await checkout(rows)
     }
-    if(['Visão geral','Comissões e presentes','Estornos','Conciliação'].includes(title)){
+    if(['Visão geral','Comissões e contribuições','Estornos','Conciliação'].includes(title)){
       const filter=form(page,'Filtrar',{since:'date'},a=>{since=new Date(a.since).toISOString();open(title)})
       filter.elements.since.value=since.slice(0,10)
     }
@@ -260,9 +403,46 @@ export async function mount(host,client,role,section){
           break
         }
         case 'Comercial': {
+          await report('Simulado e real por origem',()=>read('financial_segregation_report'),'origin metric item_count amount_cents')
+          const launch=read('commercial_launch_state')
+          await report('Campanha de lançamento',async()=>[(await launch).campaign],'enabled starts_at ends_at')
+          await report('Destaque promocional',async()=>[(await launch).promo],'enabled starts_at ends_at price_cents period_days capacity_per_uf')
+          note('Datas em horário local. Apenas configuração inativa em simulação.')
+          const dates={starts_at:'datetime-local',ends_at:'datetime-local'}
+          action('Preparar campanha inativa','sc_admin_set_launch_campaign',dates,a=>({...a,enabled:false}))
+          action('Preparar promoção inativa','sc_admin_set_featured_promo',{...dates,price_cents:'number',period_days:'number',capacity_per_uf:'number'},a=>({...a,enabled:false}))
+          await report('Categorias por UF',async()=>(await launch).categories,'level label pos_from pos_to active promo')
+          action('Configurar categoria','sc_admin_set_featured_category',{level:'number',slug:'text',label:'text',pos_from:'number',pos_to:'number',active:'checkbox'})
+          const slots=el(page,'div')
+          slots.before(form(page,'Consultar posições por UF',{state:'text'},async({state})=>{
+            slots.replaceChildren()
+            cards(slots,await read('featured_slots',{state:state.toUpperCase()}),'slot listing_id featured_level until promo')
+          }))
+          action('Configurar quotas privadas','sc_admin_set_private_media_quota',{tier:tiers,max_private_photos:'number',max_private_videos:'number'})
+          await report('Bônus',()=>read('bonus_liability'),'bonus_outstanding_cents bonus_issued_cents bonus_consumed_cents bonus_annulled_cents')
           heading('Destaques da vitrine')
           await report('Destaques ativos',()=>read('list_home_featured'),'listing_id home_featured_position home_featured_until','Nenhum destaque ativo.')
-          action('Atribuir Destaque','sc_admin_set_home_featured',{listing:'text',position:'number',days:{7:'7 dias',14:'14 dias',21:'21 dias',30:'30 dias'}})
+          try{
+            const periods=await call('sc_public_featured_periods')
+            const days=periods.length?Object.fromEntries(periods.map(p=>[p.days,p.label+' • '+p.days+' dias'])):
+              Object.fromEntries([7,14,21,30].map(d=>[d,d+' dias']))
+            action('Atribuir Destaque','sc_admin_set_home_featured',{listing:'text',position:'number',days},
+              a=>({...a,days:Number(a.days)}))
+            if(periods.length){
+              const period_slug=Object.fromEntries(periods.map(p=>[p.slug,p.label+' • '+p.days+' dias']))
+              action('Registrar contrato de Destaque','sc_admin_grant_featured_contract',
+                {listing:'text',level:'number',period_slug,note:'text?'})
+            }else note('Ative um período para registrar contratos. A atribuição direta usa os prazos anteriores.')
+          }catch(e){note('Períodos indisponíveis. '+message(e))}
+          await report('Períodos de Destaque',()=>read('list_featured_periods'),'slug label days active')
+          action('Salvar período','sc_admin_set_featured_period',{slug:'text',label:'text',days:'number',active:'checkbox'})
+          await report('Níveis e posições',()=>read('list_featured_level_positions'),'featured_level home_position active')
+          note('O mapa legado tem precedência sobre a faixa regional. Alterar o mapa preserva os contratos já posicionados.')
+          action('Mapear nível para posição','sc_admin_set_featured_level_position',{level:'number',position:'number',active:'checkbox'}).elements.position.max=20
+          await report('Contratos de Destaque',()=>read('list_featured_contracts'),
+            'id listing_id featured_level period_slug period_days valid_from valid_until placed_position')
+          note('Deixe a posição em branco para usar o mapeamento do nível contratado.')
+          action('Posicionar contrato','sc_admin_place_featured_contract',{contract:'text',position:'number?'})
           action('Remover Destaque','sc_admin_clear_home_featured',{listing:'text'})
           heading('Quotas de mídia por plano')
           await report('Configurações atuais',()=>read('list_media_quota'),'tier max_photos max_videos','Nenhuma quota configurada.')
@@ -273,13 +453,24 @@ export async function mount(host,client,role,section){
           heading('Descontos e promoções')
           await report('Regras cadastradas',()=>read('list_discount_rules'),'id scope code tier percent_bps fixed_cents valid_from valid_until active','Nenhuma regra configurada.')
           action('Criar desconto','sc_admin_set_discount_rule',{scope:{subscription:'Assinatura',gift:'Presente',credit_package:'Pacote de créditos',live_minute:'Minuto privado'},code:'text?',tier:{'':'Todos',...tiers},percent_bps:'number?',fixed_cents:'number?',valid_from:'datetime-local?',valid_until:'datetime-local?',active:'checkbox'})
-          action('Ativar ou desativar desconto','sc_admin_set_discount_rule_active',{id:'number',active:'checkbox'})
+          action('Ativar ou desativar desconto','sc_admin_set_discount_rule_active',{id:'text',active:'checkbox'})
           heading('Pacotes de créditos')
           await report('Catálogo',()=>read('list_credit_packages'),'slug label credit_cents price_cents currency active','Nenhum pacote configurado.')
           action('Criar pacote','sc_admin_set_credit_package',{slug:'text',label:'text',credit_cents:'number',price_cents:'number',active:'checkbox',currency:{BRL:'BRL'}})
           heading('Regras de saque')
-          await report('Regra vigente',()=>call('sc_my_withdrawal_rules'),'min_withdrawal_cents fee_bps active','Regra neutra ou indisponível.')
-          action('Configurar saque','sc_admin_set_withdrawal_rules',{min_withdrawal_cents:'number',fee_bps:'number',active:'checkbox'})
+          await report('Regra vigente',()=>call('sc_my_withdrawal_terms'),'min_cents provider_name provider_fee_cents sla_business_days rules_active','Regra indisponível.')
+          action('Configurar provedor de saque','sc_admin_set_withdrawal_provider',{name:'text',provider_fee_cents:'number'})
+          action('Remover provedor e zerar custo','sc_admin_set_withdrawal_provider',{},()=>({name:'',provider_fee_cents:0}))
+          heading('Calendário de dias úteis')
+          note('Confira a fonte oficial antes de alterar o calendário. Informe a mesma data para atualizar ou desativar.')
+          const holidays=el(page,'div')
+          holidays.before(form(page,'Consultar feriados',{year:'number'},async args=>{
+            holidays.replaceChildren()
+            cards(holidays,await call('sc_public_business_holidays',args),'day name source','Nenhum feriado ativo neste ano.')
+          }))
+          action('Salvar feriado','sc_admin_set_business_holiday',{day:'date',name:'text',source:'text',active:'checkbox'})
+          action('Definir termos de saque','sc_admin_set_withdrawal_terms',{min_cents:'number',provider_fee_cents:'number',sla_business_days:'number',active:'checkbox'},a=>({...a,fee_bps:0}))
+          note('Sem tarifa adicional da plataforma. Eventuais custos externos devem ser confirmados antes do saque.')
           heading('Histórico comercial unificado')
           await report('Alterações recentes',()=>read('commercial_config_history',{limit:100}),'config_key old_value new_value changed_by changed_at','Sem alterações registradas.')
           break
@@ -320,27 +511,60 @@ export async function mount(host,client,role,section){
           await report('Pendentes',()=>read('pending_payments'),'user_id '+payments)
           break
         }
-        case 'Comissões e presentes':
+        case 'Comissões e contribuições':
           await report('Comissões',()=>read('commission_summary',{since,include_simulator:lab}),'scope count commission_cents')
-          await report('Presentes ativos',()=>call('sc_public_gifts'),'name slug price_cents','Catálogo não configurado.')
-          action('Simular edição do catálogo','sc_admin_set_gift',{slug:'text',name:'text',price_cents:'number',active:'checkbox'})
-          action('Simular comissão','sc_admin_set_commission_rule',{scope:{gift:'Presentes',live_minute:'Transmissões',payout:'Repasses'},commission_bps:'number',active:'checkbox'})
+          await report('Contribuições em dinheiro',()=>call('sc_public_contribution_options'),'amount_cents')
+          action('Configurar contribuição','sc_admin_set_contribution_option',{amount_cents:'number',active:'checkbox'})
+          form(page,'Consultar divisão',{scope:{contribution:'Contribuição',live_minute:'Minuto'},amount_cents:'number'},async args=>{
+            const [row]=await read('preview_commission',args)
+            return 'Plataforma '+display('platform_cents',row.platform_cents,row)+' • Acompanhante '+display('companion_cents',row.companion_cents,row)
+          })
+          action('Simular comissão','sc_admin_set_commission_rule',{scope:{gift:'Presentes anteriores',live_minute:'Transmissões',contribution:'Contribuições'},commission_bps:'number',active:'checkbox'})
           heading('Secret Life privado')
-          action('Simular tarifa','sc_admin_set_live_billing',{rate_cents_per_minute:'number',active:'checkbox'})
+          action('Ajustar tarifa vigente','sc_admin_set_live_modality_rate',{modality:{public_room:'Pública',private_individual:'Privada individual'},rate_cents:'number'},a=>({...a,active:true}))
           await rate()
-          note('Alterações comerciais aguardam aprovação de Max.')
+          note('Somente modalidades já disponíveis. Nenhuma operação real.')
           break
+        case 'Canal financeiro':
         case 'Repasses': {
           if(!admin){
-            const [balance]=await call('sc_my_payout_overview')
-            cards(page,[balance],'available_cents pending_cents eligible_cents','',true)
-            const blocked=balance.has_pending_request!==false||!(balance.eligible_cents>0)
-            if(blocked)note(balance.has_pending_request?'Já existe uma solicitação pendente.':'Sem saldo elegível para repasse.')
+            const [terms]=await call('sc_my_withdrawal_terms',{},owner)
+            const channel=recovery?(await call('sc_my_financial_channel',{},owner))[0]:null
+            if(recovery&&channel?.account_state!=='lapsed'){
+              note('Situação da conta alterada ou indisponível. Verifique a regularização.')
+              break
+            }
+            if(!terms)throw new FinancialError('UNAVAILABLE')
+            if(channel){
+              heading('Ganhos e solicitações de saque')
+              cards(page,[channel],'account_state eligible_cents held_cents blocked pending_payout destination_status min_cents sla_business_days')
+              note('Apenas ganhos elegíveis. Créditos comprados e bônus não são sacáveis.')
+            }else cards(page,[terms],'destination_status eligible_cents held_cents min_cents sla_business_days')
+            if(terms.provider_name||terms.provider_fee_cents>0)cards(page,[terms],'provider_name provider_fee_cents')
+            else note('Provedor de saque ainda não configurado.')
+            note('Prazo em dias úteis a partir da aprovação, considerando os feriados cadastrados.')
+            note('Pix de titularidade verificada. Alterações exigem nova aprovação. Use somente dados fictícios no simulador.')
+            action('Cadastrar Pix de teste','sc_my_set_payout_destination',{pix_key_type:{cpf:'CPF',cnpj:'CNPJ',email:'E-mail',phone:'Telefone',random:'Aleatória'},pix_key:'text',holder_name:'text'})
+            const reasons={verified_pix_required:'Pix verificado necessário.',blocked_by_dispute:'Saque bloqueado por contestação.',payout_pending:'Já existe uma solicitação pendente.',below_minimum:'Saldo elegível abaixo do mínimo para saque.'}
+            const inconsistent=channel&&(['eligible_cents','held_cents','min_cents','destination_status','sla_business_days'].some(k=>terms[k]!==channel[k])||
+              channel.pending_payout!==false||channel.blocked!==false)
+            const blocked=inconsistent||terms.rules_active!==true||terms.can_request!==true||terms.blocked!==false||
+              terms.destination_status!=='verified'||terms.fee_bps!==0||!Number.isSafeInteger(terms.provider_fee_cents)||
+              terms.provider_fee_cents<0||!(terms.min_cents>0&&terms.eligible_cents>=terms.min_cents)
+            if(blocked)note(reasons[terms.reason]||'Saque indisponível.')
             const request=action('Solicitar repasse','sc_my_request_payout',{amount_cents:'number'},a=>a,locked||blocked)
-            request.elements.amount_cents.max=balance.eligible_cents
-            await report('Acompanhamento de repasses',()=>call('sc_my_payouts',{limit:200}),payouts)
+            request.elements.amount_cents.min=terms.min_cents
+            request.elements.amount_cents.max=terms.eligible_cents
+            if(channel){
+              heading('Comprovantes de saque')
+              cards(page,channel.receipts||[],'id requested_at gross_cents fee_cents net_cents status expected_pay_by paid_at','Nenhum saque registrado.')
+            }else await report('Acompanhamento de repasses',()=>call('sc_my_payouts',{limit:200}),payouts+' expected_pay_by')
             break
           }
+          action('Verificar Pix','sc_admin_verify_payout_destination',{user_id:'text',approve:'checkbox'})
+          action('Reservar valores','sc_admin_hold_payout',{user_id:'text',amount_cents:'number',reason:'text',blocks_all:'checkbox'})
+          action('Liberar reserva','sc_admin_release_payout_hold',{hold:'text'})
+          action('Aprovar saque','sc_admin_approve_payout',{payout:'text'})
           const list=el(page,'div')
           const refresh=async({status})=>{
             const rows=await read('payouts_list',status?{status}:{})
@@ -359,6 +583,18 @@ export async function mount(host,client,role,section){
           break
         }
         case 'Estornos': {
+          heading('Conciliação de Destaque')
+          note('Estorno integral cancela o contrato e libera a posição. No parcial, revise antes de decidir.')
+          await report('Estornos parciais em aberto',()=>read('featured_refund_reviews',{status:'open'}),
+            'id contract_id intent_id source amount_cents cumulative_cents created_at','Nenhuma conciliação em aberto.')
+          const reviews=el(page,'div')
+          reviews.before(form(page,'Consultar decisões',{decision:{cancelled:'Contrato cancelado',dismissed:'Contrato mantido'}},async({decision})=>{
+            reviews.replaceChildren()
+            cards(reviews,await read('featured_refund_reviews',{status:decision}),'id contract_id status note')
+          }))
+          for(const [title,cancel] of [['Manter contrato de Destaque',false],['Cancelar contrato e liberar posição',true]]){
+            action(title,'sc_admin_resolve_featured_refund_review',{review:'text',note:'text'},a=>({...a,cancel}))
+          }
           heading('Estornos e chargebacks')
           const rows=await read('refunds_and_chargebacks',{since})
           note('Valor solicitado e montante efetivamente recuperado da carteira.')
@@ -461,11 +697,26 @@ export async function mount(host,client,role,section){
           await show({})
           break
         }
+        case 'Regularizar':
+          await pricing()
+          break
+        case 'Suporte':
+          heading('Atendimento da conta')
+          await window.scRecoverySupport(el(page,'div'),owner)
+          break
+        case 'Privacidade':
+          action('Retirar meu anúncio','sc_my_withdraw_ad',{},a=>a,!lab)
+          action('Revogar contato externo','sc_set_advertiser_contact_consent',{channel:{whatsapp:'WhatsApp',telegram:'Telegram'}},a=>({...a,consent:false}),!lab)
+          break
         case 'Carteira':
         case 'Secret Life': {
           const live=title==='Secret Life'
           if(live)await rate()
-          if(!live)await report('Carteira digital',async()=>[{amount_cents:await call('sc_wallet_balance')}],'amount_cents','',true)
+          if(!live){
+            const [balance]=await call('sc_wallet_breakdown')
+            if(balance)cards(page,[balance],'total_cents','',true)
+            balanceBreakdown(page,balance?.paid_cents,balance?.bonus_cents)
+          }
           heading(live?'Transmissões privadas • Por página do extrato':'Extrato')
           let before_id
           const next=button(page,'Ver mais',async()=>{
@@ -487,7 +738,17 @@ export async function mount(host,client,role,section){
           if(advertiser){
             await report('Assinatura atual',()=>call('sc_my_plan'),'effective_tier '+plan,'Sem assinatura.')
             action('Cancelar renovação','sc_cancel_my_plan')
-            await report('Quotas de mídia',()=>call('sc_my_media_quota_status'),'media_type used max_allowed')
+            const [access]=await call('sc_my_access_status',{},owner)
+            if(access?.entitlement_source==='featured')note('Destaque vigente com benefícios Premium incluídos e quotas próprias.')
+            try{
+              const [c]=await call('sc_my_campaign_status')
+              if(c.promo_active)campaign(page,new Date(c.ends_at).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}),c.days_remaining)
+              else note('Campanha de lançamento • '+({inactive:'Inativa',upcoming:'Em breve',ended:'Encerrada',active:'Sem benefício promocional'}[c.state]||'Indisponível'))
+              await regional(c.state)
+            }catch(e){note(message(e))}
+            await report('Meus contratos de Destaque',()=>call('sc_my_featured_contracts'),
+              'id featured_level period_slug valid_from valid_until placed_position')
+            await report('Quotas de mídia',()=>call('sc_my_media_quota_v2'),'tier visibility media_type used max_allowed over_limit')
             await pricing()
           }else{
             await report('Assinatura atual',()=>call('sc_my_plan'),'effective_tier '+plan,'Sem assinatura.')
@@ -500,13 +761,11 @@ export async function mount(host,client,role,section){
           history('Presentes recebidos','received','created_at price_cents platform_fee_cents')
           note('Consulte os recebimentos líquidos de transmissões na aba Secret Life. A comissão individual de cada minuto não está disponível.')
           break
-        case 'Presentes': {
-          history('Enviados','sent','created_at price_cents')
-          const gifts=await call('sc_public_gifts')
-          cards(page,gifts,'name price_cents','Catálogo não configurado.')
-          if(gifts.length)action('Enviar presente','sc_send_gift',{recipient_id:'text',gift_slug:Object.fromEntries(gifts.map(g=>[g.slug,g.name]))},a=>({...a,idempotency_key:crypto.randomUUID()}))
+        case 'Contribuições':
+          note('Para contribuir, acesse uma transmissão disponível no Secret Life.')
+          await report('Recibos de contribuição',()=>call('sc_my_contribution_receipts',{limit:50}),'created_at id room_id amount_cents')
+          history('Histórico de presentes anteriores','sent','created_at price_cents')
           break
-        }
         case 'Pagamentos':
           history('Histórico de pagamentos e estornos','payments',payments)
           note('O valor corresponde ao pagamento original. Consulte o extrato para créditos e débitos de estorno.')

@@ -20,7 +20,8 @@ function stub(role){
  if(window.slow&&k.includes('system_status'))await new Promise(resolve=>setTimeout(resolve,250))
  if(window.fail&&k.includes('system_status'))return {error:{code:'PGRST202'}}
  if(window.database&&/^sc_(admin_|my_(checkout|payout|live_minute|request_payout|plan)|public_(pricing|payment_methods|gifts)|financial_system_status|wallet_)/.test(k)&&!window.stopTest)return window.database(k,args)
- const map={sc_public_payment_methods:[{provider_id:'simulator',method:'sandbox'}],sc_my_payout_overview:[{available_cents:0,pending_cents:0,eligible_cents:0,has_pending_request:false}],sc_admin_financial_system_status:[{suspended:!!window.stopTest,reason:'Teste de suspensão'}],sc_financial_system_status:false,sc_wallet_balance:0,
+ const map={sc_my_access_status:[{state:'active',panel_allowed:true,can_edit:true,can_broadcast:true,can_use_internal_chat:true}],
+ sc_admin_operating_mode:'simulation',sc_public_payment_methods:[{provider_id:'simulator',method:'sandbox'}],sc_my_payout_overview:[{available_cents:0,pending_cents:0,eligible_cents:0,has_pending_request:false}],sc_admin_financial_system_status:[{suspended:!!window.stopTest,reason:'Teste de suspensão'}],sc_financial_system_status:false,sc_wallet_balance:0,
  sc_admin_financial_overview:[Object.fromEntries('revenue_cents refunds_cents chargebacks_cents gross_commission_cents payouts_paid_cents payouts_pending_cents active_subscriptions expired_subscriptions pending_payments wallet_total_liability_cents advertiser_payable_unpaid_cents'.split(' ').map(k=>[k,0]))],
  sc_admin_payment_providers_list:[{id:'simulator',label:'Simulador de pagamentos',mode:'sandbox',active:true,lifecycle:'simulator',health_status:'unknown',is_default:true,credential_ref:'SECRET_TEST',features:{charge:true}},{id:'ggpix',label:'GGPix',mode:'sandbox',active:false,lifecycle:'adapter_ready',health_status:'unknown'}],sc_my_favorites:[{listing_id:'test'}],sc_my_plan:[{tier:'gratuito',effective_tier:'gratuito',auto_renew:false,cancel_at_period_end:false}],sc_my_media_quota_status:[{media_type:'image',used:0,max_allowed:null}],sc_is_staff:['admin','mfa'].includes(role),sc_is_master_developer:role==='master',sc_is_verified_subscriber:false,sc_advertiser_stats:[{views_total:14}],sc_my_notifications:[{kind:'message',id:'1',created_at:'2026-12-20'}]}
  if(role==='assinante'&&k==='sc_my_notifications')return {error:{code:'PGRST202'}}
@@ -130,4 +131,5 @@ await p.close()
 }finally{await b.close()}
 }
 module.exports=run
+module.exports.stub=stub
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1})

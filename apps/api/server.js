@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { routePayments } from './payments-gateway.mjs';
 import { AccessToken, RoomServiceClient, TrackSource, TwirpError } from 'livekit-server-sdk';
 
 // Independent service. Do not deploy without HTTPS, rate limits, and provider review.
@@ -32,6 +33,10 @@ async function verified(id) {
 }
 async function advertiserEligible(id) {
  if (!(await verified(id))) return false;
+ // Ordem 25: sem assinatura/campanha/Destaque vigente a anfitriã não transmite em nenhuma modalidade
+ // (criação, início, retomada, token de publicação e novas sessões pagas). Fail-closed em erro.
+ const { data: enabled, error: enabledError } = await db.rpc('sc_live_host_enabled', { p_user: id });
+ if (enabledError || enabled !== true) return false;
  const { data, error } = await db.from('advertiser_applications').select('status').eq('user_id', id).eq('status','approved').limit(1);
  if (error) throw error;
  return data.length > 0;
@@ -140,9 +145,9 @@ async function prontoidSyncQuotaConfig(kind, monthlyCap) {
  const { error } = await db.from('sc_prontoid_quota_config').upsert({ kind, monthly_cap: monthlyCap }, { onConflict: 'kind' });
  if (error) throw error;
 }
-async function createProntoidSession(res, token, kind) {
+async function createProntoidSession(res, user, kind) {
  // Fast path only: cap<=0 is a static config value (no DB read), so no concurrent request can
- // race it — safe to reject before ever touching userClient/the provider. The actual quota
+ // race it — safe to reject before ever touching the provider. The actual quota
  // *reservation* against concurrent and merely-pending attempts (not just confirmed approvals)
  // happens atomically inside sc_create_prontoid_session() itself, under a row lock, in the same
  // transaction as the pending-session insert (integrator correction: the previous "count
@@ -153,12 +158,15 @@ async function createProntoidSession(res, token, kind) {
   return fail(res, 503, 'Limite mensal de verificações automáticas atingido. Tente novamente no próximo mês ou use a verificação manual.');
  }
  await prontoidSyncQuotaConfig(kind, cap);
- // Runs as the calling user (auth.uid() must resolve inside sc_create_prontoid_session) —
- // integrator-flagged bug: the service-role client has no user JWT, so auth.uid() would be
- // null and every call would fail "not authorized" for real users. The cap itself is read by
- // the function from sc_prontoid_quota_config (synced above), never accepted as an argument —
- // a direct, unauthorized call to this RPC can no longer control its own limit.
- const { data, error } = await userClient(token).rpc('sc_create_prontoid_session', { p_kind: kind });
+ // Correction (#28, security review before activation, 27/12/2026): this now runs on the
+ // service-role client `db`, not userClient(token). Previously it ran as the calling user's own
+ // JWT (so auth.uid() would resolve inside the RPC) — but that meant any authenticated user could
+ // call the RPC directly with their own JWT, outside apps/api entirely, and reserve a quota slot
+ // without ever completing a real verification: enough, in a loop, to exhaust the whole platform's
+ // monthly cap. The RPC now requires auth.role() = 'service_role' (a claim only the service role
+ // key can produce) and takes the user id explicitly, since a service-role call carries no uid of
+ // its own. `user` here is already validated by userFrom(req) before handleProntoid is reached.
+ const { data, error } = await db.rpc('sc_create_prontoid_session', { p_kind: kind, p_user_id: user.id });
  if (error) {
   if (error.message?.includes('session already pending')) return fail(res, 409, 'Já existe uma verificação em andamento.');
   if (error.message?.includes('already verified')) return fail(res, 409, 'Verificação já concluída.');
@@ -327,8 +335,8 @@ async function handleProntoid(req, res, user) {
  // (the status route below) and both webhook endpoints — which only ever complete a session
  // reserved before the cutoff — are deliberately never gated by this check.
  if (isNewSessionRoute && prontoidTrialExpired()) return fail(res, 503, 'Período de teste do ProntoID expirado. Novas verificações automáticas estão bloqueadas; resultados anteriores e a verificação manual continuam disponíveis.');
- if (req.url === '/v1/verification/prontoid/age/session' && req.method === 'POST') return await createProntoidSession(res, token, 'subscriber_age');
- if (req.url === '/v1/verification/prontoid/kyc/session' && req.method === 'POST') return await createProntoidSession(res, token, 'companion_kyc');
+ if (req.url === '/v1/verification/prontoid/age/session' && req.method === 'POST') return await createProntoidSession(res, user, 'subscriber_age');
+ if (req.url === '/v1/verification/prontoid/kyc/session' && req.method === 'POST') return await createProntoidSession(res, user, 'companion_kyc');
  if (req.url === '/v1/verification/prontoid/status' && req.method === 'GET') {
   const { data, error } = await userClient(token).rpc('sc_my_prontoid_status');
   if (error) throw error;
@@ -348,6 +356,19 @@ async function audit(roomId,actor,event){
  const {error}=await db.from('sc_live_audit_events').insert({room_id:roomId,actor_id:actor,event_type:event});
  if(error)console.error('Secret Live audit failure',error.code);
 }
+// sc_live_participants existed since the original schema (migration 20261121070157) but nothing
+// ever wrote to it — issue #66 audit finding. Tracked best-effort alongside token minting: never
+// blocks or fails the media flow itself (same fire-and-forget pattern as audit() above), since
+// this is bookkeeping for moderation/stats, not an authorization gate.
+async function touchParticipant(roomId,userId,role){
+ const {error}=await db.from('sc_live_participants').upsert({room_id:roomId,user_id:userId,role,joined_at:new Date().toISOString(),left_at:null},{onConflict:'room_id,user_id'});
+ if(error)console.error('Secret Live participant tracking failure',error.code);
+}
+async function mintAndTrack(room,userId,host){
+ const token=await mintRoomToken(room,userId,host);
+ await touchParticipant(room.id,userId,host?'host':'viewer');
+ return token;
+}
 async function acceptedRequest(roomId){
  const {data,error}=await db.from('sc_live_private_requests').select('viewer_id,requested_minutes').eq('room_id',roomId).eq('status','accepted').maybeSingle();
  if(error)throw error;
@@ -357,9 +378,18 @@ function onAir(room){
  return room.status==='live'&&room.media_expires_at&&Date.parse(room.media_expires_at)>Date.now();
 }
 async function mintRoomToken(room,userId,host){
+ // Public rooms stay one-way (host publishes, public viewers only subscribe; the host never
+ // receives a public viewer's camera/mic). Private rooms are the one exception: by the time this
+ // runs, the caller has already confirmed the identity is either the room's own advertiser_id or
+ // the single viewer_id with an 'accepted' sc_live_private_requests row for this room (see
+ // handleMedia), so both of those two parties — and no one else — publish and subscribe to each
+ // other. Track sources stay restricted to camera+microphone either way; no new source is granted.
+ const bidirectional=room.mode==='private';
+ const canPublish=host||bidirectional;
+ const canSubscribe=!host||bidirectional;
  const token=new AccessToken(LIVEKIT_API_KEY,LIVEKIT_API_SECRET,{identity:userId,ttl:'60s'});
- token.addGrant({room:room.provider_room_name,roomJoin:true,canSubscribe:!host,canPublish:host,
-  canPublishData:true,...(host?{canPublishSources:[TrackSource.CAMERA,TrackSource.MICROPHONE]}:{})});
+ token.addGrant({room:room.provider_room_name,roomJoin:true,canSubscribe,canPublish,
+  canPublishData:true,...(canPublish?{canPublishSources:[TrackSource.CAMERA,TrackSource.MICROPHONE]}:{})});
  return {url:LIVEKIT_URL,token:await token.toJwt(),expiresAt:room.media_expires_at};
 }
 async function deleteProviderRoom(name){
@@ -373,6 +403,8 @@ async function disconnectEndedRoom(room){
   const {error}=await db.from('sc_live_private_requests').update({status:'completed'}).eq('room_id',room.id).eq('status','accepted');
   if(error)throw error;
  }
+ const {error:participantError}=await db.from('sc_live_participants').update({left_at:new Date().toISOString()}).eq('room_id',room.id).is('left_at',null);
+ if(participantError)console.error('Secret Live participant tracking failure',participantError.code);
 }
 async function endRoom(room,actor){
  const now=new Date().toISOString();
@@ -445,7 +477,7 @@ async function handleMedia(req,res,user){
    if(error)throw error;
    if(!data)return fail(res,404,'Room unavailable');
   }
-  return send(res,200,await mintRoomToken(room,user.id,false));
+  return send(res,200,await mintAndTrack(room,user.id,false));
  }
  if(!host)return fail(res,403,'Only the host may publish media');
  if(room.mode==='private'&&!(await verified(privateRequest.viewer_id)))return fail(res,403,'Viewer not eligible');
@@ -468,11 +500,11 @@ async function handleMedia(req,res,user){
   await audit(room.id,user.id,'media_live');
   return send(res,200,{status:'live'});
  }
- if(onAir(room))return send(res,200,await mintRoomToken(room,user.id,true));
+ if(onAir(room))return send(res,200,await mintAndTrack(room,user.id,true));
  if(room.status==='live')return fail(res,409,'Room expired');
  if(room.provider_room_name){
   if(Date.parse(room.media_expires_at)<=Date.now())return fail(res,409,'Room expired');
-  return send(res,200,await mintRoomToken(room,user.id,true));
+  return send(res,200,await mintAndTrack(room,user.id,true));
  }
  const name='sc-'+room.id;
  await provider.createRoom({name,emptyTimeout:60,departureTimeout:20,maxParticipants:room.mode==='private'?2:50});
@@ -481,12 +513,12 @@ async function handleMedia(req,res,user){
  if(error)throw error;
  if(!data){
   const current=await withMediaRoom(room.id);
-  if(current?.provider_room_name===name&&activeRoomStates.includes(current.status)&&Date.parse(current.media_expires_at)>Date.now())return send(res,200,await mintRoomToken(current,user.id,true));
+  if(current?.provider_room_name===name&&activeRoomStates.includes(current.status)&&Date.parse(current.media_expires_at)>Date.now())return send(res,200,await mintAndTrack(current,user.id,true));
   await deleteProviderRoom(name);
   return fail(res,409,'Room already changed');
  }
  await audit(room.id,user.id,'media_prepared');
- return send(res,200,await mintRoomToken(data,user.id,true));
+ return send(res,200,await mintAndTrack(data,user.id,true));
 }
 
 let sweeping=false;
@@ -509,6 +541,22 @@ async function expireMediaRooms(){
   }
  }finally{sweeping=false}
 }
+// Ordem 25: direito expirado durante a transmissão → encerra com segurança (cobrança para pois
+// sc_charge_private_broadcast_minute recusa anfitriã sem direito; ledger legítimo permanece).
+async function endLapsedHostRooms(){
+ const {data,error}=await db.rpc('sc_live_lapsed_active_rooms');
+ if(error)throw error;
+ for(const row of data||[]){
+  try{
+   const {data:room,error:roomError}=await db.from('sc_live_rooms').select(roomFields).eq('id',row.id).maybeSingle();
+   if(roomError)throw roomError;
+   if(room&&activeRoomStates.includes(room.status))await endRoom(room,room.advertiser_id);
+   else if(room&&room.status==='paused')await db.from('sc_live_rooms').update({status:'ended',ended_at:new Date().toISOString()}).eq('id',room.id).eq('status','paused');
+  }catch(error){console.error('Secret Live lapsed-host end failure',error.code||error.status||error.name)}
+ }
+}
+if(mediaEnabled)setInterval(()=>endLapsedHostRooms().catch(error=>console.error('Secret Live lapsed sweep',error.code||error.name)),15000).unref();
+if(mediaEnabled)setInterval(()=>db.rpc('sc_dispatch_subscription_notices').then(({error})=>{if(error)console.error('notice dispatch',error.code)}),3600000).unref();
 if(mediaEnabled)setInterval(()=>expireMediaRooms().catch(error=>console.error('Secret Live expiration',error.code||error.name)),15000).unref();
 
 http.createServer(async (req,res) => {
@@ -521,6 +569,8 @@ http.createServer(async (req,res) => {
    const rooms=mediaEnabled?await publicLiveRooms():[];
    return send(res,200,{listingIds:rooms.map(room=>room.listingId)});
   }
+  const payRoute = routePayments(req.method, req.url);
+  if (payRoute) return send(res, payRoute.status, payRoute.body);
   // Webhooks are authenticated by provider signature, never by a Bearer session.
   if (req.url === '/v1/verification/prontoid/age/webhook' && req.method === 'POST') return await handleProntoidAgeWebhook(req,res);
   if (req.url === '/v1/verification/prontoid/kyc/webhook' && req.method === 'POST') return await handleProntoidKycWebhook(req,res);
@@ -604,6 +654,23 @@ http.createServer(async (req,res) => {
    }
    if(!activeRoomStates.includes(room.status)||!(await endRoom(room,user.id)))return fail(res,409,'Room already changed');
    return send(res,200,{id:room.id,status:'ended',mediaEnabled});
+  }
+  if (req.url === '/v1/live/reports' && req.method === 'POST') {
+   const input=await body(req);
+   if(!uuid(input.roomId))return fail(res,400,'Invalid room');
+   const reason=typeof input.reason==='string'?input.reason.trim():'';
+   if(reason.length<5||reason.length>500)return fail(res,400,'Reason must be 5-500 characters');
+   const room=await withMediaRoom(input.roomId);
+   if(!room)return fail(res,404,'Room not found');
+   if(room.advertiser_id!==user.id){
+    const {data:participant,error:participantError}=await db.from('sc_live_participants').select('user_id').eq('room_id',room.id).eq('user_id',user.id).maybeSingle();
+    if(participantError)throw participantError;
+    if(!participant)return fail(res,403,'Only room participants may report this room');
+   }
+   const {data,error}=await db.from('sc_live_reports').insert({room_id:room.id,reporter_id:user.id,reason}).select('id,status,created_at').single();
+   if(error)throw error;
+   await audit(room.id,user.id,'room_reported');
+   return send(res,201,data);
   }
   return fail(res,404,'Not found');
  } catch(e) {
