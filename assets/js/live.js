@@ -366,42 +366,9 @@ const viewerControls=el('div','sc-live-actions sc-live-controls');
 const viewerStatus=el('p','sc-live-stage-feedback');viewerStatus.setAttribute('role','status');
 const viewerDialog=el('dialog','sc-live-expanded');viewerDialog.setAttribute('aria-label','Transmissão em tela cheia');
 
-// Só a estrutura visual. Não compartilhar elementos, eventos ou sessão com a sala real.
-const demoDialog=viewerDialog.cloneNode(false);
-demoDialog.classList.add('sc-demo-viewer');
-demoDialog.setAttribute('aria-label','Sala pública demonstrativa');
-demoDialog.addEventListener('close',()=>demoDialog.replaceChildren());
+const studioPreview=createStudioPreview();
 function openDemoViewer(item){
- if(item.is_demo!==true||demoDialog.open||activeViewer||connectedRoom)return;
- const stage=viewerStage.cloneNode(false);
- stage.hidden=false;
- const frame=viewerFrame.cloneNode(false);
- const media=viewerMedia.cloneNode(false);
- const image=el('img');
- image.alt=item.name;
- image.src=coverUrl(item.listingId);
- media.append(image);
- frame.append(media);
- const controls=viewerControls.cloneNode(false);
- const composer=el('div','sc-live-chat-composer');
- const line=el('div','sc-live-chat-form');
- const input=el('input');
- input.placeholder='Chat desativado na demonstração';
- input.disabled=true;
- const disabled=label=>{
-  const button=el('button','',label);
-  button.type='button';button.disabled=true;
-  return button;
- };
- line.append(input,disabled('Enviar'));
- composer.append(line);
- const exit=el('button','','Sair da transmissão');
- exit.type='button';exit.onclick=()=>demoDialog.close();
- controls.append(composer,disabled('Ativar som'),disabled('Tela cheia'),exit,disabled('Contribuir'),disabled('Solicitar sala privada'));
- stage.append(el('p','sc-live-stage-feedback',item.name+' • Transmissão simulada • Sem cobrança'),frame,controls);
- demoDialog.replaceChildren(stage);
- demoDialog.showModal();
- exit.focus({preventScroll:true});
+ if(!activeViewer&&!connectedRoom)studioPreview.open(item);
 }
 const viewerZoom=liveButton('Tela cheia',async()=>{
  if(!activeViewer||viewerDialog.open)return;
@@ -580,7 +547,7 @@ for(const panel of [onlinePanel,offlinePanel]){
  exampleGrids.push(grid);
  panel.append(group);
 }
-explorer.append(es,viewerStage,viewerDialog,demoDialog,onlinePanel,offlinePanel,
+explorer.append(es,viewerStage,viewerDialog,onlinePanel,offlinePanel,
  el('h2','','Minhas solicitações privadas'),privateRooms);
 const livePage=document.getElementById('ao-vivo');
 livePage?.append(explorer);
@@ -598,7 +565,7 @@ function syncLivePage(){
   void refreshDirectory();
   loadVisibleRooms();
  }else if(wasLive){
-  demoDialog.close();
+  studioPreview.close();
   ++directoryRun;presence.textContent='Consultando presença…';recentRooms.replaceChildren();publicRooms.replaceChildren();
   requestedListing=null;
   ++roomListRequest;
@@ -616,6 +583,7 @@ scClient?.auth.onAuthStateChange(event=>{
   setTimeout(()=>{if(location.hash==='#ao-vivo')void refreshDirectory()},0);
  }
  if(event==='SIGNED_OUT'){
+  studioPreview.close();
   ++roomListRequest;
   privateRooms.replaceChildren();
   if(location.hash==='#ao-vivo')es.textContent='Entre para consultar suas salas.';
@@ -637,7 +605,19 @@ const inbox=el('div'),rooms=el('div');
 const refreshStudio=liveButton('Atualizar',load);
 refreshStudio.classList.add('sc-nav-action');
 refreshStudio.setAttribute('aria-label','Atualizar salas e solicitações do estúdio');
-actions.append(create,refreshStudio);
+const previewStudio=liveButton('Prévia demonstrativa',async()=>{
+ const version=loadVersion;
+ const {data,error}=await scClient.auth.getUser();
+ if(error||!window.scCanOpenCompanion?.(data?.user?.id)||version!==loadVersion||!box.getClientRects().length||activeHost||connectedRoom)return;
+ const rows=await catalogRequest('sc_public_listings',{
+  select:'id,stage_name,displayed_age,neighborhood,city,state_code',published:'eq.true',
+  advertiser_id:'eq.'+data.user.id,limit:1
+ }).catch(()=>[]);
+ if(version!==loadVersion||!window.scCanOpenCompanion?.(data.user.id)||activeHost||connectedRoom)return;
+ const own=rows[0];
+ studioPreview.open(own?{...own,name:own.stage_name}:null,true);
+});
+actions.append(create,refreshStudio,previewStudio);
 setup.append(actions,el('h4','','Solicitações privadas'),inbox,el('h4','','Minhas salas'),rooms);
 
 const stage=el('section','sc-camera-preview sc-live-stage');stage.hidden=true;
@@ -868,6 +848,7 @@ create.addEventListener('click',async()=>{
 tab.addEventListener('click',load);
 window.scLoadLiveStudio=load;
 window.scCloseLiveStudio=()=>{
+ if(!box.hidden&&location.hash!=='#ao-vivo')studioPreview.close()
  loadVersion++
  create.disabled=true
  inbox.replaceChildren()
