@@ -252,15 +252,15 @@ function renderDirectory(target,items,active,demo=false){
  }
  for(const item of items){
   const entry=el('article',active?'sc-live-directory-entry is-broadcasting':'sc-live-directory-entry');
-  const imageFrame=el(demo?'div':'a','sc-live-directory-photo');
-  if(!demo)imageFrame.href='#/perfil/'+encodeURIComponent(item.listingId);
-  if(!demo)imageFrame.setAttribute('aria-label','Ver perfil de '+item.name);
+  const imageFrame=el('a','sc-live-directory-photo');
+  imageFrame.href='#/perfil/'+encodeURIComponent(item.listingId);
+  imageFrame.setAttribute('aria-label','Ver perfil de '+item.name);
   const photo=el('img');photo.src=coverUrl(item.listingId);photo.alt='Foto de '+item.name;
   photo.width=480;photo.height=600;photo.loading='lazy';photo.decoding='async';
   photo.addEventListener('error',()=>imageFrame.replaceChildren(el('span','','Foto indisponível')),{once:true});
   imageFrame.append(photo);
   const info=el('div','sc-live-directory-info');
-  const profile=el(demo?'span':'a','sc-live-directory-name',catalogName({...item,stage_name:item.name}));if(!demo)profile.href='#/perfil/'+encodeURIComponent(item.listingId);
+  const profile=el('a','sc-live-directory-name',catalogName({...item,stage_name:item.name}));profile.href='#/perfil/'+encodeURIComponent(item.listingId);
   if(demo){
    if(item.verified_badge===true){
     const badge=el('span','sc-card-verified');
@@ -281,7 +281,9 @@ function renderDirectory(target,items,active,demo=false){
    if(!active)info.append(controls);
    for(const [label,cls] of active?[['Assistir','sc-live-directory-watch'],['♡ Favoritar','sc-live-save']]:[['WhatsApp','sc-whatsapp'],['Telegram','sc-telegram']]){
     const button=el('button',cls,label);
-    button.type='button';button.disabled=true;
+    button.type='button';
+    button.disabled=cls!=='sc-live-directory-watch';
+    if(!button.disabled)button.onclick=()=>openDemoViewer(item);
     controls.append(button);
    }
   }else if(active){
@@ -364,6 +366,43 @@ const viewerControls=el('div','sc-live-actions sc-live-controls');
 const viewerStatus=el('p','sc-live-stage-feedback');viewerStatus.setAttribute('role','status');
 const viewerDialog=el('dialog','sc-live-expanded');viewerDialog.setAttribute('aria-label','Transmissão em tela cheia');
 
+// Só a estrutura visual. Não compartilhar elementos, eventos ou sessão com a sala real.
+const demoDialog=viewerDialog.cloneNode(false);
+demoDialog.classList.add('sc-demo-viewer');
+demoDialog.setAttribute('aria-label','Sala pública demonstrativa');
+demoDialog.addEventListener('close',()=>demoDialog.replaceChildren());
+function openDemoViewer(item){
+ if(item.is_demo!==true||demoDialog.open||activeViewer||connectedRoom)return;
+ const stage=viewerStage.cloneNode(false);
+ stage.hidden=false;
+ const frame=viewerFrame.cloneNode(false);
+ const media=viewerMedia.cloneNode(false);
+ const image=el('img');
+ image.alt=item.name;
+ image.src=coverUrl(item.listingId);
+ media.append(image);
+ frame.append(media);
+ const controls=viewerControls.cloneNode(false);
+ const composer=el('div','sc-live-chat-composer');
+ const line=el('div','sc-live-chat-form');
+ const input=el('input');
+ input.placeholder='Chat desativado na demonstração';
+ input.disabled=true;
+ const disabled=label=>{
+  const button=el('button','',label);
+  button.type='button';button.disabled=true;
+  return button;
+ };
+ line.append(input,disabled('Enviar'));
+ composer.append(line);
+ const exit=el('button','','Sair da transmissão');
+ exit.type='button';exit.onclick=()=>demoDialog.close();
+ controls.append(composer,disabled('Ativar som'),disabled('Tela cheia'),exit,disabled('Contribuir'),disabled('Solicitar sala privada'));
+ stage.append(el('p','sc-live-stage-feedback',item.name+' • Transmissão simulada • Sem cobrança'),frame,controls);
+ demoDialog.replaceChildren(stage);
+ demoDialog.showModal();
+ exit.focus({preventScroll:true});
+}
 const viewerZoom=liveButton('Tela cheia',async()=>{
  if(!activeViewer||viewerDialog.open)return;
  viewerDialog.append(viewerStage);
@@ -541,7 +580,7 @@ for(const panel of [onlinePanel,offlinePanel]){
  exampleGrids.push(grid);
  panel.append(group);
 }
-explorer.append(es,viewerStage,viewerDialog,onlinePanel,offlinePanel,
+explorer.append(es,viewerStage,viewerDialog,demoDialog,onlinePanel,offlinePanel,
  el('h2','','Minhas solicitações privadas'),privateRooms);
 const livePage=document.getElementById('ao-vivo');
 livePage?.append(explorer);
@@ -559,6 +598,7 @@ function syncLivePage(){
   void refreshDirectory();
   loadVisibleRooms();
  }else if(wasLive){
+  demoDialog.close();
   ++directoryRun;presence.textContent='Consultando presença…';recentRooms.replaceChildren();publicRooms.replaceChildren();
   requestedListing=null;
   ++roomListRequest;

@@ -663,10 +663,11 @@ function catalogDistanceLabel(km){
  };
  window.scOpenRealListing=async(id)=>{
   if(!uuid.test(id)||id===activeId)return;
+  const fromLive=location.hash==='#ao-vivo'||!document.getElementById('ao-vivo')?.classList.contains('hidden');
   if(!activeId&&back){
    const fromSearch=location.hash==='#explorar'||!document.getElementById('explorar')?.classList.contains('hidden');
-   back.href=fromSearch?'#explorar':'#inicio';
-   back.textContent=fromSearch?'Voltar à busca':'Voltar à vitrine';
+   back.href=fromLive?'#ao-vivo':fromSearch?'#explorar':'#inicio';
+   back.textContent=fromLive?'Voltar à Secret Life':fromSearch?'Voltar à busca':'Voltar à vitrine';
   }
   extras.clear();activeId=id;const revision=++version;
   favorite.hidden=true;report.hidden=true;request.hidden=true;
@@ -684,11 +685,12 @@ function catalogDistanceLabel(km){
   window.scrollTo(0,0);
   try{
    const [item]=await catalogRequest('sc_public_listings',{
-    select:'id,published,advertiser_id,stage_name,displayed_age,city,state_code,neighborhood,bio,body_type,home_featured_position,home_featured_until',published:'eq.true',id:'eq.'+id,limit:1
+    select:'id,published,advertiser_id,stage_name,displayed_age,city,state_code,neighborhood,bio,body_type,home_featured_position,home_featured_until,is_demo',published:'eq.true',id:'eq.'+id,limit:1
    });
    if(revision!==version)return;
    if(!item){heading.textContent='Perfil não encontrado';return}
-   await catalogIdentityVerified([item]);
+   const demo=item.is_demo===true;
+   if(!demo)await catalogIdentityVerified([item]);
    if(revision!==version)return;
    heading.textContent=catalogName(item);city.textContent=locationText(item);
    const position=item.home_featured_position;
@@ -697,12 +699,21 @@ function catalogDistanceLabel(km){
    highlight.hidden=!featured;
    highlight.textContent=featured?'Destaque':'';
    page.classList.toggle('sc-featured-profile',featured);
-   portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));extras.load(item);
+   portrait.append(catalogPhoto(item));photoPanel.append(catalogPhoto(item));if(!demo)extras.load(item);
    galleryPreviewButton.append(catalogPhoto(item));
    trust.hidden=identityVerified.hidden=!hasVerifiedIdentity(item);
    const bodyType=typeof item.body_type==='string'?item.body_type.trim():'';
    attributes.hidden=!bodyType;bodyChip.textContent=bodyType?'Tipo físico: '+bodyType:'';
    bio.textContent=item.bio||'Apresentação ainda não informada.';
+   planCard.hidden=demo;
+   if(demo){
+    presence.classList.remove('is-offline');
+    presence.textContent='Demonstração • Perfil fictício';
+    chat.onclick=request.onclick=favorite.onclick=report.onclick=null;
+    links.hidden=false;showPhoto(false);
+    document.title=heading.textContent+' | Demonstração';
+    return;
+   }
    favorite.hidden=false;report.hidden=false;
    actions.hidden=false;links.hidden=false;showPhoto(false);
    chat.disabled=false;favorite.disabled=false;showFavorite(false);
