@@ -219,7 +219,7 @@ async function updatePresence(run){
  try{
   let total=0;
   for(let offset=0;run===directoryRun;offset+=500){
-   const rows=await catalogRequest('sc_public_listings',{select:'id',published:'eq.true',order:'id.asc',offset,limit:500});
+   const rows=await catalogRequest('sc_public_listings',{select:'id',published:'eq.true',is_demo:'eq.false',order:'id.asc',offset,limit:500});
    for(let start=0;start<rows.length;start+=40){
     if(run!==directoryRun)return;
     const ids=rows.slice(start,start+40).map(row=>row.id);
@@ -243,7 +243,7 @@ async function enrichDirectory(items){
 }
 publicRooms.classList.add('sc-broadcasts');
 let directoryRun=0;
-function renderDirectory(target,items,active){
+function renderDirectory(target,items,active,demo=false){
  target.replaceChildren();
  if(!items.length){
   target.append(el('p','sc-live-empty',active?'Nenhum acompanhante ao vivo agora.':'Nenhuma transmissão recente.'));
@@ -251,23 +251,39 @@ function renderDirectory(target,items,active){
  }
  for(const item of items){
   const entry=el('article',active?'sc-live-directory-entry is-broadcasting':'sc-live-directory-entry');
-  const imageFrame=el('a','sc-live-directory-photo');
-  imageFrame.href='#/perfil/'+encodeURIComponent(item.listingId);
-  imageFrame.setAttribute('aria-label','Ver perfil de '+item.name);
+  const imageFrame=el(demo?'div':'a','sc-live-directory-photo');
+  if(!demo)imageFrame.href='#/perfil/'+encodeURIComponent(item.listingId);
+  if(!demo)imageFrame.setAttribute('aria-label','Ver perfil de '+item.name);
   const photo=el('img');photo.src=coverUrl(item.listingId);photo.alt='Foto de '+item.name;
   photo.width=480;photo.height=600;photo.loading='lazy';photo.decoding='async';
   photo.addEventListener('error',()=>imageFrame.replaceChildren(el('span','','Foto indisponível')),{once:true});
   imageFrame.append(photo);
   const info=el('div','sc-live-directory-info');
-  const profile=el('a','sc-live-directory-name',catalogName({...item,stage_name:item.name}));profile.href='#/perfil/'+encodeURIComponent(item.listingId);
-  appendIdentityCheck(profile,item);
+  const profile=el(demo?'span':'a','sc-live-directory-name',catalogName({...item,stage_name:item.name}));if(!demo)profile.href='#/perfil/'+encodeURIComponent(item.listingId);
+  if(demo){
+   if(item.verified_badge===true){
+    const badge=el('span','sc-card-verified');
+    badge.setAttribute('role','img');
+    badge.setAttribute('aria-label','Selo demonstrativo');
+    profile.append(badge);
+   }
+  }else appendIdentityCheck(profile,item);
   const state=el('span',active?'sc-live-tag sc-live-tag-active':'sc-live-tag',active?'Online':'Offline');
+  if(demo)state.textContent+=' · Demo';
   info.append(state,profile);
   const location=[item.neighborhood?.trim()||item.city,item.state_code].filter(Boolean).join(' · ');
   if(location)info.append(el('span','sc-live-directory-meta',location));
   if(!active&&item.endedAt)entry.title='Última transmissão · '+new Date(item.endedAt).toLocaleString('pt-BR');
   entry.append(imageFrame,info);
-  if(active){
+  if(demo){
+   const controls=active?entry:el('div','sc-live-contacts');
+   if(!active)info.append(controls);
+   for(const [label,cls] of active?[['Assistir','sc-live-directory-watch'],['♡ Favoritar','sc-live-save']]:[['WhatsApp','sc-whatsapp'],['Telegram','sc-telegram']]){
+    const button=el('button',cls,label);
+    button.type='button';button.disabled=true;
+    controls.append(button);
+   }
+  }else if(active){
    const watch=el('button','sc-live-directory-watch','Assistir');watch.type='button';
    watch.onclick=()=>window.scOpenPublicLive(item.listingId);
    const save=el('button','sc-live-save','♡ Favoritar');save.type='button';
@@ -300,9 +316,29 @@ async function refreshContacts(run){
   if(!links.error&&run===directoryRun)scProfileTools.appendContacts(host,links.data||[]);
  }
 }
+async function refreshExamples(run){
+ if(!showExamples)return;
+ try{
+  const profiles=await catalogRequest('sc_public_listings',{
+   select:'id,stage_name,displayed_age,neighborhood,city,state_code,is_demo,verified_badge',
+   published:'eq.true',is_demo:'eq.true',order:'stage_name.asc',limit:20
+  });
+  if(run!==directoryRun)return;
+  const examples=profiles.filter(p=>p.is_demo===true).map(p=>({...p,listingId:p.id,name:p.stage_name}));
+  for(const [index,grid] of exampleGrids.entries()){
+   const group=examples.slice(index*10,index*10+10);
+   grid.parentElement.hidden=!group.length;
+   if(group.length)renderDirectory(grid,group,index===0,true);
+   else grid.replaceChildren();
+  }
+ }catch{
+  if(run===directoryRun)for(const grid of exampleGrids)grid.parentElement.hidden=true;
+ }
+}
 async function refreshDirectory(){
  const run=++directoryRun;
  void updatePresence(run);
+ void refreshExamples(run);
  if(!publicRooms.childElementCount)directoryStatus.textContent='Carregando transmissões…';
  try{
   const response=await fetch(API+'/v1/live/public-directory');
@@ -471,6 +507,20 @@ camera.setAttribute('aria-hidden','true');
 presenceBar.append(camera,presence);
 onlinePanel.append(presenceBar,publicHeading,directoryStatus,publicRooms);
 offlinePanel.append(el('h2','','Transmissões recentes'),recentRooms);
+const showExamples=new URLSearchParams(location.search).get('demo')==='v22';
+const exampleGrids=[];
+if(showExamples){
+ for(const panel of [onlinePanel,offlinePanel]){
+  const group=el('div','sc-life-demo');
+  group.hidden=true;
+  const grid=el('div','sc-live-directory');
+  if(panel===onlinePanel)grid.classList.add('sc-broadcasts');
+  group.append(el('h3','','Demonstração • '+(panel===onlinePanel?'Online':'Offline')),
+   el('p','','Perfis fictícios, sem transmissão ou contato. Não entram na contagem de presença.'),grid);
+  exampleGrids.push(grid);
+  panel.append(group);
+ }
+}
 explorer.append(es,viewerStage,viewerDialog,onlinePanel,offlinePanel,
  el('h2','','Minhas solicitações privadas'),privateRooms);
 const livePage=document.getElementById('ao-vivo');

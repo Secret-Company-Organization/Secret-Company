@@ -357,3 +357,7 @@ Arquivos em assets/js/financial-*.mjs, assets/js/workspaces.js, index.html, test
 ## 30/12/2026 • Secret Life V22 • #71
 
 Correção da vitrine em assets/css/experience.css e assets/js/live.js, com revisão dos dois identificadores de cache no index.html. Referências locais V22 Degradê Online e Selo Dourado Offline da #69. Presença via sc_catalog_online em lotes de 40, independente das salas. Dados complementares públicos, selo e contatos com as verificações existentes. Chrome 1366 e 390 px, diretório público com duas transmissões recentes e nenhuma ativa, visitante sem contatos, vazio e modelo panorâmico estático. Grades 2/1 online e 5/2 offline. node --check e git diff --check aprovados. Comparativo local em Documents/Secret-Life-V22-20261230/comparativo.html. Sem LiveKit, backend, merge ou deploy. Aguardar revisão visual de Max.
+
+### 30/12/2026 • V22 • Homologação demonstrativa #75
+
+Prévia local em /?demo=v22#ao-vivo. Apenas perfis publicados com is_demo=true em grupos independentes do diretório. Contador de presença da Secret Life restrito a is_demo=false. live.js, experience.css e versões no index.html. Chrome 1366/390 px confirmou 20 capas distintas decodificadas, 10 cards de cada estado, 40 botões desabilitados e nenhum link nos exemplos. Com e sem demonstração, zero online reais e dois registros recentes na amostra. Capturas em Documents/Secret-Life-V22-20261230/demonstracao.html. Sem gravação no banco, ativação do LiveKit, merge ou deploy.
