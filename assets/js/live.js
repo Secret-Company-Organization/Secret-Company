@@ -317,7 +317,6 @@ async function refreshContacts(run){
  }
 }
 async function refreshExamples(run){
- if(!showExamples)return;
  try{
   const profiles=await catalogRequest('sc_public_listings',{
    select:'id,stage_name,displayed_age,neighborhood,city,state_code,is_demo,verified_badge',
@@ -507,19 +506,16 @@ camera.setAttribute('aria-hidden','true');
 presenceBar.append(camera,presence);
 onlinePanel.append(presenceBar,publicHeading,directoryStatus,publicRooms);
 offlinePanel.append(el('h2','','Transmissões recentes'),recentRooms);
-const showExamples=new URLSearchParams(location.search).get('demo')==='v22';
 const exampleGrids=[];
-if(showExamples){
- for(const panel of [onlinePanel,offlinePanel]){
-  const group=el('div','sc-life-demo');
-  group.hidden=true;
-  const grid=el('div','sc-live-directory');
-  if(panel===onlinePanel)grid.classList.add('sc-broadcasts');
-  group.append(el('h3','','Demonstração • '+(panel===onlinePanel?'Online':'Offline')),
-   el('p','','Perfis fictícios, sem transmissão ou contato. Não entram na contagem de presença.'),grid);
-  exampleGrids.push(grid);
-  panel.append(group);
- }
+for(const panel of [onlinePanel,offlinePanel]){
+ const group=el('div','sc-life-demo');
+ group.hidden=true;
+ const grid=el('div','sc-live-directory');
+ if(panel===onlinePanel)grid.classList.add('sc-broadcasts');
+ group.append(el('h3','','Demonstração • '+(panel===onlinePanel?'Online':'Offline')),
+  el('p','','Perfis fictícios, sem transmissão ou contato. Não entram na contagem de presença.'),grid);
+ exampleGrids.push(grid);
+ panel.append(group);
 }
 explorer.append(es,viewerStage,viewerDialog,onlinePanel,offlinePanel,
  el('h2','','Minhas solicitações privadas'),privateRooms);
