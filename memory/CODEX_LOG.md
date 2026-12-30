@@ -406,3 +406,11 @@ Prévia local em /?demo=v22#ao-vivo. Apenas perfis publicados com is_demo=true e
 ### Publicação V22 autorizada por Max • #75
 
 0c16983 remove o requisito de parâmetro na rota pública #ao-vivo. Integração com e5d99e4 preserva as versões do PR #74 e os controles comerciais. Validação local em 1366 e 390 px com 20 exemplos inativos, 2 recentes e 0 presenças reais na amostra. Resultado do deploy e validação externa na issue #71.
+
+### 30/12/2026 • #71 • Navegação demonstrativa V22
+
+assets/js/live.js, assets/js/catalog.js, assets/css/live.css e cache no index.html. Foto e nome abrem o perfil público com identificação de demonstração e sem ações comerciais ou contato. Assistir reutiliza a estrutura visual da sala em diálogo isolado, imagem da capa e controles inativos, exceto saída. Chrome local 1366 e 390 px, sessão visitante simulada e dados públicos. Validados 40 links, 10 botões Assistir, saída por botão e Escape, retorno à Secret Life, perfil real com ações preservadas e nenhuma requisição de mídia, contato ou pagamento nos exemplos. Capturas em Documents/Secret-Life-V22-20261230/navegacao/. Sintaxe e diff aprovados. API /health mediaEnabled=false. Sem backend, merge ou deploy.
+
+### 30/12/2026 • #76 • Estúdios demonstrativos V27/V29
+
+116cd80 em assets/js/live.js, assets/css/live.css, módulos studio-preview.js e studio-preview.css e index.html. Oito arquivos do catálogo oficial local 03-Secret-Life-estudios, V29 prioritária sobre V25. Prévia V27 no painel do acompanhante com permissão vigente. Assistir dos perfis demonstrativos abre V29 com transição para privada e retorno. Valores de exibição por minuto de R$ 0,00 pública, R$ 3,00 coletiva e R$ 5,00 privada. Chrome 1366/390, visitante e painel com autenticação simulada, seis capturas, sem mídia, contato ou cobrança. Comparativo local em Documents/Secret-Life-V22-20261230/estudios/comparativo.html. API mediaEnabled=false. Integrações reais preservadas, sem alteração de banco, merge ou deploy.
