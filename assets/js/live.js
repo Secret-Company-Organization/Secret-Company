@@ -212,7 +212,35 @@ const explorer=el('section','sc-live-panel');explorer.id='scLiveExplorer';
 const es=el('p','sc-live-status','');es.setAttribute('role','status');
 const publicRooms=el('div','sc-live-directory'),recentRooms=el('div','sc-live-directory'),privateRooms=el('div','sc-private-list');
 const directoryStatus=el('p','sc-live-status');directoryStatus.setAttribute('role','status');
-const endedFormatter=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+const presence=el('p','sc-life-presence','Consultando presença…');
+presence.setAttribute('role','status');
+// Presença na vitrine e disponibilidade de transmissão são independentes.
+async function updatePresence(run){
+ try{
+  let total=0;
+  for(let offset=0;run===directoryRun;offset+=500){
+   const rows=await catalogRequest('sc_public_listings',{select:'id',published:'eq.true',order:'id.asc',offset,limit:500});
+   for(let start=0;start<rows.length;start+=40){
+    if(run!==directoryRun)return;
+    const ids=rows.slice(start,start+40).map(row=>row.id);
+    const response=await fetch(catalogBase+'/rest/v1/rpc/sc_catalog_online',{method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:ids})});
+    if(!response.ok)throw Error();
+    const states=new Map((await response.json()).map(row=>[row.listing_id,row.is_online]));
+    if(ids.some(id=>typeof states.get(id)!=='boolean'))throw Error();
+    total+=ids.filter(id=>states.get(id)).length;
+   }
+   if(rows.length<500)break;
+  }
+  if(run===directoryRun)presence.textContent=total+(total===1?' pessoa online na vitrine':' pessoas online na vitrine');
+ }catch{if(run===directoryRun)presence.textContent='Presença indisponível'}
+}
+async function enrichDirectory(items){
+ const ids=items.map(item=>item.listingId);
+ if(!ids.length)return;
+ const profiles=await catalogRequest('sc_public_listings',{select:'id,displayed_age,neighborhood,state_code',published:'eq.true',id:'in.('+ids.join(',')+')'});
+ const byId=new Map(profiles.map(row=>[row.id,row]));
+ for(const item of items)Object.assign(item,byId.get(item.listingId));
+}
 publicRooms.classList.add('sc-broadcasts');
 let directoryRun=0;
 function renderDirectory(target,items,active){
@@ -231,12 +259,13 @@ function renderDirectory(target,items,active){
   photo.addEventListener('error',()=>imageFrame.replaceChildren(el('span','','Foto indisponível')),{once:true});
   imageFrame.append(photo);
   const info=el('div','sc-live-directory-info');
-  const profile=el('a','sc-live-directory-name',item.name);profile.href='#/perfil/'+encodeURIComponent(item.listingId);
+  const profile=el('a','sc-live-directory-name',catalogName({...item,stage_name:item.name}));profile.href='#/perfil/'+encodeURIComponent(item.listingId);
   appendIdentityCheck(profile,item);
   const state=el('span',active?'sc-live-tag sc-live-tag-active':'sc-live-tag',active?'Online':'Offline');
   info.append(state,profile);
-  if(item.city)info.append(el('span','sc-live-directory-meta',item.city));
-  if(!active&&item.endedAt)info.append(el('span','sc-live-directory-meta','Última transmissão · '+endedFormatter.format(new Date(item.endedAt))));
+  const location=[item.neighborhood?.trim()||item.city,item.state_code].filter(Boolean).join(' · ');
+  if(location)info.append(el('span','sc-live-directory-meta',location));
+  if(!active&&item.endedAt)entry.title='Última transmissão · '+new Date(item.endedAt).toLocaleString('pt-BR');
   entry.append(imageFrame,info);
   if(active){
    const watch=el('button','sc-live-directory-watch','Assistir');watch.type='button';
@@ -273,12 +302,14 @@ async function refreshContacts(run){
 }
 async function refreshDirectory(){
  const run=++directoryRun;
+ void updatePresence(run);
  if(!publicRooms.childElementCount)directoryStatus.textContent='Carregando transmissões…';
  try{
   const response=await fetch(API+'/v1/live/public-directory');
   if(!response.ok)throw Error('Não foi possível carregar a programação ao vivo.');
   const directory=await response.json();
-  await window.scCatalogIdentityVerified?.([...(directory.active||[]),...(directory.recent||[])]);
+  const items=[...directory.active,...directory.recent];
+  await Promise.allSettled([window.scCatalogIdentityVerified?.(items),enrichDirectory(items)]);
   if(run!==directoryRun)return;
   renderDirectory(publicRooms,directory.active,true);
   renderDirectory(recentRooms,directory.recent,false);
@@ -432,8 +463,15 @@ viewerControls.append(viewerSound,viewerZoom,leave);
 viewerStage.append(viewerFrame,viewerControls,viewerStatus);
 const publicHeading=el('div','sc-live-directory-heading');
 publicHeading.append(el('h2','','Transmissões ao vivo'),refreshViewer);
-explorer.append(es,viewerStage,viewerDialog,publicHeading,directoryStatus,
- publicRooms,el('h2','','Transmissões recentes'),recentRooms,
+const onlinePanel=el('div','sc-life-panel sc-life-online');
+const offlinePanel=el('div','sc-life-panel sc-life-offline');
+const presenceBar=el('div','sc-life-bar');
+const camera=el('span','sc-life-camera');
+camera.setAttribute('aria-hidden','true');
+presenceBar.append(camera,presence);
+onlinePanel.append(presenceBar,publicHeading,directoryStatus,publicRooms);
+offlinePanel.append(el('h2','','Transmissões recentes'),recentRooms);
+explorer.append(es,viewerStage,viewerDialog,onlinePanel,offlinePanel,
  el('h2','','Minhas solicitações privadas'),privateRooms);
 const livePage=document.getElementById('ao-vivo');
 livePage?.append(explorer);
@@ -451,7 +489,7 @@ function syncLivePage(){
   void refreshDirectory();
   loadVisibleRooms();
  }else if(wasLive){
-  ++directoryRun;recentRooms.replaceChildren();publicRooms.replaceChildren();
+  ++directoryRun;presence.textContent='Consultando presença…';recentRooms.replaceChildren();publicRooms.replaceChildren();
   requestedListing=null;
   ++roomListRequest;
   if(!location.hash||['#inicio','#planos'].includes(location.hash))window.showHome?.();
@@ -464,7 +502,7 @@ setInterval(()=>{if(location.hash==='#ao-vivo'&&document.visibilityState==='visi
 syncLivePage();
 scClient?.auth.onAuthStateChange(event=>{
  if(event==='SIGNED_IN'||event==='SIGNED_OUT'){
-  ++directoryRun;recentRooms.replaceChildren();publicRooms.replaceChildren();
+  ++directoryRun;presence.textContent='Consultando presença…';recentRooms.replaceChildren();publicRooms.replaceChildren();
   setTimeout(()=>{if(location.hash==='#ao-vivo')void refreshDirectory()},0);
  }
  if(event==='SIGNED_OUT'){

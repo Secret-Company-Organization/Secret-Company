@@ -352,4 +352,8 @@ Arquivos em assets/js/financial-*.mjs, assets/js/workspaces.js, index.html, test
 - RPCs novas foram adicionadas à whitelist do cliente financeiro. Escritas administrativas permanecem bloqueadas fora do simulador local e exigem sessão autenticada, staff e AAL2. Nenhum valor comercial foi pré-configurado.
 - Painéis pessoais consultam as quotas e regras efetivamente disponíveis. Sem checkout público novo, cobrança real, ProntoID, backend, migrations, merge ou deploy.
 - Validação focal: `node --test tests/financial-client.test.mjs` (9/9), `node --check` nos módulos alterados e `git diff --check` aprovados. Homologação real de PostgREST/MFA e captura visual aguardam ambiente autenticado autorizado.
-- Pendências reais: aprovação visual de Max, credenciais de homologação, confirmação das capacidades V35 no ambiente remoto e definição futura de valores comerciais. 
+- Pendências reais: aprovação visual de Max, credenciais de homologação, confirmação das capacidades V35 no ambiente remoto e definição futura de valores comerciais.
+
+## 30/12/2026 • Secret Life V22 • #71
+
+Correção da vitrine em assets/css/experience.css e assets/js/live.js, com revisão dos dois identificadores de cache no index.html. Referências locais V22 Degradê Online e Selo Dourado Offline da #69. Presença via sc_catalog_online em lotes de 40, independente das salas. Dados complementares públicos, selo e contatos com as verificações existentes. Chrome 1366 e 390 px, diretório público com duas transmissões recentes e nenhuma ativa, visitante sem contatos, vazio e modelo panorâmico estático. Grades 2/1 online e 5/2 offline. node --check e git diff --check aprovados. Comparativo local em Documents/Secret-Life-V22-20261230/comparativo.html. Sem LiveKit, backend, merge ou deploy. Aguardar revisão visual de Max.
