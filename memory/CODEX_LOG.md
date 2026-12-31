@@ -414,3 +414,18 @@ assets/js/live.js, assets/js/catalog.js, assets/css/live.css e cache no index.ht
 ### 30/12/2026 • #76 • Estúdios demonstrativos V27/V29
 
 116cd80 em assets/js/live.js, assets/css/live.css, módulos studio-preview.js e studio-preview.css e index.html. Oito arquivos do catálogo oficial local 03-Secret-Life-estudios, V29 prioritária sobre V25. Prévia V27 no painel do acompanhante com permissão vigente. Assistir dos perfis demonstrativos abre V29 com transição para privada e retorno. Valores de exibição por minuto de R$ 0,00 pública, R$ 3,00 coletiva e R$ 5,00 privada. Chrome 1366/390, visitante e painel com autenticação simulada, seis capturas, sem mídia, contato ou cobrança. Comparativo local em Documents/Secret-Life-V22-20261230/estudios/comparativo.html. API mediaEnabled=false. Integrações reais preservadas, sem alteração de banco, merge ou deploy.
+
+
+### 31/12/2026 • #71 • Fidelidade visual dos três painéis
+
+Ordem direta de Max, 50 referências fornecidas (desktop e celular). Base publicada 632e19c; dev/codex-frontend recriada após exclusão automática do PR #76. Reserva #71/8260117151. Ajuste exclusivamente em routes.css (largura de 1192 px em desktop, ritmo vertical, tipografia, contornos, hierarquia dos atalhos, navegação e campos responsivos) e cache em index.html. Mantidos CSS anteriores, controles de acessibilidade, menus adicionais, conteúdo e comportamento de segurança/financeiro, cabeçalho/rodapé público e backend. Verificação estática focal: 30 regras adicionadas com escopo de painel, chaves balanceadas, HTML alterado só no identificador de cache, node --check em workspaces.js original. Tentativa de teste Playwright local bloqueada pelo executável Chromium ausente; não houve renderização autenticada nem teste em produção. PR para revisão; pendente homologação visual e autorização específica de integração/publicação. Sem merge/deploy ou mudança de dados.
+
+## Homologação visual V30 • 31/12/2026
+
+**Parecer favorável com ressalvas visuais nos três painéis.** Base ef41794, ajustes 0a50ad9 em assets/css/routes.css e index.html. [Capturas desktop e celular](https://github.com/Secret-Company-Organization/Secret-Company/tree/0a50ad9/memory/evidence/77).
+
+- O catálogo oficial local 04-Paineis-V30 contém 54 telas dos três painéis, além de duas imagens de seleção. Como não havia identificação do subconjunto de 50, foram comparadas todas as 54 telas de painel.
+- Chrome local em 1366 e 390 px, sessões e dados sintéticos. 32 seções em duas larguras, incluindo financeiro, provedores e auditoria. Sem estouro horizontal. Menu, títulos, cartões, cores, logotipo, botões, cabeçalho e rodapé conferidos. O servidor de teste resolveu o link simbólico financial-client.js para o módulo original. Sem alterações em JavaScript.
+- Corrigidos acabamento dourado da assinatura, tipografia dos indicadores, espaçamentos móveis, hierarquia de botões, cartão de histórico administrativo e navegação no rodapé dos painéis.
+- As telas variam em altura e conteúdo devido a dados sintéticos, controles posteriores, avisos legais e consentimento. Mantidos os fluxos financeiros, comerciais e administrativos. Validação visual, sem execução de transações nem autenticação real.
+- Comparativo local em Documents/V30-PR77/comparativo.html. Sem mudanças no backend ou em usuários reais. Aguardando autorização de Max para merge e publicação.
