@@ -337,3 +337,50 @@ body .sc-v4-panel .sc-v4-slot :is(.account-interest,.sc-gallery-item) {
  body #scPanel-assinante .sc-v4-header h1 {font-size: clamp(22px, 5.9vw, 26px)}
  body #scPanel-assinante .sc-v4-header p {font-size: .77rem}
 }
+
+/* #77 — identidade dos painéis V30. Avisos e consentimento seguem no rodapé. */
+@media (forced-colors:none) {
+ body.sc-v4-active #scSiteHeader .sc-signature {
+  font-weight:700;
+  background-image:linear-gradient(180deg,#fff0ae,#d8b76d 25%,#80530f 48%,#f5d48b 65%,#ad8c44);
+  -webkit-text-stroke:.2px #d8b76d;
+  filter:brightness(.85) drop-shadow(0 1px 0 #68440d) drop-shadow(0 2px 1px #000);
+ }
+}
+body.sc-v4-active > footer {border:0;padding:0 0 16px}
+body.sc-v4-active > footer .container {max-width:1240px}
+.sc-panel-footer {display:none}
+body.sc-v4-active .sc-panel-footer {
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+ padding:14px 0;margin-bottom:10px;border-top:1px solid #74562f;color:#dab373;
+}
+.sc-panel-footer strong {font:italic bold 19px Georgia,serif}
+.sc-panel-footer nav {display:flex;gap:15px;flex-wrap:wrap}
+.sc-panel-footer a {display:inline-flex;align-items:center;min-height:32px}
+body .sc-v4-panel .sc-v4-stats strong,
+body #scPanel-admin #scAdminMetrics strong {font-family:'Playfair Display',serif;font-weight:700}
+body #scPanel-anunciante .sc-v4-stats strong {font-family:'DM Sans',sans-serif}
+body #scPanel-anunciante #galleryUpload {width:auto;justify-self:start}
+body .sc-v4-panel [data-slot="suporte"] > textarea + [role="status"] + button,
+body #scPanel-admin #scQueueSummary .sc-overview-row button {
+ background:linear-gradient(#ffebae,#c5964c);color:#211608;border-color:#cd9d55;font-weight:700
+}
+#scPanel-admin #staffSupportPane > :where(h4,#staffSupportHistoryForm,#staffSupportHistoryResults) {
+ margin:0;padding:0 14px;background:#201912;border-inline:1px solid #795934;
+}
+#scPanel-admin #staffSupportPane > h4 {
+ padding-block:14px 10px;border-top:1px solid #795934;border-radius:10px 10px 0 0
+}
+#scPanel-admin #staffSupportPane > #staffSupportHistoryResults {
+ padding-block:12px;border-bottom:1px solid #795934;border-radius:0 0 10px 10px
+}
+@media(max-width:760px){
+ body.sc-v4-active > footer .container {padding-inline:10px}
+ body.sc-v4-active .sc-panel-footer {gap:5px 10px;padding-block:10px}
+ .sc-panel-footer nav {gap:10px}
+ body .sc-v4-panel .sc-overview-row {font-size:.84rem;padding-block:7px}
+ body .sc-v4-panel .sc-overview-row small {margin-top:4px;font-size:.75rem}
+ body .sc-v4-panel .sc-overview-row button {font-size:.78rem;padding-inline:9px}
+ body .sc-v4-panel .sc-v4-stats small {font-size:.7rem}
+ body .sc-v4-panel .sc-section-picker {font-size:.86rem}
+}
