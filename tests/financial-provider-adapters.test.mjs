@@ -1,7 +1,11 @@
-// Testes isolados dos adaptadores de provedor de pagamento (#66, Ordem 15). Sem rede, sem
+// Testes isolados dos adaptadores de provedor de pagamento (#66, Ordem 15). Sem rede real, sem
 // dependência de banco — só exercita as funções puras (build*/parse*/verifyWebhookSignature) e
-// confirma que toda função que faria uma chamada real (createCharge/getChargeStatus/
-// createRefund/createTransfer) está bloqueada por construção, nunca por uma flag de ambiente.
+// confirma que toda função que faria uma chamada real está bloqueada por construção (SushiPay e
+// GGPix: createCharge/getChargeStatus/createRefund/createTransfer, intocados desde a Ordem 15).
+// Ordem 34 — para a Revant Pay, createCharge/getChargeStatus/createRefund passaram a ser reais;
+// os testes correspondentes trocam temporariamente global.fetch por um stub local (nunca uma rede
+// de verdade, nunca uma apiKey real) em vez de apenas confirmar o bloqueio; createTransfer
+// continua bloqueado (saque, fora do escopo desta ordem).
 // Executar: node tests/financial-provider-adapters.test.mjs
 import assert from 'node:assert/strict';
 import { hmacSha256Hex } from '../apps/api/providers/contract.mjs';
@@ -122,20 +126,153 @@ await checkAsyncRejects('ggpix:getChargeStatus is blocked', () => ggpix.getCharg
 await checkAsyncRejects('ggpix:createRefund is blocked', () => ggpix.createRefund());
 await checkAsyncRejects('ggpix:createTransfer is blocked', () => ggpix.createTransfer());
 
-// --- Revant Pay (sem documentação pública) --------------------------------------------------------
-check('revant_pay:capabilities are all explicitly unknown, nothing invented', () => {
-  for (const value of Object.values(revantPay.capabilities)) assert.equal(value, 'desconhecido');
+// --- Revant Pay (documentação pública confirmada em 31/12/2026, Ordem 33) --------------------------
+check('revant_pay:buildChargeRequest converts amountCents to reais (documented unit)', () => {
+  const req = revantPay.buildChargeRequest({ amountCents: 1990, description: 'x', idempotencyKey: 'k1' });
+  assert.equal(req.method, 'POST');
+  assert.equal(req.path, '/charges/pix');
+  assert.equal(req.body.amount, 19.9);
+  assert.equal(req.headers['Idempotency-Key'], 'k1');
 });
-check('revant_pay:pure builders throw instead of inventing a request shape', () => {
-  assert.throws(() => revantPay.buildChargeRequest());
-  assert.throws(() => revantPay.buildStatusRequest());
-  assert.throws(() => revantPay.parseWebhookEvent());
+check('revant_pay:buildChargeRequest rejects amount below the documented minimum (R$3,00)', () => {
+  assert.throws(() => revantPay.buildChargeRequest({ amountCents: 299 }));
 });
-check('revant_pay:verifyWebhookSignature never reports success', () => {
-  assert.equal(revantPay.verifyWebhookSignature({}), false);
+check('revant_pay:buildChargeRequest requires customerCpf above R$1.000,00', () => {
+  assert.throws(() => revantPay.buildChargeRequest({ amountCents: 100_001 }));
+  assert.doesNotThrow(() => revantPay.buildChargeRequest({ amountCents: 100_001, customerCpf: '12345678901' }));
 });
-await checkAsyncRejects('revant_pay:createCharge is blocked', () => revantPay.createCharge());
-await checkAsyncRejects('revant_pay:createTransfer is blocked', () => revantPay.createTransfer());
+check('revant_pay:parseChargeResponse maps documented fields and converts reais back to cents', () => {
+  const parsed = revantPay.parseChargeResponse({
+    charge_id: 'c1', status: 'pending', amount: 19.9, fee: 1.99, net_amount: 17.91,
+    pix: { qr_code: 'BR123', qr_code_url: 'data:image/png;base64,Zm9v', expires_at: '2027-01-01T00:00:00Z' },
+  });
+  assert.equal(parsed.providerReference, 'c1');
+  assert.equal(parsed.amountCents, 1990);
+  assert.equal(parsed.feeCents, 199);
+  assert.equal(parsed.netAmountCents, 1791);
+  assert.equal(parsed.qrCode, 'BR123');
+});
+check('revant_pay:buildStatusRequest targets GET /charges/{id}', () => {
+  assert.deepEqual(revantPay.buildStatusRequest('c1'), { method: 'GET', path: '/charges/c1' });
+});
+check('revant_pay:buildRefundRequest/buildCancelRequest target the documented routes', () => {
+  assert.deepEqual(revantPay.buildRefundRequest('c1'), { method: 'POST', path: '/charges/c1/refund' });
+  assert.deepEqual(revantPay.buildCancelRequest('c1'), { method: 'POST', path: '/charges/c1/cancel' });
+});
+check('revant_pay:verifyWebhookSignature accepts a correctly computed signature (t=,v1= format)', () => {
+  const secret = 'shh';
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const rawBody = '{"event":"charge.paid"}';
+  const signature = hmacSha256Hex(secret, `${timestamp}.${rawBody}`);
+  const ok = revantPay.verifyWebhookSignature({ rawBody, headers: { 'x-revantpay-signature': `t=${timestamp},v1=${signature}` }, secret });
+  assert.equal(ok, true);
+});
+check('revant_pay:verifyWebhookSignature rejects a stale timestamp (replay/delayed event)', () => {
+  const secret = 'shh';
+  const now = 1_700_000_000_000;
+  const staleTimestamp = String(Math.floor(now / 1000) - 3600);
+  const rawBody = '{}';
+  const signature = hmacSha256Hex(secret, `${staleTimestamp}.${rawBody}`);
+  const ok = revantPay.verifyWebhookSignature({ rawBody, headers: { 'x-revantpay-signature': `t=${staleTimestamp},v1=${signature}` }, secret, now });
+  assert.equal(ok, false);
+});
+check('revant_pay:verifyWebhookSignature never reports success without a configured secret', () => {
+  assert.equal(revantPay.verifyWebhookSignature({ rawBody: '{}', headers: { 'x-revantpay-signature': 't=1,v1=ab' }, secret: null }), false);
+});
+check('revant_pay:parseWebhookEvent maps charge.paid to succeeded and converts amount to cents', () => {
+  const evt = revantPay.parseWebhookEvent({ event: 'charge.paid', data: { charge_id: 'c1', amount: 19.9 } });
+  assert.equal(evt.newStatus, 'succeeded');
+  assert.equal(evt.providerReference, 'c1');
+  assert.equal(evt.amountCents, 1990);
+  assert.equal(evt.providerEventId, 'charge.paid:c1');
+});
+check('revant_pay:parseWebhookEvent maps expired/cancelled to failed, refunded/charged_back to their own status', () => {
+  assert.equal(revantPay.parseWebhookEvent({ event: 'charge.expired', data: { charge_id: 'c1' } }).newStatus, 'failed');
+  assert.equal(revantPay.parseWebhookEvent({ event: 'charge.cancelled', data: { charge_id: 'c1' } }).newStatus, 'failed');
+  assert.equal(revantPay.parseWebhookEvent({ event: 'charge.refunded', data: { charge_id: 'c1' } }).newStatus, 'refunded');
+  assert.equal(revantPay.parseWebhookEvent({ event: 'charge.charged_back', data: { charge_id: 'c1' } }).newStatus, 'chargeback');
+});
+check('revant_pay:parseWebhookEvent synthesizes distinct event ids per event type (never collides paid with a later refund for the same charge)', () => {
+  const paid = revantPay.parseWebhookEvent({ event: 'charge.paid', data: { charge_id: 'c1', amount: 19.9 } });
+  const refunded = revantPay.parseWebhookEvent({ event: 'charge.refunded', data: { charge_id: 'c1', amount: 19.9 } });
+  assert.notEqual(paid.providerEventId, refunded.providerEventId);
+});
+check('revant_pay:buildTransferRequest enforces the documented minimum and pix key types', () => {
+  assert.throws(() => revantPay.buildTransferRequest({ amountCents: 100, pixKey: 'x', pixKeyType: 'email' }));
+  assert.throws(() => revantPay.buildTransferRequest({ amountCents: 1000, pixKey: 'x', pixKeyType: 'invalid' }));
+  const req = revantPay.buildTransferRequest({ amountCents: 1000, pixKey: 'x@y.com', pixKeyType: 'email' });
+  assert.equal(req.path, '/payouts');
+  assert.equal(req.body.amount, 10);
+});
+check('revant_pay:split capability is a confirmed negative, not an invented guess', () => {
+  assert.equal(revantPay.capabilities.split, false);
+  assert.equal(revantPay.capabilities.sandbox, false);
+});
+// Ordem 34 — createCharge/getChargeStatus/createRefund passaram a fazer uma chamada de rede real
+// (fetch); createTransfer continua bloqueado (fora de escopo — saque). Os testes abaixo trocam o
+// global.fetch por um stub local (nunca uma rede de verdade, nunca uma apiKey real) e restauram o
+// original ao final, para verificar: (a) a apiKey é enviada no header certo, nunca no corpo/log;
+// (b) a resposta 2xx é corretamente convertida para centavos; (c) uma resposta não-OK vira um
+// Error com .status e .providerError, nunca um "sucesso" silencioso.
+const originalFetch = global.fetch;
+function stubFetch(responses) {
+  let i = 0;
+  const calls = [];
+  global.fetch = async (url, init) => {
+    calls.push({ url, init });
+    const r = responses[Math.min(i, responses.length - 1)]; i++;
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, text: async () => JSON.stringify(r.body) };
+  };
+  return calls;
+}
+await (async () => {
+  const calls = stubFetch([{ status: 201, body: {
+    charge_id: 'rpay_1', gateway_id: 'gw_1', status: 'pending', amount: 50.00, fee: 1.50, net_amount: 48.50,
+    pix: { qr_code: '000201...', qr_code_url: 'data:image/png;base64,Zm9v', qr_code_base64: 'Zm9v', expires_at: '2027-01-01T00:10:00Z' },
+  } }]);
+  try {
+    const result = await revantPay.createCharge('rpay_live_fake', { amountCents: 5000, description: 'teste', customerName: 'Fulano', customerEmail: 'a@b.com', externalId: 'intent-1' });
+    check('revant_pay:createCharge sends apiKey as x-api-key header and converts reais->centavos', () => {
+      assert.equal(calls[0].init.headers['x-api-key'], 'rpay_live_fake');
+      assert.ok(calls[0].url.startsWith(revantPay.baseUrl));
+      assert.equal(result.providerReference, 'rpay_1');
+      assert.equal(result.amountCents, 5000);
+      assert.equal(result.feeCents, 150);
+    });
+  } catch (e) { check('revant_pay:createCharge sends apiKey as x-api-key header and converts reais->centavos', () => { throw e; }); }
+  global.fetch = originalFetch;
+})();
+await (async () => {
+  stubFetch([{ status: 401, body: { error: 'API Key inválida ou revogada' } }]);
+  await checkAsyncRejects('revant_pay:createCharge propagates a non-OK response as a rejected Error with .status', async () => {
+    try {
+      await revantPay.createCharge('bad_key', { amountCents: 5000, customerName: 'x', customerEmail: 'x@y.com', externalId: 'i' });
+    } catch (e) {
+      assert.equal(e.status, 401);
+      assert.equal(e.providerError.error, 'API Key inválida ou revogada');
+      throw e;
+    }
+  });
+  global.fetch = originalFetch;
+})();
+await (async () => {
+  stubFetch([{ status: 200, body: { charge_id: 'rpay_1', status: 'approved', amount: 50.00 } }]);
+  try {
+    const result = await revantPay.getChargeStatus('rpay_live_fake', 'rpay_1');
+    check('revant_pay:getChargeStatus parses the real response', () => assert.equal(result.status, 'approved'));
+  } catch (e) { check('revant_pay:getChargeStatus parses the real response', () => { throw e; }); }
+  global.fetch = originalFetch;
+})();
+await (async () => {
+  stubFetch([{ status: 200, body: { charge_id: 'rpay_1', status: 'refunded', amount: 50.00 } }]);
+  try {
+    const result = await revantPay.createRefund('rpay_live_fake', 'rpay_1');
+    check('revant_pay:createRefund parses the real response', () => assert.equal(result.status, 'refunded'));
+  } catch (e) { check('revant_pay:createRefund parses the real response', () => { throw e; }); }
+  global.fetch = originalFetch;
+})();
+await checkAsyncRejects('revant_pay:createCharge without an apiKey rejects before any network call', () => revantPay.createCharge(null, { amountCents: 5000 }));
+await checkAsyncRejects('revant_pay:createTransfer stays blocked (saque fora do escopo da Ordem 34)', () => revantPay.createTransfer());
 
 for (const r of results) console.log(...r);
 const failures = results.filter(r => r[0] === 'FAIL');
