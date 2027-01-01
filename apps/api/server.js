@@ -417,6 +417,14 @@ async function handleRevantPayCreateCharge(req, res, token) {
     return fail(res, e.status ? (e.status < 500 ? 400 : 502) : 400, e.message || 'revant_pay charge creation failed');
   }
   if (!charge.providerReference) return fail(res, 502, 'revant_pay did not return a charge id');
+  // Complemento da Ordem 35 (item 2: "validar... identificador externo conforme o contrato do
+  // provedor"): a Revant Pay ecoa de volta o external_id que nós enviamos (sempre intent.id) no
+  // corpo da própria resposta de criação. Se vier, precisa bater — nunca grava uma referência real
+  // contra a intenção errada por causa de uma resposta inconsistente do provedor.
+  if (charge.externalId != null && charge.externalId !== intent.id) {
+    console.error('REVANT_PAY_EXTERNAL_ID_MISMATCH', JSON.stringify({ intentId: intent.id, got: charge.externalId }));
+    return fail(res, 502, 'revant_pay returned an inconsistent external_id');
+  }
 
   // CPF/nome/e-mail/telefone do cliente NUNCA são persistidos aqui — só repassados à Revant Pay
   // no mesmo request (minimização de dado pessoal sensível). Só o resultado público (QR) é
@@ -481,6 +489,12 @@ async function handleRevantPayFeaturedCreateCharge(req, res, token) {
     return fail(res, e.status ? (e.status < 500 ? 400 : 502) : 400, e.message || 'revant_pay charge creation failed');
   }
   if (!charge.providerReference) return fail(res, 502, 'revant_pay did not return a charge id');
+  // Mesma validação de identificador externo da rota de carteira/assinatura (Ordem 35,
+  // complemento, item 2) — ver comentário em handleRevantPayCreateCharge.
+  if (charge.externalId != null && charge.externalId !== intent.id) {
+    console.error('REVANT_PAY_FEATURED_EXTERNAL_ID_MISMATCH', JSON.stringify({ intentId: intent.id, got: charge.externalId }));
+    return fail(res, 502, 'revant_pay returned an inconsistent external_id');
+  }
 
   const { error: attachError } = await db.rpc('sc_checkout_attach_provider_reference', {
     p_intent_id: intent.id, p_provider: 'revant_pay', p_provider_reference: charge.providerReference,
@@ -497,11 +511,12 @@ async function handleRevantPayFeaturedCreateCharge(req, res, token) {
     qrCode: charge.qrCode, qrCodeImageDataUri: charge.qrCodeImageDataUri, expiresAt: charge.expiresAt,
   });
 }
+const revantPayIntentFields = 'id,status,amount_cents,currency,provider,provider_reference,purpose';
 async function handleRevantPayChargeStatus(req, res, token, intentId) {
   if (!uuid(intentId)) return fail(res, 400, 'Invalid id');
-  const { data: intent, error } = await userClient(token).from('sc_payment_intents')
-    .select('id,status,amount_cents,currency,provider,provider_reference,purpose')
-    .eq('id', intentId).eq('provider', 'revant_pay').maybeSingle();
+  const client = userClient(token);
+  const { data: intent, error } = await client.from('sc_payment_intents')
+    .select(revantPayIntentFields).eq('id', intentId).eq('provider', 'revant_pay').maybeSingle();
   if (error) throw error;
   if (!intent) return fail(res, 404, 'Not found');
   // Reconciliação best-effort (item 3: "consulta"): se ainda pendente e já existe uma cobrança
@@ -516,20 +531,40 @@ async function handleRevantPayChargeStatus(req, res, token, intentId) {
       if (feature?.enabled) {
         const remote = await revantPay.getChargeStatus(REVANT_PAY_API_KEY, intent.provider_reference);
         const mapped = { approved: 'succeeded', failed: 'failed', expired: 'failed', cancelled: 'failed', refunded: 'refunded', charged_back: 'chargeback' }[remote.status];
-        if (mapped) {
+        // Complemento da Ordem 35 (item 1: "exigir o valor integral confirmado e não nulo... pela
+        // consulta"): a reconciliação agora informa o valor e o identificador externo REAIS que a
+        // Revant Pay devolveu, nunca null — sc_process_payment_webhook_event já recusa confirmar
+        // 'succeeded' para um provedor real sem um valor, e confere o identificador externo quando
+        // presente (itens 1/2). Uma resposta "approved" sem nenhum valor informado nunca tenta
+        // confirmar sucesso por aqui — fica só registrada no log, sem liberar nada.
+        if (mapped === 'succeeded' && remote.amountCents == null) {
+          console.error('REVANT_PAY_RECONCILE_MISSING_AMOUNT', JSON.stringify({ intentId: intent.id, providerReference: intent.provider_reference }));
+        } else if (mapped) {
           const { error: reconcileError } = await db.rpc('sc_process_payment_webhook_event', {
             p_provider: 'revant_pay', p_provider_event_id: `reconcile:${intent.provider_reference}:${remote.status}`,
             p_provider_reference: intent.provider_reference, p_new_status: mapped,
-            p_payload: { reconciled: true, remote_status: remote.status }, p_amount_cents: null,
+            p_payload: { reconciled: true, remote_status: remote.status },
+            p_amount_cents: remote.amountCents, p_external_id: remote.externalId,
           });
-          if (!reconcileError) intent.status = mapped;
+          if (reconcileError) {
+            console.error('REVANT_PAY_RECONCILE_REJECTED', JSON.stringify({ intentId: intent.id, code: reconcileError.code, message: reconcileError.message }));
+          }
         }
       }
     } catch (e) {
       console.error('REVANT_PAY_RECONCILE_FAILED', JSON.stringify({ intentId: intent.id, message: e.message }));
     }
   }
-  return send(res, 200, { id: intent.id, status: intent.status, amountCents: intent.amount_cents, currency: intent.currency, purpose: intent.purpose });
+  // Complemento da Ordem 35 (item 3: "retornar o estado efetivamente persistido no banco após a
+  // conciliação"): relê a intenção do banco depois da tentativa de reconciliação acima — sucesso,
+  // recusa (valor/moeda/external_id divergente) ou nem tentada — em vez de devolver um status
+  // calculado localmente, que poderia já estar desatualizado frente ao que um webhook concorrente
+  // (ou a própria reconciliação) realmente gravou.
+  const { data: freshIntent, error: rereadError } = await client.from('sc_payment_intents')
+    .select(revantPayIntentFields).eq('id', intentId).eq('provider', 'revant_pay').maybeSingle();
+  if (rereadError) throw rereadError;
+  const finalIntent = freshIntent || intent;
+  return send(res, 200, { id: finalIntent.id, status: finalIntent.status, amountCents: finalIntent.amount_cents, currency: finalIntent.currency, purpose: finalIntent.purpose });
 }
 // Webhook — autenticado pela assinatura HMAC da Revant Pay, nunca por sessão Bearer (mesmo
 // princípio dos dois webhooks do ProntoID acima). Sem REVANT_PAY_WEBHOOK_SECRET configurado,
@@ -549,7 +584,7 @@ async function handleRevantPayWebhook(req, res) {
   const { error } = await db.rpc('sc_process_payment_webhook_event', {
     p_provider: 'revant_pay', p_provider_event_id: event.providerEventId,
     p_provider_reference: event.providerReference, p_new_status: event.newStatus,
-    p_payload: json, p_amount_cents: event.amountCents,
+    p_payload: json, p_amount_cents: event.amountCents, p_external_id: event.externalId,
   });
   if (error) {
     console.error('REVANT_PAY_WEBHOOK_FAILED', JSON.stringify({ code: error.code, message: error.message }));

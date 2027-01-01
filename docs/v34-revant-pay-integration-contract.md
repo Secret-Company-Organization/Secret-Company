@@ -7,7 +7,11 @@
 > homologação e autorização final de Max. Ordem 35 ("Concluir o checkout dos Destaques por UF")
 > pediu a conclusão do mesmo checkout para o produto de Destaque (vitrine por UF), validação de
 > valor/moeda/referência antes de liberar qualquer benefício, e garantia de idempotência entre
-> webhook, consulta e reenvio de cobrança. Este documento cobre as três ordens; a seção 5 é o
+> webhook, consulta e reenvio de cobrança. Um complemento final da Ordem 35 (explicitamente "sem
+> abrir novas ordens") pediu, só para a Revant Pay: valor integral obrigatório em pagamentos reais,
+> validação de moeda/referência/identificador externo, estado sempre lido do banco após a
+> conciliação, e validação de concorrência/timeout/duplicidade — mantendo o simulador e as demais
+> funcionalidades inalteradas. Este documento cobre as três ordens e o complemento; a seção 5 é o
 > relatório conclusivo pedido em todas elas. **Nenhuma cobrança real foi criada em nenhum momento.
 > Nenhum dado real foi tocado. Nenhum merge/deploy.**
 
@@ -103,6 +107,53 @@
   reaproveita **sem nenhuma mudança** a rota já existente `GET
   /v1/payments/charges/revant_pay/{id}`, que já é genérica por propósito.
 
+### Ordem 35 — complemento final (hardening da conciliação com a Revant Pay)
+
+Max pediu, depois do commit `907c1bb` (Ordem 35), um complemento exclusivo para a Revant Pay,
+"sem abrir novas ordens": exigir valor integral confirmado, validar moeda/referência/identificador
+externo conforme o contrato do provedor, sempre devolver o estado efetivamente persistido no banco
+após a conciliação, e validar concorrência/timeout/duplicidade entre webhook e consulta.
+
+- **Item 1 — valor confirmado obrigatório para provedor real**: `sc_process_payment_webhook_event`
+  já validava o valor **quando informado** (Ordem 35), mas um `p_amount_cents` nulo passava direto.
+  Agora, na transição para `'succeeded'`, todo provedor diferente de `'simulator'` é obrigado a
+  informar um valor não nulo — sem isso, a exceção impede qualquer liberação de benefício e o
+  evento é marcado como processado (nunca reprocessado por um retry idêntico). O simulador continua
+  podendo confirmar com valor nulo, exatamente como antes (item 5).
+- **Item 2 — identificador externo do provedor**: `revant_pay.mjs` (`parseChargeResponse` e
+  `parseWebhookEvent`) agora extrai `external_id` da resposta de criação e do payload do webhook
+  (campo que a API real já devolve, mas que não era lido antes). `sc_process_payment_webhook_event`
+  ganhou um parâmetro opcional `p_external_id`: quando informado por um provedor real, precisa bater
+  com o próprio `id` da intenção — divergência recusa a confirmação (mesma defesa em profundidade da
+  moeda/valor). `handleRevantPayCreateCharge`/`handleRevantPayFeaturedCreateCharge` também comparam o
+  `external_id` devolvido na criação contra o `intent.id` enviado, e recusam com `502` se vierem
+  diferentes (a Revant Pay ecoou algo que não faz sentido para essa cobrança).
+- **Item 3 — estado sempre lido do banco após a conciliação**: `handleRevantPayChargeStatus` não
+  confia mais num status calculado localmente depois de chamar a RPC de reconciliação (que pode ter
+  sido um no-op, ter sido recusada, ou ter corrido contra um webhook concorrente) — sempre faz uma
+  segunda leitura fresca de `sc_payment_intents` depois da tentativa de reconciliação (sucesso,
+  recusa ou nem tentada) e devolve exatamente isso na resposta HTTP.
+- **Item 4 — concorrência, timeout e duplicidade**: nenhum mecanismo novo de lock foi necessário — o
+  `for update` que `sc_process_payment_webhook_event` já usa (desde ordens anteriores) serializa
+  webhook e reconciliação/consulta na mesma intenção; quem chega depois vê o estado já atualizado e
+  o guard de transição de estado evita qualquer duplicação. Recuperação após timeout de rede depende
+  do `Idempotency-Key: intent.id` já enviado à Revant Pay em toda chamada de `createCharge` (Ordem
+  34) — uma repetição após timeout é esperada para devolver a mesma cobrança, nunca criar uma
+  segunda. Testado neste complemento: webhook confirma primeiro, reconciliação tardia para a mesma
+  intenção chega depois e não duplica nem falha (ver §2).
+- **Item 5 — simulador inalterado**: toda a validação nova (valor obrigatório, conferência de
+  `external_id`) é restrita explicitamente a `p_provider <> 'simulator'` dentro de
+  `sc_process_payment_webhook_event` — `sc_my_featured_checkout_simulate` e
+  `sc_my_checkout_create_charge` continuam chamando a função exatamente como antes (6 argumentos
+  posicionais, `amount`/`external_id` sempre nulos), sem nenhuma mudança de comportamento.
+- **Lição de migration reaproveitável**: `create or replace function` não substitui uma função
+  existente quando a lista de parâmetros muda — criar uma função com mais parâmetros do que a
+  versão anterior gera uma segunda função *sobrecarregada*, em vez de substituir a original. A
+  migration deste complemento precisou de um `drop function if exists
+  public.sc_process_payment_webhook_event(text, text, text, text, jsonb, int);` explícito antes do
+  `create or replace function` com a assinatura de 7 parâmetros — sem isso, chamadas antigas com
+  `null` sem tipo (como as do simulador) ficavam ambíguas entre as duas versões coexistentes.
+
 ## 2. Testes e homologação realizados
 
 - **`tests/financial-provider-adapters.test.mjs`**: 46/46 no arquivo completo. Para
@@ -188,13 +239,45 @@ como está, depois destruído. 15 cenários, todos passando na mesma execução:
   a nova rota `POST /v1/payments/featured/revant_pay`: 401 sem Bearer, erro gracioso (nunca crash)
   contra um Supabase fake.
 
+### Ordem 35 — complemento final: testes da migration
+`20261231240000_order35b_revant_pay_reconciliation_hardening.sql`
+
+Mesmo método, aplicado por cima da migration da Ordem 35 (mesmo container descartável). Seis
+cenários, **em duas sessões separadas** (ver nota abaixo):
+
+- **A/A2**: webhook `'succeeded'` para provedor real com `p_amount_cents` nulo → recusado (`22023`);
+  intenção continua `pending`, nenhum benefício liberado.
+- **B**: o mesmo pagamento, reenviado com o valor correto (novo `provider_event_id`) → confirma
+  normalmente — prova que a recusa acima não "queima" a intenção.
+- **C/C2**: webhook com valor correto mas `external_id` divergente do próprio `id` da intenção →
+  recusado (`22023`); intenção continua `pending`.
+- **D**: o mesmo pagamento, reenviado com o `external_id` correto → confirma normalmente.
+- **F**: webhook confirma primeiro; uma reconciliação tardia (consulta) chega depois para a mesma
+  intenção já resolvida → não duplica o contrato nem falha (exatamente 1 `sc_featured_contracts`
+  depois dos dois eventos).
+- **E** (simulador, item 5): `sc_my_featured_checkout_simulate` continua funcionando de ponta a
+  ponta com a chamada de 6 argumentos posicionais inalterada.
+
+**Nota de metodologia**: o teste E roda numa sessão/container **separado** dos demais — não porque
+o código misture os dois caminhos, mas porque `sc_admin_set_operating_mode('production', ...)`
+(usado pelos testes A-D/F, que precisam de provedor real habilitado) já exige, desde a Ordem 22,
+um ledger **sem nenhuma entrada do provedor `'simulator'`**; usar o simulador primeiro impediria
+permanentemente essa virada na mesma sessão. Isso é o comportamento real e correto do sistema — uma
+conta que já usou o simulador para teste não pode virar production sem um ledger limpo — não uma
+limitação deste complemento.
+
+`tests/financial-provider-adapters.test.mjs` (47/47, uma verificação nova sobre `externalId`) e
+`tests/payments-gateway.test.mjs` (8/8) continuam passando. Smoke test do `server.js` real (env
+fake) confirma: processo não crasha, as três rotas (`featured/revant_pay`, `charges/revant_pay`,
+rota desconhecida) respondem com erro de autenticação gracioso sem Bearer válido.
+
 ## 3. Contrato HTTP para o Codex (já serve hoje, mas recusa por estar desligado)
 
 | Chamada do Codex | Efeito |
 |---|---|
 | `POST /v1/payments/charges/revant_pay` (JWT do assinante) `{purpose, idempotencyKey, amountCents \| tier+periodDays \| packageSlug, discountCode?, customerName, customerEmail, customerCpf?, customerPhone?}` | Cria a cobrança Pix (carteira/assinatura); resposta `{intentId, status:'pending', qrCode, qrCodeImageDataUri, expiresAt}` |
 | `POST /v1/payments/featured/revant_pay` (JWT do assinante) `{level, periodDays, promo?, idempotencyKey, customerName, customerEmail, customerCpf?, customerPhone?}` | **Novo (Ordem 35).** Cria a cobrança Pix do Destaque (UF/vaga vêm do perfil publicado do próprio assinante, nunca do cliente); mesma resposta `{intentId, status:'pending', qrCode, qrCodeImageDataUri, expiresAt}`. Recusa se o perfil não tiver vaga/categoria disponível na UF (mesmas regras de `sc_my_featured_quote`) |
-| `GET /v1/payments/charges/revant_pay/{intentId}` (JWT do assinante, só o dono) | `{id, status, amountCents, currency, purpose}` — serve **tanto** intenções de carteira/assinatura quanto de Destaque (rota genérica por propósito, sem nenhuma mudança nesta ordem); `status` pode já vir atualizado por reconciliação best-effort |
+| `GET /v1/payments/charges/revant_pay/{intentId}` (JWT do assinante, só o dono) | `{id, status, amountCents, currency, purpose}` — serve **tanto** intenções de carteira/assinatura quanto de Destaque (rota genérica por propósito, sem nenhuma mudança nesta ordem); `status` pode já vir atualizado por reconciliação best-effort. **Desde o complemento final da Ordem 35**: a resposta é sempre uma leitura fresca de `sc_payment_intents` feita *depois* da tentativa de reconciliação — nunca um valor calculado localmente que poderia divergir do que o banco realmente persistiu |
 | Liberação do benefício | **Nunca** na resposta da criação — só depois do webhook `charge.paid` (ou da consulta/reconciliação confirmando), exatamente como `sc_process_payment_webhook_event` já impõe. Para Destaque, "liberação" = `sc_featured_contracts` criado; a posição na vitrine pode ficar pendente se a UF estiver sem vaga no instante da confirmação (ver §1, corrida de vaga) — o pagamento em si nunca fica pendente por causa disso |
 
 Hoje, qualquer uma destas chamadas reais é recusada com `503 {"error":"real providers require
@@ -273,3 +356,9 @@ só o que só Max pode decidir ou executar:
   criar uma intenção em outra moeda.
 - **(Ordem 35)** Nenhuma regra comercial nova de Destaque (preço, vagas, promoção, "já tem contrato
   ativo") — tudo reaproveitado de `sc_private.sc_featured_quote` (Ordem 25), sem nenhuma mudança.
+- **(Complemento final da Ordem 35)** Nenhum preço, comissão, LiveKit, ProntoID ou saque foi tocado
+  — `createTransfer` segue bloqueado. Nenhuma ativação de cobrança real (os três interruptores de
+  §1 seguem desligados). Nenhum novo mecanismo de lock — reaproveita o `for update` já existente em
+  `sc_process_payment_webhook_event` desde ordens anteriores. Nenhuma validação nova de concorrência
+  no nível HTTP — a defesa contra timeout/retry depende inteiramente do `Idempotency-Key` já
+  enviado à Revant Pay desde a Ordem 34, não de um mecanismo novo.

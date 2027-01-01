@@ -184,6 +184,17 @@ pagamento já confirmado — contrato fica sempre gravado, só a posição pode 
 staff resolver com `sc_admin_place_featured_contract` (já existente). Detalhe completo em
 `docs/v34-revant-pay-integration-contract.md`.
 
+**Complemento final da Ordem 35** (migration
+`20261231240000_order35b_revant_pay_reconciliation_hardening.sql`, exclusivo para a Revant Pay):
+valor confirmado passa a ser obrigatório (não nulo) para qualquer provedor real na transição para
+`'succeeded'`; `revant_pay.mjs` passa a extrair `external_id` da resposta de criação e do payload do
+webhook, e `sc_process_payment_webhook_event` confere esse identificador contra o próprio `id` da
+intenção quando informado por um provedor real; `handleRevantPayChargeStatus` sempre devolve uma
+leitura fresca de `sc_payment_intents` feita depois da tentativa de reconciliação, nunca um valor
+calculado localmente. Simulador inteiramente inalterado (toda validação nova é restrita a
+`p_provider <> 'simulator'`). Detalhe completo, incluindo a lição sobre `create or replace function`
+não substituir uma função quando a assinatura muda, em `docs/v34-revant-pay-integration-contract.md`.
+
 ### Adaptadores entregues
 
 - **`sushipay.mjs`** — `POST /pix/charges`, `GET /pix/charges/{id}`, webhook com assinatura

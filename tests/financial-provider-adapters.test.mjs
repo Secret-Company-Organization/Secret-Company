@@ -143,14 +143,23 @@ check('revant_pay:buildChargeRequest requires customerCpf above R$1.000,00', () 
 });
 check('revant_pay:parseChargeResponse maps documented fields and converts reais back to cents', () => {
   const parsed = revantPay.parseChargeResponse({
-    charge_id: 'c1', status: 'pending', amount: 19.9, fee: 1.99, net_amount: 17.91,
+    charge_id: 'c1', external_id: 'intent-1', status: 'pending', amount: 19.9, fee: 1.99, net_amount: 17.91,
     pix: { qr_code: 'BR123', qr_code_url: 'data:image/png;base64,Zm9v', expires_at: '2027-01-01T00:00:00Z' },
   });
   assert.equal(parsed.providerReference, 'c1');
+  assert.equal(parsed.externalId, 'intent-1');
   assert.equal(parsed.amountCents, 1990);
   assert.equal(parsed.feeCents, 199);
   assert.equal(parsed.netAmountCents, 1791);
   assert.equal(parsed.qrCode, 'BR123');
+});
+// Complemento da Ordem 35 (item 2): external_id é sempre o id da nossa própria sc_payment_intents
+// enviado na criação — sem ele no retorno (campo ausente na resposta), parseChargeResponse nunca
+// inventa um valor: fica null, nunca um id "parecido" ou vazio, para quem chama nunca confundir
+// "ausente" com "vazio" ao decidir se valida ou não.
+check('revant_pay:parseChargeResponse leaves externalId null when absent, never invents a value', () => {
+  const parsed = revantPay.parseChargeResponse({ charge_id: 'c1', status: 'pending', amount: 19.9 });
+  assert.equal(parsed.externalId, null);
 });
 check('revant_pay:buildStatusRequest targets GET /charges/{id}', () => {
   assert.deepEqual(revantPay.buildStatusRequest('c1'), { method: 'GET', path: '/charges/c1' });
@@ -180,9 +189,10 @@ check('revant_pay:verifyWebhookSignature never reports success without a configu
   assert.equal(revantPay.verifyWebhookSignature({ rawBody: '{}', headers: { 'x-revantpay-signature': 't=1,v1=ab' }, secret: null }), false);
 });
 check('revant_pay:parseWebhookEvent maps charge.paid to succeeded and converts amount to cents', () => {
-  const evt = revantPay.parseWebhookEvent({ event: 'charge.paid', data: { charge_id: 'c1', amount: 19.9 } });
+  const evt = revantPay.parseWebhookEvent({ event: 'charge.paid', data: { charge_id: 'c1', external_id: 'intent-1', amount: 19.9 } });
   assert.equal(evt.newStatus, 'succeeded');
   assert.equal(evt.providerReference, 'c1');
+  assert.equal(evt.externalId, 'intent-1');
   assert.equal(evt.amountCents, 1990);
   assert.equal(evt.providerEventId, 'charge.paid:c1');
 });
