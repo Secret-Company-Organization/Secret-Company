@@ -30,14 +30,22 @@ Nenhuma tabela ou função das Ordens 11-14 foi removida; a migration é aditiva
 ## 1. Matriz de compatibilidade técnica
 
 Convenções: ✅ confirmado na documentação oficial · ⚠️ parcialmente confirmado/resumo de terceiro,
-não lido byte a byte · ❓ não encontrado/não comprovado · — recurso não documentado.
+não lido byte a byte · ❓ não encontrado/não comprovado · ❌ confirmado como NÃO disponível
+(diferente de ❓: a própria doc oficial confirma a ausência do recurso) · — recurso não documentado.
+
+> **Atualização de 31/12/2026 (Ordem 33, #66):** a Revant Pay publicou sua API entre 28/12 e
+> 31/12/2026 — a linha abaixo, antes toda ❓, está confirmada byte a byte em duas fontes oficiais
+> consistentes entre si: `https://www.revantpay.com/openapi.json` (OpenAPI 3.1) e
+> `https://revantpay.com/llms-full.txt` (guia de integração). Detalhe completo, migration do
+> catálogo e impedimentos reais para ativar cobrança de verdade em
+> `docs/v34-revant-pay-integration-contract.md`.
 
 | Provedor | Autenticação | Cobrança | Consulta | Webhook + assinatura | Estorno | Split | Repasse/transferência | Sandbox | Limites |
 |---|---|---|---|---|---|---|---|---|---|
 | **Simulador** (padrão) | interno, sem rede | ✅ RPC `sc_admin_simulate_payment_intent` | ✅ | ✅ idempotente por evento | ✅ parcial/total | — | — | ✅ (é o próprio sandbox) | nenhum |
 | **SushiPay** | ✅ `Authorization: Bearer <chave>`, escopo por operação | ✅ `POST /pix/charges` (centavos, mín. 100) | ✅ `GET /pix/charges/{id}` | ✅ `X-SushiPay-Timestamp`+`X-SushiPay-Signature-V2`, HMAC-SHA256(`timestamp.rawBody`) | ❓ não documentado | ❓ não documentado | ✅ `POST /withdrawals` (Pix) | ❓ não encontrado | ✅ 60 req/min padrão |
 | **GGPix** | ✅ `X-API-Key` + allowlist de IP em rotas que movem dinheiro | ✅ `POST /pix/in` | ⚠️ `GET /transactions/:id` (resumo) | ✅ `X-Webhook-Signature: t=..,v1=..`, HMAC-SHA256(`timestamp.rawBody`), **assinatura opcional** (sem secret configurado, nenhum header é enviado) | ⚠️ fluxo `verify-refund`→`refund-status`, só PIX_OUT/COPIAECOLA, janela de 10 dias (resumo) | ⚠️ array `split` com `percentageSplit` 1-85% (resumo) | ✅ `POST /pix/out`, `/ted`, `/boleto/out` | ❓ não encontrado (doc orienta não presumir) | ✅ 600 req/min/IP |
-| **Revant Pay** | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ | ❓ |
+| **Revant Pay** | ✅ `x-api-key` (ou `Authorization: Bearer`), chave `rpay_live_...` | ✅ `POST /v1/charges/pix` (reais, decimal, mín. R$3) | ✅ `GET /v1/charges/{id}` | ✅ `X-Revantpay-Signature: t=..,v1=..`, HMAC-SHA256(`timestamp.rawBody`), janela 300s | ✅ `POST /v1/charges/{id}/refund` (sem valor parcial documentado) | ❌ confirmado indisponível na API pública | ✅ `POST /v1/payouts` (Pix; exige `allow_withdrawals=true` na chave, off por padrão) | ❌ confirmado sem sandbox REST público | ✅ 100 req/min por chave |
 | Nitro Pagamentos | ❓ | ⚠️ cria cobrança, `postbackUrl` | ❓ | ⚠️ webhook ao pagar; assinatura não lida | ❓ | ⚠️ aparece na resposta, configuração não comprovada | ❓ | ❓ não encontrado | ❓ |
 | Woovi (OpenPix) | ⚠️ | ❓ | ❓ | ⚠️ `X-Webhook-Signature`, algoritmo não comprovado | ❓ | ❓ | ❓ | ✅ `api.woovi-sandbox.com` existe | ❓ |
 | Efí Bank (Gerencianet) | ⚠️ mTLS + escopo (detalhe não comprovado) | ✅ cob/cobv Pix (padrão Bacen Pix v2) | ❓ | ⚠️ requer mTLS + `webhook.write` | ❓ | ❓ não encontrado | ⚠️ envio Pix requer webhook do pagador | ⚠️ hosts de homologação citados por terceiros, não oficiais | ❓ |
@@ -137,9 +145,16 @@ real da API, até autorização comercial explícita.
   **opcional** (o adaptador nunca reporta sucesso sem segredo configurado), fluxo de estorno e
   split de dois passos (marcados como resumo, não lidos verbatim), `POST /pix/out`/`/ted`/
   `/boleto/out`.
-- **`revant_pay.mjs`** — nenhuma documentação pública de API encontrada (confirmado por fetch
-  direto de `revantpay.com.br`/`revantpay.com` em 28/12/2026: só páginas institucionais). Toda
-  função lança explicitamente em vez de inventar um endpoint ou esquema.
+- **`revant_pay.mjs`** — **atualizado na Ordem 33 (31/12/2026):** a Revant Pay publicou sua API
+  pública entre 28/12 e 31/12/2026 (confirmado em `https://www.revantpay.com/openapi.json` e
+  `https://revantpay.com/llms-full.txt`, consistentes entre si). `POST /v1/charges/pix`,
+  `GET /v1/charges/{id}`, `POST /v1/charges/{id}/refund`, `POST /v1/charges/{id}/cancel`,
+  `POST /v1/payouts`, webhook com assinatura HMAC confirmada (`X-Revantpay-Signature`). Detalhe
+  completo em `docs/v34-revant-pay-integration-contract.md`. Mantém o mesmo contrato universal:
+  `createCharge`/`getChargeStatus`/`createRefund`/`createTransfer` continuam chamando
+  `callBlocked()` incondicionalmente — nenhuma chamada de rede real nesta entrega, exceto a única
+  exceção documentada (`GET /v1/health`, sem nenhuma cobrança envolvida) em
+  `scripts/ops/revant-pay-health-check.mjs`, fora do contrato do adaptador.
 
 Nitro, Woovi, Efí Bank, Iugu, Asaas e Pagar.me ficam só no catálogo (`lifecycle = 'planned'`, linha
 em `sc_payment_providers` com a matriz de capacidades), sem arquivo de adaptador — exatamente o
@@ -234,8 +249,10 @@ Regras de UI que o contrato exige:
 
 ## 7. Pendências comerciais (inalteradas desde a Ordem 13 — ver v30 §6)
 
-Preços, comissões, moeda além de BRL e **qual provedor efetivamente contratar** continuam
-decisões exclusivas de Max. Esta ordem não assume nenhuma delas: todos os três adaptadores
-preparados (SushiPay, GGPix, Revant Pay) têm a mesma prontidão técnica — a escolha entre eles é
-comercial (preço, SLA, suporte ao modelo de negócio), não técnica, e nenhuma destas informações foi
-pesquisada aqui.
+Preços, comissões, moeda além de BRL continuam decisões exclusivas de Max. **Atualização da Ordem
+33 (31/12/2026): Max escolheu Revant Pay** como primeiro provedor e já cadastrou
+`REVANT_PAY_API_KEY` no Railway (`secret-live-api`, deploy SUCCESS) — ver
+`docs/v34-revant-pay-integration-contract.md` para o estado técnico real e os impedimentos
+comerciais que ainda faltam (aceitação comercial da Revant Pay, `allow_withdrawals` para saques,
+validação final do webhook em ambiente com URL pública). SushiPay e GGPix continuam só
+pesquisados, sem escolha comercial.
