@@ -14,7 +14,9 @@ async function requestKey(owner,args){
 }
 
 export function renderPix({review,entry,client,owner,args,quote,el,button,form,refresh}){
-  if(!['subscription','wallet_topup'].includes(args.purpose))throw Error('Produto Pix indisponível')
+  if(!['subscription','wallet_topup','featured'].includes(args.purpose))throw Error('Produto Pix indisponível')
+  const featured=args.purpose==='featured'
+  const createUrl=featured?endpoint.replace('/charges/','/featured/'):endpoint
   const fields={customerName:'text',customerEmail:'email'}
   if(quote.final_cents>100000)fields.customerCpf='text'
   const payer=form(review,'Gerar Pix',fields,create)
@@ -52,7 +54,7 @@ export function renderPix({review,entry,client,owner,args,quote,el,button,form,r
     const {data,error}=await client.auth.getSession()
     const session=data?.session
     if(error||!session?.access_token||session.user.id!==owner||!active())throw Error()
-    const response=await fetch(id?endpoint+'/'+id:endpoint,{
+    const response=await fetch(id?endpoint+'/'+id:createUrl,{
       method:id?'GET':'POST',cache:'no-store',credentials:'omit',redirect:'error',
       headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
       body:body&&JSON.stringify(body),signal:AbortSignal.timeout(15000)
@@ -71,10 +73,10 @@ export function renderPix({review,entry,client,owner,args,quote,el,button,form,r
     for(const input of entry.elements)input.disabled=true
     try{
       retry??=await requestKey(owner,args)
-      const product=args.purpose==='subscription'
+      const product=featured?{level:args.level,periodDays:args.period_days,promo:args.promo}:args.purpose==='subscription'
         ?{tier:args.tier,periodDays:args.period_days,discountCode:args.discount_code}
         :{packageSlug:args.package_slug}
-      const result=await request(null,{purpose:args.purpose,...product,...customer,idempotencyKey:retry.key})
+      const result=await request(null,{...(!featured&&{purpose:args.purpose}),...product,...customer,idempotencyKey:retry.key})
       if(!uuid.test(result.intentId))throw Error()
       charge=result
       deadline=Date.parse(result.expiresAt)
@@ -136,6 +138,13 @@ export function renderPix({review,entry,client,owner,args,quote,el,button,form,r
         return
       }
       if(result.status==='succeeded'){
+        // Uma reconciliação só vale depois de persistida na intenção do titular.
+        const {data,error}=await client.from('sc_payment_intents').select('status')
+          .eq('user_id',owner).eq('id',charge.intentId).eq('provider','revant_pay')
+          .eq('purpose',args.purpose).eq('amount_cents',quote.final_cents).eq('currency','BRL').maybeSingle()
+        if(!active()||error||data?.status!=='succeeded')throw Error()
+        const current=await client.auth.getUser()
+        if(!active()||current.error||current.data?.user?.id!==owner)throw Error()
         retry.clear()
         stop()
         status.textContent='Pagamento confirmado. Atualizando…'

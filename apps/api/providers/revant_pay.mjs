@@ -94,6 +94,11 @@ export function parseChargeResponse(json) {
   return {
     providerReference: json?.charge_id ?? null,
     gatewayId: json?.gateway_id ?? null,
+    // Complemento da Ordem 35: o identificador externo (sempre o id da nossa própria
+    // sc_payment_intents, enviado em external_id na criação) agora é extraído para que quem chama
+    // possa confirmar que a resposta/consulta realmente se refere à cobrança esperada, e não só
+    // confiar no charge_id sozinho.
+    externalId: json?.external_id ?? null,
     status: json?.status ?? null,
     amountCents: json?.amount != null ? reaisToCents(json.amount) : null,
     feeCents: json?.fee != null ? reaisToCents(json.fee) : null,
@@ -178,6 +183,10 @@ export function parseWebhookEvent(json) {
   return {
     providerEventId: chargeId && json?.event ? `${json.event}:${chargeId}` : null,
     providerReference: chargeId,
+    // Complemento da Ordem 35 (item 2: "validar... identificador externo"): o objeto `data` do
+    // webhook espelha os mesmos campos do charge (confirmado no OpenAPI/guia — mesmo schema
+    // PixCharge), incluindo external_id.
+    externalId: data.external_id ?? null,
     newStatus,
     amountCents: data.amount != null ? reaisToCents(data.amount) : null,
     raw: json,

@@ -5,8 +5,9 @@ const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 async function run(){
   const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chrome'})
   try{
-    for(const scenario of ['retry','plan','expired','mismatch','logout','suspended','featured']){
-      const plan=['plan','featured'].includes(scenario)
+    for(const scenario of ['retry','plan','expired','mismatch','logout','suspended','featured','placed','unpersisted']){
+      const featured=['featured','placed','unpersisted'].includes(scenario)
+      const plan=scenario==='plan'||featured
       const page=await browser.newPage({serviceWorkers:'block'})
       page.setDefaultTimeout(3000)
       const posts=[],errors=[]
@@ -18,22 +19,24 @@ async function run(){
           if(u.pathname==='/')return r.fulfill({body:'<link rel="stylesheet" href="/assets/css/financial.css"><main class="sc-fin"></main>',contentType:'text/html'})
           return r.fulfill({path:'.'+u.pathname.replace('financial-client.js','financial-client.mjs'),contentType:u.pathname.endsWith('.css')?'text/css':'application/javascript'})
         }
-        if(!u.pathname.startsWith('/v1/payments/charges/revant_pay')||req.headers().authorization!=='Bearer synthetic')return r.abort()
+        const expected=req.method()==='POST'?(featured?'featured':'charges')+'/revant_pay':'charges/revant_pay/'+id
+        if(u.pathname!=='/v1/payments/'+expected||req.headers().authorization!=='Bearer synthetic')return r.abort()
         if(req.method()==='POST'){
           posts.push(req.postDataJSON())
           if(scenario==='retry'&&posts.length===1)return r.abort()
           return r.fulfill({json:{intentId:id,status:'pending',qrCode:'synthetic',qrCodeImageDataUri:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
             expiresAt:new Date(Date.now()+(scenario==='expired'?-1000:60000)).toISOString()}})
         }
-        return r.fulfill({json:{id,status:paid?'succeeded':'pending',amountCents:scenario==='mismatch'?801:800,currency:'BRL',purpose:plan?'subscription':'wallet_topup'}})
+        return r.fulfill({json:{id,status:paid?'succeeded':'pending',amountCents:scenario==='mismatch'?801:800,currency:'BRL',purpose:featured?'featured':plan?'subscription':'wallet_topup'}})
       })
       await page.goto('https://frontend.invalid')
-      await page.evaluate(async({id,scenario})=>{
+      await page.evaluate(async({id,scenario,plan})=>{
         const {mount}=await import('/assets/js/financial-panels.js')
         window.calls=[]
         const user={id}
         const data={sc_financial_system_status:scenario==='suspended',
           sc_my_campaign_status:[{state:'inactive'}],
+          sc_public_featured_periods:[{days:30}],
           sc_my_featured_quote:[{state_code:'BA',available:true,level:6,period_days:30,currency:'BRL',list_cents:800,final_cents:800}],
           sc_public_payment_methods:[{provider_id:'revant_pay',method:'pix'}],
           sc_public_credit_packages:[{slug:'teste',label:'Teste'}],
@@ -42,24 +45,35 @@ async function run(){
         await mount(document.querySelector('main'),{supabaseUrl:'https://api.invalid',auth:{
           getUser:async()=>({data:{user}}),getSession:async()=>({data:{session:{user,access_token:'synthetic'}}}),
           onAuthStateChange:fn=>{window.logout=()=>fn('SIGNED_OUT',null)}
-        },rpc:async name=>{calls.push(name);return {data:data[name]??[]}}},['plan','featured'].includes(scenario)?'anunciante':'assinante')
-      },{id,scenario})
+        },from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:{status:scenario==='unpersisted'?'pending':'succeeded'}})}),
+          rpc:async(name,args)=>{calls.push(name)
+            if(scenario==='placed'&&name==='sc_my_featured_quote'){
+              if(args.p_promo)return {data:[{state_code:'BA',reason:'promo_unavailable'}]}
+              return {data:[{...data.sc_my_featured_quote[0],level:1}]}
+            }
+            if(name==='sc_my_featured_contracts'&&calls.filter(n=>n===name).length===2)return {data:[{id,featured_level:6,valid_until:new Date(Date.now()+86400000).toISOString(),placed_position:scenario==='placed'?8:null}]}
+            return {data:data[name]??[]}}},plan?'anunciante':'assinante')
+      },{id,scenario,plan})
       const click=name=>page.getByRole('button',{name,exact:true}).click()
       await click(plan?'Meu plano':'Recarga')
       await page.getByText('Atualizar',{exact:true}).waitFor()
-      if(scenario==='featured'){
-        await page.getByText('Destaque de lançamento',{exact:true}).click()
-        await click('Consultar vagas e preço')
-        await page.getByText(/Nenhuma vaga foi reservada/).waitFor()
-        assert.equal(posts.length,0)
-        assert.equal(await page.getByText('Gerar Pix').count(),0)
-        assert.equal(await page.evaluate(()=>calls.includes('sc_my_featured_checkout_simulate')),false)
-      }else if(scenario==='suspended'){
+      if(scenario==='suspended'){
         assert.equal(await page.locator('summary').count(),0)
       }else{
-        await page.getByText(plan?'Assinar com Pix':'Recarregar com Pix').click()
-        await page.locator('select:visible').selectOption(plan?'0':'teste')
-        await click('Consultar cotação')
+        if(featured){
+          if(scenario==='placed'){
+            await page.getByText('Destaque na vitrine • BA',{exact:true}).click()
+            await page.selectOption('select[name=level]','1')
+            await page.selectOption('select[name=days]','30')
+          }else await page.getByText('Destaque de lançamento',{exact:true}).click()
+          await click('Consultar vagas e preço')
+          await page.getByText(/vitrine de BA não é garantida/).waitFor()
+          assert.equal(posts.length,0)
+        }else{
+          await page.getByText(plan?'Assinar com Pix':'Recarregar com Pix').click()
+          await page.locator('select:visible').selectOption(plan?'0':'teste')
+          await click('Consultar cotação')
+        }
         await page.fill('[name=customerName]','Teste')
         await page.fill('[name=customerEmail]','teste@example.invalid')
         await click('Gerar Pix')
@@ -77,7 +91,10 @@ async function run(){
           await click('Copiar código Pix')
           assert.equal(await page.evaluate(()=>window.copied),'synthetic')
           assert.equal(posts[0].amountCents,undefined)
-          assert.equal(plan?posts[0].tier:posts[0].packageSlug,plan?'premium':'teste')
+          if(featured){
+            const {idempotencyKey,customerName,customerEmail,...product}=posts[0]
+            assert.deepEqual(product,{level:scenario==='placed'?1:6,periodDays:30,promo:scenario!=='placed'})
+          }else assert.equal(plan?posts[0].tier:posts[0].packageSlug,plan?'premium':'teste')
           if(scenario==='retry')assert.deepEqual(posts[0],posts[1])
           for(const width of [320,390,1366]){
             await page.setViewportSize({width,height:900})
@@ -89,7 +106,16 @@ async function run(){
           else{
             paid=true
             if(plan)await click('Consultar pagamento')
-            await page.waitForFunction(k=>calls.filter(n=>n===k).length===2,read,{timeout:10000})
+            if(scenario==='unpersisted'){
+              await page.getByText(/Não foi possível verificar/).waitFor()
+              assert.equal(await page.evaluate(()=>calls.filter(n=>n==='sc_my_plan').length),1)
+            }else{
+              await page.waitForFunction(k=>calls.filter(n=>n===k).length===2,read,{timeout:12000})
+              if(featured){
+                await page.getByText(/Pagamento do Destaque confirmado/).waitFor()
+                await page.getByText(scenario==='placed'?'8':'Posicionamento pendente',{exact:true}).first().waitFor()
+              }
+            }
           }
           assert.equal(await page.locator('img').count(),0)
         }

@@ -59,7 +59,7 @@ const payouts='period_start period_end gross_cents commission_cents net_cents st
 const plan='tier status tier_expires_at auto_renew cancel_at_period_end'
 const message=e=>e instanceof FinancialError?e.message:'Serviço financeiro indisponível.'
 function display(k,v,row){
-  if(k==='placed_position'&&v==null)return 'Ainda sem posição'
+  if(k==='placed_position'&&v==null)return Date.parse(row.valid_until)>Date.now()?'Posicionamento pendente':'Sem posição'
   if(v==null||v==='')return k==='price_cents'?'Não configurado':'Não informado'
   if(typeof v==='boolean')return v?'Sim':'Não'
   if(k==='commission_bps'||k==='fee_bps')return (v/10000).toLocaleString('pt-BR',{style:'percent',maximumFractionDigits:2})
@@ -162,7 +162,7 @@ export async function mount(host,client,role,section,refreshAccess){
     ['Visão geral','Planos','Comercial','Carteiras','Cobranças','Comissões e contribuições','Repasses','Estornos','Conciliação','Emergência']):
     ['Carteira','Meu plano',advertiser?'Recebimentos':'Contribuições','Secret Life','Pagamentos',advertiser?'Repasses':'Recarga']
   let since=new Date(Date.now()-30*86400000).toISOString()
-  async function open(title){
+  async function open(title,featuredPaid=false){
     if(!host.isConnected)return
     for(const b of nav.children)b.setAttribute('aria-pressed',String(b.textContent===title))
     main.replaceChildren()
@@ -236,13 +236,12 @@ export async function mount(host,client,role,section,refreshAccess){
       })
       next.click()
     }
-    // Ordem 34: reserva regional só existe no simulador. Nunca converter Destaque em assinatura.
     async function checkoutMethod(purpose){
       if(status?.suspended!==false)return null
       const catalog=await call('sc_public_payment_methods')
       if(!page.isConnected)return null
       if(lab)return !locked&&catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox')?'sandbox':null
-      if(!['subscription','wallet_topup'].includes(purpose)||local(client)||location.protocol!=='https:')return null
+      if(!['subscription','wallet_topup','featured'].includes(purpose)||local(client)||location.protocol!=='https:')return null
       return catalog.some(r=>r.provider_id==='revant_pay'&&r.method==='pix')?'pix':null
     }
     async function checkout(plans){
@@ -282,7 +281,7 @@ export async function mount(host,client,role,section,refreshAccess){
         cards(review,[quote],keys.join(' '))
         if(values.discount_code&&!quote.discount_id)el(review,'p','Código sem desconto aplicável a este item.')
         if(pix){
-          const {renderPix}=await import('./pix-checkout.js?v=34-2')
+          const {renderPix}=await import('./pix-checkout.js?v=35')
           if(current!==revision||!page.isConnected)return
           renderPix({review,entry,client,owner,args,quote,el,button,form,
             refresh:()=>recovery&&refreshAccess?refreshAccess():open(plans?'Meu plano':'Carteira')})
@@ -351,6 +350,14 @@ export async function mount(host,client,role,section,refreshAccess){
         cards(review,[q],'level period_days list_cents final_cents')
         const method=await checkoutMethod('featured')
         if(current!==revision||!page.isConnected)return
+        if(method==='pix'){
+          const {renderPix}=await import('./pix-checkout.js?v=35')
+          if(current!==revision||!page.isConnected)return
+          el(review,'p','A posição na vitrine de '+q.state_code+' não é garantida. Se as vagas acabarem antes da confirmação do Pix, o contrato será registrado e o posicionamento ficará pendente.')
+          renderPix({review,entry,client,owner,args:{purpose:'featured',...item},quote:q,el,button,form,
+            refresh:()=>open('Meu plano',true)})
+          return
+        }
         if(method!=='sandbox')return 'Pagamento de Destaque indisponível. Nenhuma vaga foi reservada.'
         const request={...item,idempotency_key:crypto.randomUUID()}
         const messageBox=el(review,'p','A vaga será conferida novamente ao confirmar.')
@@ -756,6 +763,7 @@ export async function mount(host,client,role,section,refreshAccess){
           break
         }
         case 'Meu plano':
+          if(featuredPaid)note('Pagamento do Destaque confirmado. Confira a posição na vitrine em Meus contratos de Destaque. Sem posição atribuída, a exibição continua pendente.')
           if(advertiser){
             await report('Assinatura atual',()=>call('sc_my_plan'),'effective_tier '+plan,'Sem assinatura.')
             action('Cancelar renovação','sc_cancel_my_plan')
