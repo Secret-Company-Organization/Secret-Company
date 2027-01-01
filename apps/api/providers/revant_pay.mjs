@@ -1,19 +1,27 @@
 import { callBlocked, hmacSha256Hex, constantTimeHexEqual, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from './contract.mjs';
 
-// Revant Pay (#66, Ordem 33) — Max escolheu este provedor e registrou REVANT_PAY_API_KEY no
+// Revant Pay (#66, Ordem 33/34) — Max escolheu este provedor e registrou REVANT_PAY_API_KEY no
 // Railway (secret-live-api, deploy SUCCESS). Documentação pública localizada e lida verbatim em
 // 31/12/2026: https://www.revantpay.com/openapi.json (OpenAPI 3.1 oficial) e
 // https://revantpay.com/llms-full.txt (guia de integração oficial, mesmos endpoints/campos do
-// OpenAPI — nenhuma divergência entre as duas fontes, exceto a observada abaixo). Isto substitui
-// o placeholder anterior de 28/12/2026 ("nenhuma documentação pública encontrada") — o fornecedor
-// publicou a API no intervalo. Segue o mesmo contrato universal de `sushipay.mjs`/`ggpix.mjs`
-// (ver docs/v31-payment-provider-architecture.md §3): as funções puras abaixo (build*/parse*/
-// verifyWebhookSignature) são reais; createCharge/getChargeStatus/createRefund/createTransfer
-// continuam chamando callBlocked() incondicionalmente, como em todo adaptador — nenhuma chamada de
-// rede de fato nesta entrega. A validação real de autenticação (GET /v1/health) e o teste de
-// webhook (POST /v1/webhooks/test) ficam em scripts/ops/revant-pay-health-check.mjs, fora do
-// "contrato universal", porque exigem a REVANT_PAY_API_KEY real — que este agente não deve
-// manusear (mesma regra já aplicada à SUPABASE_SERVICE_ROLE_KEY na Ordem 26).
+// OpenAPI — nenhuma divergência entre as duas fontes, exceto a observada abaixo).
+//
+// Ordem 34 — diferente de sushipay.mjs/ggpix.mjs (que continuam 100% bloqueados por
+// callBlocked(), intocados nesta ordem): createCharge/getChargeStatus/createRefund AGORA fazem a
+// chamada de rede real (fetch), porque a Ordem 34 pede explicitamente "implementar as rotas reais
+// de criação, consulta e confirmação". O que mantém isto seguro não é mais um bloqueio dentro do
+// adaptador, e sim os TRÊS interruptores de banco já existentes e deliberadamente desligados
+// (ver supabase/migrations/20261231220000_order34_revant_pay_self_checkout.sql):
+// sc_private.sc_require_financial_system_active() (suspensão de emergência), operating_mode
+// (nasce 'simulation', só muda para 'production' com staff+MFA+confirmação+ledger limpo — Ordem
+// 22) e sc_payment_provider_features.charge (nasce false — Ordem 15). Sem os três ligados,
+// nenhuma rota de server.js chega a invocar estas funções. createTransfer (saque) continua
+// chamando callBlocked(): fora do escopo de "criação/consulta/confirmação de Pix" da Ordem 34, e
+// a Ordem 33 já havia decidido não habilitar saque real sem validar esse contrato à parte.
+// Nenhuma credencial é lida por este arquivo: a API key é sempre recebida como argumento
+// explícito (apiKey), nunca de process.env — quem a lê do ambiente é server.js, no mesmo padrão
+// já usado para SUPABASE_SERVICE_ROLE_KEY — mantendo este adaptador puro e testável sem segredo
+// real (os testes isolados usam fetch simulado, nunca uma chave de verdade).
 //
 // Particularidade confirmada desta API (diferente de SushiPay/GGPix): todo `amount` é em REAIS
 // (decimal), nunca em centavos ("Valores (amount) sempre em REAIS (decimal), nunca em centavos" —
@@ -200,11 +208,58 @@ export function buildTransferRequest({ amountCents, pixKey, pixKeyType, external
   };
 }
 
-// Contrato universal (docs/v31-payment-provider-architecture.md §3): SEMPRE chamam callBlocked(),
-// nenhuma delas chega perto de um fetch() nesta entrega — incondicional, sem flag de ambiente,
-// igual a SushiPay e GGPix. Ver scripts/ops/revant-pay-health-check.mjs para a única chamada de
-// rede real desta ordem (GET /v1/health, sem nenhuma cobrança envolvida).
-export async function createCharge() { return callBlocked(code, 'createCharge'); }
-export async function getChargeStatus() { return callBlocked(code, 'getChargeStatus'); }
-export async function createRefund() { return callBlocked(code, 'createRefund'); }
+// Chamada HTTP real única para as três funções abaixo — helper interno, não exportado. Timeout de
+// 15s (mesmo valor usado por scripts/ops/revant-pay-health-check.mjs) evita pendurar a requisição
+// do cliente indefinidamente se a Revant Pay não responder. Corpo de erro não-OK é repassado no
+// campo providerError do Error lançado, para quem chamar decidir o código HTTP a devolver, sem
+// nunca vazar a apiKey (ela nunca entra no corpo/():s log — só no header enviado).
+async function request(apiKey, { method, path, headers = {}, body }) {
+  if (!apiKey) throw new Error(`revant_pay: apiKey not provided (required for a real ${method} ${path} call)`);
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: { ...headers, 'x-api-key': apiKey },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  const text = await res.text();
+  let json = null;
+  if (text) {
+    try { json = JSON.parse(text); } catch { /* resposta não-JSON: json permanece null */ }
+  }
+  if (!res.ok) {
+    const err = new Error(json?.error || `revant_pay: HTTP ${res.status}`);
+    err.status = res.status;
+    err.providerError = json;
+    throw err;
+  }
+  return json;
+}
+
+// POST /v1/charges/pix — cria a cobrança Pix de verdade. apiKey é sempre passada pelo chamador
+// (nunca lida daqui); params é o mesmo objeto de buildChargeRequest (amountCents em centavos,
+// convertido para reais dentro de buildChargeRequest).
+export async function createCharge(apiKey, params) {
+  const { method, path, headers, body } = buildChargeRequest(params);
+  const json = await request(apiKey, { method, path, headers, body });
+  return parseChargeResponse(json);
+}
+
+// GET /v1/charges/{id} — consulta o status real de uma cobrança já criada.
+export async function getChargeStatus(apiKey, providerReference) {
+  const { method, path } = buildStatusRequest(providerReference);
+  const json = await request(apiKey, { method, path });
+  return parseChargeResponse(json);
+}
+
+// POST /v1/charges/{id}/refund — estorna uma cobrança real já paga (sem campo de valor parcial,
+// como documentado — ver buildRefundRequest).
+export async function createRefund(apiKey, providerReference) {
+  const { method, path } = buildRefundRequest(providerReference);
+  const json = await request(apiKey, { method, path });
+  return parseChargeResponse(json);
+}
+
+// Saque (payout) continua fora do escopo da Ordem 34 ("criação, consulta e confirmação de
+// pagamentos Pix" — não saque) e a Ordem 33 já havia decidido não habilitar saque real sem
+// validar esse contrato à parte com a Revant Pay (allow_withdrawals, desligado por padrão).
 export async function createTransfer() { return callBlocked(code, 'createTransfer'); }

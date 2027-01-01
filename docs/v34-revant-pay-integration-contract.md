@@ -1,154 +1,171 @@
-# Revant Pay — contrato de integração e estado real (#66, Ordem 33)
+# Revant Pay — contrato de integração e estado real (#66, Ordem 33/34)
 
-> Ordem de Max: "Integração Revant Pay e homologação do Pix" — prioridade máxima, início do
-> faturamento. Este documento é o relatório conclusivo pedido no item 4 ("Encerramento"): o que
-> está pronto e testado, o que falta, e os impedimentos reais para ativar cobrança de verdade.
-> Nenhuma cobrança real foi criada. Nenhum dado real foi tocado. Nenhum merge/deploy.
+> Ordem 33 ("Integração Revant Pay e homologação do Pix") pediu o adaptador e o relatório dos
+> impedimentos reais. Ordem 34 ("Conclusão do checkout Revant Pay") pediu a RPC de
+> autoatendimento que faltava, as rotas reais de criação/consulta/confirmação, e a homologação dos
+> fluxos financeiros — mantendo os pagamentos reais bloqueados até confirmação comercial,
+> homologação e autorização final de Max. Este documento cobre as duas ordens; a seção 5 é o
+> relatório conclusivo pedido em ambas. **Nenhuma cobrança real foi criada em nenhum momento.
+> Nenhum dado real foi tocado. Nenhum merge/deploy.**
 
-## 1. O que mudou nesta ordem
+## 1. O que existe agora (Ordem 33 + 34)
 
-- **`apps/api/providers/revant_pay.mjs`** deixou de ser o placeholder "nenhuma documentação
-  encontrada" (28/12/2026) e passou a ser um adaptador real, no mesmo padrão de
-  `sushipay.mjs`/`ggpix.mjs`, baseado em documentação pública confirmada byte a byte em duas
-  fontes oficiais e consistentes entre si, lidas em 31/12/2026:
-  - `https://www.revantpay.com/openapi.json` (OpenAPI 3.1 oficial do fornecedor);
-  - `https://revantpay.com/llms-full.txt` (guia de integração oficial, mesmo conteúdo técnico).
-  A página HTML `https://revantpay.com/api/docs/tutorial` citada na ordem é uma SPA renderizada
-  só no navegador (sem conteúdo no HTML bruto) — as duas fontes acima são o que essa página
-  efetivamente carrega, e foram lidas diretamente, sem JavaScript.
-- **Continua seguindo o "contrato universal"** de `docs/v31-payment-provider-architecture.md` §3:
-  `createCharge`/`getChargeStatus`/`createRefund`/`createTransfer` sempre chamam `callBlocked()`,
-  incondicionalmente — nenhuma chamada de rede real a partir do adaptador. `payments-gateway.mjs`
-  continua devolvendo 503 para todo provedor enquanto `REAL_OPERATIONS_BLOCKED` for verdadeiro
-  (nunca alterado nesta ordem). **Nenhuma rota nova foi exposta no servidor.**
-- **Única chamada de rede real desta ordem:** `scripts/ops/revant-pay-health-check.mjs`, que faz
-  só `GET /v1/health` (valida a chave, não cria nem toca nenhuma cobrança). Testado com uma chave
-  falsa (confirma conectividade real e o formato exato do erro documentado — ver §4). Não pude
-  testar com a `REVANT_PAY_API_KEY` real: ela está só no Railway, e este agente não deve manusear
-  essa credencial (mesma regra já aplicada à `SUPABASE_SERVICE_ROLE_KEY` na Ordem 26). **Pendente
-  de Max**: rodar o script com a chave real.
-- **Catálogo** (`supabase/migrations/20261231210000_order33_revant_pay_catalog_update.sql`):
-  atualiza `sc_payment_providers.capabilities`/`docs_url`/`credential_ref`/`webhook_secret_ref`
-  para `revant_pay` com os valores reais confirmados, substituindo os `"desconhecido"` da Ordem
-  15. **Escrita e testada em container Postgres isolado (abaixo), não aplicada em produção.**
-  `credential_ref`/`webhook_secret_ref` guardam só os NOMES `REVANT_PAY_API_KEY`/
-  `REVANT_PAY_WEBHOOK_SECRET` (já configurados no Railway) — nunca o valor, mesmo formato
-  (`^[A-Z][A-Z0-9_]*$`) já exigido pela Ordem 15. `sc_payment_provider_features` **não foi tocada**
-  — `charge`/`query`/`webhook`/`refund`/`split`/`transfer` continuam `enabled = false` para
-  `revant_pay`, exatamente como a Ordem 15 deixou.
-- **Testes isolados** (`tests/financial-provider-adapters.test.mjs`): as 5 verificações antigas
-  "sem documentação pública" foram substituídas por 20 verificações reais (conversão reais↔
-  centavos, mínimo documentado, exigência de CPF acima de R$1.000, mapeamento de status do
-  webhook, assinatura HMAC válida/inválida/expirada, limites do saque). **44/44 no arquivo
-  completo (SushiPay + GGPix + Revant Pay), 0 falhas** — sem rede, sem banco.
+- **`apps/api/providers/revant_pay.mjs`** — adaptador real, baseado em documentação pública
+  confirmada byte a byte em duas fontes oficiais e consistentes entre si (`openapi.json` e
+  `llms-full.txt`, lidas em 31/12/2026). **Ordem 34:** `createCharge`/`getChargeStatus`/
+  `createRefund` fazem a chamada de rede real (fetch) — deixaram de chamar `callBlocked()`.
+  `createTransfer` (saque) continua bloqueado, fora do escopo de "criação, consulta e confirmação
+  de pagamentos Pix" pedido. A `apiKey` é sempre recebida como argumento explícito — o arquivo
+  nunca lê `process.env`, nunca loga nem repassa a chave em texto fora do header `x-api-key`.
+- **`public.sc_my_checkout_create_charge`** (nova RPC, self-service, roda sob o JWT do próprio
+  assinante) — fecha a lacuna que a Ordem 33 apontou: cria a intenção como `pending` (nunca marca
+  sucesso — diferente de `sc_my_checkout_simulate`), calculando o valor exclusivamente no backend
+  (mesmo `sc_private.sc_checkout_price` já usado pelo simulador), com idempotência por
+  `(user_id, purpose, idempotency_key)`. Recusa explicitamente `provider = 'simulator'` (esse
+  caminho continua por `sc_my_checkout_simulate`) e qualquer provedor cujo `lifecycle` não seja
+  `adapter_ready`.
+- **`public.sc_checkout_attach_provider_reference`** (nova RPC, **sem grant a `anon`/
+  `authenticated`** — só a service-role key do `apps/api` pode chamá-la) — grava a referência real
+  devolvida pela Revant Pay numa intenção `pending` própria, depois que o backend já confirmou uma
+  resposta 2xx de verdade. Recusa reatribuir uma referência já gravada (idempotente por
+  construção).
+- **Rotas reais em `apps/api/server.js`** (novo — `server.js` agora importa `revant_pay.mjs`):
+  - `POST /v1/payments/charges/revant_pay` — autenticado por JWT, chama
+    `sc_my_checkout_create_charge`, depois `revantPay.createCharge`, depois
+    `sc_checkout_attach_provider_reference`; devolve `qrCode`/`qrCodeImageDataUri`/`expiresAt`.
+    Uma repetição idempotente (mesma `idempotencyKey`) nunca chama a Revant Pay de novo — devolve
+    o QR já emitido, guardado em `metadata.provider_charge` no primeiro request (proteção central
+    contra cobrança duplicada).
+  - `GET /v1/payments/charges/revant_pay/{id}` — autenticado, só o dono da intenção (RLS); faz
+    reconciliação best-effort consultando a Revant Pay de verdade se ainda `pending` e a feature
+    `query` estiver habilitada, sem nunca derrubar a resposta por causa disso.
+  - `POST /v1/payments/webhooks/revant_pay` — autenticado só por `X-Revantpay-Signature` (HMAC),
+    nunca por Bearer; chama `sc_process_payment_webhook_event` (Ordem 11/15/22, sem alteração).
+  - Estas três rotas são interceptadas **antes** de `payments-gateway.mjs`, que continua
+    devolvendo 503 para SushiPay, GGPix, e qualquer caminho fora destes três exatos — intocado.
+- **CPF/nome/e-mail/telefone do cliente nunca são persistidos** em `sc_payment_intents` — só
+  repassados à Revant Pay no mesmo request HTTP (minimização de dado pessoal sensível).
+- **Nenhum interruptor de segurança foi ligado.** A nova RPC de criação só aceita uma cobrança real
+  se as TRÊS condições abaixo forem verdadeiras ao mesmo tempo — nenhuma delas alterada por esta
+  entrega, todas no estado padrão seguro:
+  1. `sc_private.sc_require_financial_system_active()` — sem suspensão de emergência (Ordem 12).
+  2. `operating_mode = 'production'` — nasce `'simulation'`, só muda por
+     `sc_admin_set_operating_mode('production', 'ENTER_PRODUCTION')` (staff+MFA, ledger limpo,
+     **irreversível** — Ordem 22).
+  3. `sc_payment_provider_features` com `(revant_pay, 'charge') = true` — nasce `false` (Ordem 15).
 
-## 2. Achado real: falta um RPC de autoatendimento para cobrança REAL
+## 2. Testes e homologação realizados
 
-`sc_my_checkout_simulate` (Ordem 13, reforçada na 15/25) é a única função que um assinante pode
-chamar com o próprio JWT (`to authenticated`, roda sob `auth.uid()`) para criar uma compra — mas
-ela está **hardcoded para `provider = 'simulator'`** e marca sucesso imediatamente (sem provedor
-real nenhum). A função que cria intenções para QUALQUER provedor real, `sc_admin_create_payment_intent`,
-exige `sc_private.sc_require_financial_staff()` — `auth.uid() is null` já barra (`42501`) qualquer
-chamada feita com a service-role key do `apps/api`, e mesmo com uma sessão real ela exige papel de
-staff com MFA (`aal2`). **Não existe hoje nenhum caminho de autoatendimento (assinante comum,
-sem ser staff) para criar uma cobrança Pix com um provedor real.** Isto não é uma limitação da
-Revant Pay nem deste adaptador — é uma lacuna na camada de banco que antecede qualquer provedor
-real, só não encontrada antes porque SushiPay/GGPix nunca chegaram a este ponto.
+- **`tests/financial-provider-adapters.test.mjs`**: 46/46 no arquivo completo. Para
+  `createCharge`/`getChargeStatus`/`createRefund`, os testes substituem `global.fetch` por um stub
+  local (nunca rede real, nunca uma `apiKey` real) e confirmam: a chave vai só no header
+  `x-api-key`; a conversão reais→centavos da resposta; que uma resposta não-OK vira um `Error`
+  rejeitado com `.status`/`.providerError`, nunca um "sucesso" silencioso; e que sem `apiKey`
+  nenhuma chamada de rede é sequer tentada. `createTransfer` continua testado como bloqueado.
+- **`tests/payments-gateway.test.mjs`**: 7/7, inalterado — confirma que o roteador genérico
+  continua recusando SushiPay/GGPix/Revant Pay com 503 quando chamado isoladamente (esse teste
+  descreve o roteador legado; as três rotas novas da Revant Pay são interceptadas antes dele em
+  `server.js`, nunca testadas por este arquivo — documentado explicitamente para não confundir).
+- **Migration testada em container Postgres 17 descartável** (schema mínimo reproduzido:
+  `sc_payment_providers`/`features`, `sc_payment_intents`/`webhook_events`/`refunds`/
+  `chargebacks`, `sc_financial_system_config`+`operating_mode`, `sc_wallet`+`sc_wallet_ledger`,
+  `sc_process_payment_webhook_event` — todos copiados verbatim das migrations reais), depois
+  destruído:
+  - Sem `auth.uid()` → `42501`. Provedor `simulator` → recusado. Provedor desconhecido/`planned`
+    → recusado. `operating_mode` ainda `simulation` (mesmo com provedor `adapter_ready`) →
+    recusado. Feature `charge` desligada (mesmo já em `production`) → recusado.
+  - Depois de ligar `operating_mode='production'` e a feature `charge` (só dentro do container de
+    teste, nunca em produção): criação bem-sucedida de uma intenção `pending`,
+    `provider_reference` nula. Repetição idempotente (mesma chave) devolve a mesma intenção, sem
+    criar uma segunda linha. Mesma chave com valor diferente → recusada.
+  - `sc_checkout_attach_provider_reference`: grava a referência uma vez; uma segunda tentativa na
+    mesma intenção é recusada; tentar com o provedor errado é recusada.
+  - Webhook `charge.paid` confirmado → credita a carteira exatamente o valor da intenção; o MESMO
+    evento reenviado (idempotência por `provider_event_id`) não credita uma segunda vez — o saldo
+    permanece correto (protege contra "pagamentos duplicados ou falsos liberando benefícios",
+    pedido nos itens 2/4 da Ordem).
+  - Checagem de `information_schema.routine_privileges`: `sc_my_checkout_create_charge` tem
+    `EXECUTE` só para `authenticated`; `sc_checkout_attach_provider_reference` **não tem nenhum
+    grant para `anon`/`authenticated`** — só a service-role key do backend alcança.
+  - Um achado real corrigido durante este teste: as colunas de saída da própria função
+    (`returns table(id, provider, status, purpose, provider_reference, ...)`) viram variáveis
+    implícitas dentro do corpo em PL/pgSQL — duas referências não qualificadas a `id`/`purpose`
+    dentro de consultas contra `sc_payment_providers`/`sc_payment_intents` ficaram ambíguas
+    (erro `42702`) até serem qualificadas com o nome da tabela. Corrigido na própria migration
+    antes de publicar, com o achado documentado em comentário no código.
+- **Smoke test do `server.js` real** (env de teste, sem Supabase/segredo real): confirma que as
+  três rotas novas respondem 401 sem Bearer/assinatura válida, que uma assinatura HMAC corretamente
+  computada passa a verificação (a falha seguinte é só a chamada de rede ao Supabase fake, erro
+  gracioso, nunca um crash do processo), e que `/v1/payments/charges/sushipay` continua
+  respondendo 503 exatamente como antes — nenhuma regressão nos dois provedores não tocados.
+- **Não testado/impossível de testar por este agente**: qualquer chamada real contra
+  `api.revantpay.com` com a `REVANT_PAY_API_KEY` verdadeira (só Max tem acesso a ela no Railway) e
+  qualquer entrega de webhook real (exige uma URL pública registrada na conta da Revant Pay, que
+  não existe ainda).
 
-**Por que não fechei essa lacuna nesta ordem:** criar uma nova RPC de autoatendimento que efetivamente
-gera dinheiro a pagar é uma mudança financeira nova, não uma adaptação do que já existe — a própria
-Ordem pede para reaproveitar a arquitetura existente e não criar funcionalidade sem necessidade
-comprovada. Prefiro entregar o achado com precisão e o desenho pronto (abaixo) a inventar uma RPC
-de cobrança real sem revisão específica de Max.
-
-### Desenho proposto (não implementado — para a próxima ordem/autorização)
-
-Um novo `sc_my_checkout_create_charge(p_purpose, p_idempotency_key, p_provider, ...)`, mesmo corpo
-de validação/preço/idempotência de `sc_my_checkout_simulate` (reaproveitado, não duplicado), mas:
-1. Recusa se `p_provider <> 'simulator'` e a feature `charge` daquele provedor não estiver
-   `enabled = true` (já é o que `sc_admin_create_payment_intent` faz — replicar aqui sob `auth.uid()`).
-2. Cria o `sc_payment_intents` com `status = 'pending'` e **sem** chamar
-   `sc_process_payment_webhook_event` (diferente do simulador — aqui ninguém paga ainda).
-3. Devolve `id`/`amount_cents` para o `apps/api`, que SÓ ENTÃO chama
-   `revantPay.createCharge()` (hoje bloqueado por `callBlocked`) com esse valor, grava o
-   `charge_id` retornado como `provider_reference` (via uma RPC de atualização dedicada,
-   `security definer`, só preenchendo `provider_reference` de uma intenção `pending` própria — a
-   coluna `provider` já é imutável por trigger desde a Ordem 15, então isso nunca reatribui o
-   provedor) e devolve o QR code ao Codex.
-4. O webhook (`POST /v1/payments/webhooks/revant_pay`) valida `X-Revantpay-Signature` com
-   `revantPay.verifyWebhookSignature` e chama `sc_process_payment_webhook_event('revant_pay', ...)`
-   — essa parte do banco já existe e não muda (Ordem 11/15).
-
-## 3. Contrato HTTP pretendido para o Codex (ainda não servido — ver §2)
-
-Quando o item acima existir, o checkout do Codex chamará **o nosso backend**, nunca a Revant Pay
-diretamente (a doc deles é explícita: a chave é secreta, só backend):
+## 3. Contrato HTTP para o Codex (já serve hoje, mas recusa por estar desligado)
 
 | Chamada do Codex | Efeito |
 |---|---|
-| `POST /v1/payments/charges/revant_pay` (JWT do assinante) | Cria a cobrança Pix; resposta inclui `qr_code` (copia-e-cola), `qr_code_url` (data URI, pronto para `<img>`) e `expires_at` (~30 min, segundo a doc) |
-| `GET /v1/payments/charges/revant_pay/{id}` ou polling de `sc_my_payment_intent_status` (se existir um equivalente de leitura) | Status atual, para quando o Codex não conseguir depender só do webhook |
-| Liberação do benefício | **Nunca** na resposta da criação — só depois do webhook `charge.paid` (ou da consulta retornando `approved`), exatamente como a doc da Revant Pay exige e como `sc_process_payment_webhook_event` já impõe |
+| `POST /v1/payments/charges/revant_pay` (JWT do assinante) `{purpose, idempotencyKey, amountCents \| tier+periodDays \| packageSlug, discountCode?, customerName, customerEmail, customerCpf?, customerPhone?}` | Cria a cobrança Pix; resposta `{intentId, status:'pending', qrCode, qrCodeImageDataUri, expiresAt}` |
+| `GET /v1/payments/charges/revant_pay/{intentId}` (JWT do assinante, só o dono) | `{id, status, amountCents, currency, purpose}` — `status` pode já vir atualizado por reconciliação best-effort |
+| Liberação do benefício | **Nunca** na resposta da criação — só depois do webhook `charge.paid` (ou da consulta/reconciliação confirmando), exatamente como `sc_process_payment_webhook_event` já impõe |
 
-Isto é a INTENÇÃO documentada, não uma rota que já responde hoje — `payments-gateway.mjs` devolve
-503 para qualquer uma delas enquanto `REAL_OPERATIONS_BLOCKED` for verdadeiro, e mesmo sem esse
-bloqueio a rota de criação ainda não existe (depende do §2).
+Hoje, qualquer uma destas chamadas reais é recusada com `503 {"error":"real providers require
+production operating mode"}` (ou `"charge feature not enabled for this provider"`), porque os
+três interruptores da seção 1 seguem desligados. O contrato não muda quando forem ligados — só o
+resultado.
 
-## 4. Verificação real feita (sem mover dinheiro)
+## 4. Verificação de conectividade feita na Ordem 33 (sem mover dinheiro)
 
 ```
 $ REVANT_PAY_API_KEY="<chave de teste, não a real>" node scripts/ops/revant-pay-health-check.mjs
 GET https://api.revantpay.com/v1/health -> HTTP 401 em 689ms
 x-revantpay-version: v1
 corpo da resposta: {"error":"API Key inválida ou revogada"}
-
-Resultado: chave ausente, inválida ou revogada (HTTP 401, documentado).
 ```
 
-Confirma: conectividade real com `api.revantpay.com` a partir do ambiente de desenvolvimento,
-versionamento (`x-revantpay-version: v1`, exatamente como documentado na FAQ) e formato de erro
-(`{"error": "..."}`, exatamente como documentado em "13. Erros"). **Não prova que a chave real do
-Railway funciona** — só Max (ou quem tiver acesso ao Railway) pode rodar o mesmo script com ela,
-sem que este agente a veja.
+Confirma conectividade real com `api.revantpay.com`, o header de versionamento documentado e o
+formato de erro exato — sem jamais usar a chave real do Railway. **Continua pendente**: Max rodar
+o mesmo script com a `REVANT_PAY_API_KEY` real para confirmar que ela autentica de verdade.
 
-## 5. Impedimentos reais para ativar faturamento de verdade (item 4 da Ordem)
+## 5. Impedimentos reais para ativar faturamento de verdade (relatório conclusivo)
 
-1. **RPC de autoatendimento para cobrança real não existe** (§2) — sem ela, não há como o Codex
-   conectar um checkout real, mesmo com tudo o mais pronto.
-2. **Rota HTTP real não existe** — `payments-gateway.mjs`/`server.js` precisam de handlers novos
-   (criação de cobrança + webhook), análogos aos já existentes para o ProntoID
-   (`handleProntoidAgeWebhook` em `server.js`), e isso depende do item 1 estar definido primeiro.
-3. **Autenticação real não confirmada por mim** — preciso que Max rode
-   `scripts/ops/revant-pay-health-check.mjs` com a `REVANT_PAY_API_KEY` real do Railway.
-4. **Aceitação comercial/KYC da Revant Pay para a conta do Secret Company** — a doc é explícita:
-   `403` se "KYC não aprovado"; sem isso, nenhuma chamada de cobrança real funcionaria mesmo com
-   tudo implementado. Item exclusivo de Max junto à Revant Pay, fora deste repositório.
-5. **URL pública de webhook** — a Revant Pay precisa de uma URL HTTPS nossa configurada em
-   `https://revantpay.com/api-keys` (ou por `webhook_url` em cada cobrança). Isso só existe depois
-   do item 2, e expor essa URL é uma mudança de ambiente/rede fora do escopo local desta ordem.
-6. **Saques (`allow_withdrawals`)** — desligado por padrão em chaves novas, segundo a doc. A Ordem
-   já instruiu não habilitar saques reais sem validar o contrato correspondente; mantenho essa
-   restrição — `buildTransferRequest` está pronto e testado, mas `createTransfer` continua
-   bloqueado e eu não sei se a chave do Secret Company tem essa permissão ligada.
-7. **Divergência na própria documentação da Revant Pay**: "Regras de negócio" (§3) e o schema
-   OpenAPI confirmam mínimo de PIX em R$ 3,00, mas a tabela de campos da seção "4. Cobrança PIX"
-   do mesmo guia diz "reais, >= 5". Usei o valor confirmado em dois lugares (R$ 3,00/300 centavos)
-   em `MIN_PIX_CENTS`, mas vale confirmar com o suporte da Revant Pay antes de depender disso em
-   produção — um valor real abaixo de R$ 5,00 pode ser recusado pela API de verdade apesar do
-   schema dizer `minimum: 3`.
-8. **Ativação final é sempre um código revisado, nunca automática**: mesmo com os itens acima
-   resolvidos, ativar cobrança real exige (a) `sc_admin_set_payment_provider_feature('revant_pay',
-   'charge', true)` via o painel administrativo (RPC já existente, Ordem 15) e (b) uma mudança de
-   código explícita e revisada em `REAL_OPERATIONS_BLOCKED`/`payments-gateway.mjs` — nunca uma
-   variável de ambiente, por desenho da Ordem 15, preservado integralmente aqui.
+Tudo que dependia de escrever código já está pronto e testado (seções 1-2). O que falta agora é
+só o que só Max pode decidir ou executar:
+
+1. **Confirmar a chave real** — rodar `scripts/ops/revant-pay-health-check.mjs` com a
+   `REVANT_PAY_API_KEY` real do Railway.
+2. **Aceitação comercial/KYC da Revant Pay** para a conta do Secret Company — a doc é explícita:
+   `403` se "KYC não aprovado". Item exclusivo de Max junto ao fornecedor, fora deste repositório.
+3. **URL pública de webhook** — registrar nossa URL HTTPS (`.../v1/payments/webhooks/revant_pay`)
+   em `https://revantpay.com/api-keys` (ou via `REVANT_PAY_WEBHOOK_URL`, por cobrança). Sem isso, a
+   Revant Pay não tem como nos avisar de um pagamento confirmado — a reconciliação por consulta
+   (§1) ajuda, mas não substitui o webhook.
+4. **`REVANT_PAY_WEBHOOK_SECRET` real** configurado (já está, no Railway, por Max) — confirmar que
+   bate com o segredo da API key real; o autoteste local de `scripts/ops/revant-pay-health-check.mjs`
+   ajuda a validar isso sem depender de uma entrega real de webhook.
+5. **Saques (`allow_withdrawals`)** — continuam fora de escopo (`createTransfer` ainda chama
+   `callBlocked()`); não habilitar sem validar esse contrato à parte com a Revant Pay, como já
+   instruído na Ordem 33.
+6. **Divergência na doc da Revant Pay** (R$3,00 vs. R$5,00 de mínimo de Pix) — usei o valor
+   confirmado em dois lugares (R$3,00/300 centavos); vale confirmar com o suporte deles antes de
+   depender disso com dinheiro de verdade.
+7. **As duas ações administrativas deliberadas, que só Max deve executar, nesta ordem**:
+   a. `sc_admin_set_operating_mode('production', 'ENTER_PRODUCTION')` — staff+MFA, **irreversível**
+      (não existe caminho de volta para `'simulation'` — a função recusa explicitamente). Exige o
+      ledger livre de qualquer intenção do provedor `simulator`.
+   b. `sc_admin_set_payment_provider_feature('revant_pay', 'charge', true)` (e, quando pronto,
+      `'webhook'`/`'query'`) — RPC já existente da Ordem 15, painel administrativo.
+   Sem as duas, a rota de criação continua recusando com 503, mesmo com tudo o mais configurado —
+   por desenho, não é um passo que código algum automatiza.
 
 ## 6. O que NÃO foi feito (por desenho, não por esquecimento)
 
-- Nenhuma rota nova em `server.js`/`payments-gateway.mjs` (§2/§5.1-2).
-- Nenhuma chamada real de cobrança, consulta, estorno, cancelamento ou saque — `createCharge` etc.
-  continuam bloqueados por `callBlocked()`, sem exceção.
-- Nenhuma migration aplicada em produção — só testada em Postgres 17 descartável (Docker): schema
-  mínimo reproduzido (sc_payment_providers + sc_payment_provider_features + stub de auth.users),
-  seed antigo da Ordem 15 aplicado, nova migration aplicada por cima, reaplicada uma segunda vez
-  (idempotência confirmada), conferido que as 6 features de `revant_pay` continuam `false`.
+- Nenhuma migration aplicada em produção — só testada em Postgres 17 descartável (destruído ao
+  final).
+- Nenhum dos três interruptores de segurança foi ligado (§1) — `operating_mode` permanece
+  `'simulation'`, `sc_payment_provider_features` permanece com tudo `false` para `revant_pay`.
+- `createTransfer` (saque) continua bloqueado — fora do escopo desta ordem.
 - Nenhuma credencial real foi lida, pedida ou armazenada neste repositório.
+- Nenhum merge/deploy.

@@ -136,6 +136,36 @@ padrão de comparação em tempo constante já usado no webhook do ProntoID em `
 destes arquivos é importado por `server.js`: eles existem preparados, nunca conectados ao fluxo
 real da API, até autorização comercial explícita.
 
+> **Atualização de 31/12/2026 (Ordem 34, #66):** o parágrafo acima descreve `sushipay.mjs` e
+> `ggpix.mjs`, intocados. Para `revant_pay.mjs`, a Ordem 34 pediu explicitamente as rotas reais de
+> criação/consulta/confirmação de Pix — `createCharge`/`getChargeStatus`/`createRefund` deste
+> adaptador agora fazem o `fetch()` de verdade (`callBlocked()` só continua em `createTransfer`,
+> saque, fora do escopo). A segurança deixou de depender de `callBlocked()` dentro do adaptador e
+> passou a depender inteiramente dos interruptores de banco já existentes — `operating_mode`
+> (Ordem 22) e `sc_payment_provider_features` (Ordem 15) — mais a nova RPC
+> `sc_my_checkout_create_charge` (ver §3a abaixo e `docs/v34-revant-pay-integration-contract.md`).
+> `server.js` importa `revant_pay.mjs` e intercepta `/v1/payments/{charges,webhooks}/revant_pay`
+> antes de `payments-gateway.mjs` — que continua bloqueando os mesmos caminhos para SushiPay e
+> GGPix exatamente como antes (`REAL_OPERATIONS_BLOCKED`, inalterado).
+
+### 3a. Checkout de autoatendimento para provedor real (Ordem 34)
+
+A lacuna encontrada na Ordem 33 — nenhuma RPC de autoatendimento criava uma intenção de pagamento
+para um provedor real — está fechada: `public.sc_my_checkout_create_charge` (mesma migration
+`20261231220000_order34_revant_pay_self_checkout.sql`) roda sob o JWT do próprio assinante
+(como `sc_my_checkout_simulate`), mas em vez de marcar sucesso na hora, cria a intenção como
+`pending` e devolve o id/valor para o `apps/api` chamar o provedor de verdade. Depois que a
+Revant Pay responde, `public.sc_checkout_attach_provider_reference` (service-role only, nunca
+exposta a `authenticated`) grava a referência real — nunca o cliente, que não teria como inventar
+uma. Reaproveita sem nenhuma alteração: `sc_private.sc_checkout_price` (preço),
+`sc_private.sc_require_provider_mode` (isolamento simulado×real da Ordem 22) e
+`sc_payment_provider_features` (Ordem 15). Testado em container Postgres 17 descartável (ver
+`memory/CLAUDE_LOG.md`, Ordem 34): rejeição correta em cada camada (sem auth, provedor simulador,
+provedor desconhecido/planejado, `operating_mode` ainda `simulation`, feature `charge` desligada),
+idempotência (mesma chave devolve a mesma intenção; chave reaproveitada com parâmetros diferentes
+é recusada), anexação de referência só uma vez, e confirmação via webhook creditando a carteira
+exatamente uma vez mesmo com o evento duplicado.
+
 ### Adaptadores entregues
 
 - **`sushipay.mjs`** — `POST /pix/charges`, `GET /pix/charges/{id}`, webhook com assinatura
@@ -150,11 +180,13 @@ real da API, até autorização comercial explícita.
   `https://revantpay.com/llms-full.txt`, consistentes entre si). `POST /v1/charges/pix`,
   `GET /v1/charges/{id}`, `POST /v1/charges/{id}/refund`, `POST /v1/charges/{id}/cancel`,
   `POST /v1/payouts`, webhook com assinatura HMAC confirmada (`X-Revantpay-Signature`). Detalhe
-  completo em `docs/v34-revant-pay-integration-contract.md`. Mantém o mesmo contrato universal:
-  `createCharge`/`getChargeStatus`/`createRefund`/`createTransfer` continuam chamando
-  `callBlocked()` incondicionalmente — nenhuma chamada de rede real nesta entrega, exceto a única
-  exceção documentada (`GET /v1/health`, sem nenhuma cobrança envolvida) em
-  `scripts/ops/revant-pay-health-check.mjs`, fora do contrato do adaptador.
+  completo em `docs/v34-revant-pay-integration-contract.md`. **Ordem 34:** `createCharge`/
+  `getChargeStatus`/`createRefund` passaram a ser reais (fetch de verdade, apiKey sempre recebida
+  por parâmetro, nunca lida do ambiente pelo próprio arquivo); só `createTransfer` (saque) continua
+  chamando `callBlocked()`, fora do escopo pedido. `server.js` agora importa este adaptador e
+  expõe `/v1/payments/charges/revant_pay` (criação/consulta) e `/v1/payments/webhooks/revant_pay`
+  (confirmação), gated inteiramente pelos interruptores de banco da §3a — nunca por uma variável
+  de ambiente nova.
 
 Nitro, Woovi, Efí Bank, Iugu, Asaas e Pagar.me ficam só no catálogo (`lifecycle = 'planned'`, linha
 em `sc_payment_providers` com a matriz de capacidades), sem arquivo de adaptador — exatamente o
@@ -251,8 +283,12 @@ Regras de UI que o contrato exige:
 
 Preços, comissões, moeda além de BRL continuam decisões exclusivas de Max. **Atualização da Ordem
 33 (31/12/2026): Max escolheu Revant Pay** como primeiro provedor e já cadastrou
-`REVANT_PAY_API_KEY` no Railway (`secret-live-api`, deploy SUCCESS) — ver
+`REVANT_PAY_API_KEY` no Railway (`secret-live-api`, deploy SUCCESS). **Atualização da Ordem 34
+(31/12/2026):** as rotas reais de checkout (criação/consulta/confirmação) e a RPC de
+autoatendimento que faltava (§3a) já existem e foram testadas em ambiente isolado — ver
 `docs/v34-revant-pay-integration-contract.md` para o estado técnico real e os impedimentos
 comerciais que ainda faltam (aceitação comercial da Revant Pay, `allow_withdrawals` para saques,
-validação final do webhook em ambiente com URL pública). SushiPay e GGPix continuam só
-pesquisados, sem escolha comercial.
+URL pública de webhook registrada na conta deles, confirmação da chave real via
+`scripts/ops/revant-pay-health-check.mjs`, e as duas ações administrativas deliberadas e
+irreversíveis — `operating_mode='production'` e as features `charge`/`webhook` habilitadas — que
+só Max pode executar). SushiPay e GGPix continuam só pesquisados, sem escolha comercial.
