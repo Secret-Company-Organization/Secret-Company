@@ -118,7 +118,7 @@ function select(role,id){
   host.className='sc-fin';
   host.textContent='Carregando financeiro…';
   slot.replaceChildren(host);
-  import('./financial-panels.js?v=38-31').then(async module=>{
+  import('./financial-panels.js?v=38-34').then(async module=>{
    if(role==='admin')await scRequireReviewAccess();
    if(host.isConnected)await module.mount(host,window.scClient,role,id);
   }).catch(()=>{host.textContent='Financeiro indisponível. Verifique a sessão e o acesso.'});

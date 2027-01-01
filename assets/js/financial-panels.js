@@ -13,6 +13,7 @@ const names={open:'Em análise',cancelled:'Contrato cancelado',dismissed:'Contra
   admin_adjustment:'Ajuste',live_minute:'Minuto privado',image:'Foto',video:'Vídeo',simulator:'Simulador',
   adapter_ready:'Adaptador pronto',planned:'Planejado',disabled:'Desativado',sandbox:'Homologação',live:'Produção'}
 const labels={
+  customerName:'Nome completo',customerEmail:'E-mail',customerCpf:'CPF (11 dígitos)',
   revenue_cents:'Receita',refunds_cents:'Estornos',chargebacks_cents:'Chargebacks',gross_commission_cents:'Comissão bruta',
   payouts_paid_cents:'Repasses pagos',payouts_pending_cents:'Repasses pendentes',active_subscriptions:'Assinaturas ativas',
   expired_subscriptions:'Assinaturas vencidas',pending_payments:'Pagamentos pendentes',wallet_total_liability_cents:'Total em carteiras',
@@ -238,9 +239,12 @@ export async function mount(host,client,role,section,refreshAccess){
     async function checkout(plans){
       const packages=plans?[]:await call('sc_public_credit_packages')
       if(!plans)cards(page,packages,'label price_cents credit_cents','Nenhum pacote disponível.')
-      if(locked)return
+      if(status?.suspended!==false)return
       const catalog=await call('sc_public_payment_methods')
-      if(!catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox'))return note('Pagamento indisponível.')
+      if(!page.isConnected)return
+      const pix=!lab&&!local(client)&&location.protocol==='https:'&&catalog.some(r=>r.provider_id==='revant_pay'&&r.method==='pix')
+      if(pix)banner.querySelector('strong').textContent='Pix • Benefícios após confirmação do pagamento'
+      else if(locked||!catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox'))return note('Pagamento indisponível.')
       const options=plans?.filter(p=>['basico','premium'].includes(p.tier)&&p.period_days>=30&&p.active!==false&&p.price_cents!=null)
       const choices=Object.create(null)
       if(plans){
@@ -251,7 +255,7 @@ export async function mount(host,client,role,section,refreshAccess){
       }
       if(!Object.keys(choices).length)return note(plans?'Nenhuma assinatura configurada.':'Nenhum pacote disponível.')
       const box=el(page,'details')
-      el(box,'summary',plans?'Simular assinatura':'Simular pacote de créditos')
+      el(box,'summary',pix?(plans?'Assinar com Pix':'Recarregar com Pix'):plans?'Simular assinatura':'Simular pacote de créditos')
       const fields=plans?{option:choices,discount_code:'text?'}:{package_slug:choices}
       let revision=0
       const entry=form(box,'Consultar cotação',fields,async({option,...values})=>{
@@ -270,6 +274,13 @@ export async function mount(host,client,role,section,refreshAccess){
           keys.some(k=>!Number.isSafeInteger(quote[k])||quote[k]<0))throw new FinancialError('UNAVAILABLE')
         cards(review,[quote],keys.join(' '))
         if(values.discount_code&&!quote.discount_id)el(review,'p','Código sem desconto aplicável a este item.')
+        if(pix){
+          const {renderPix}=await import('./pix-checkout.js?v=34-1')
+          if(current!==revision||!page.isConnected)return
+          renderPix({review,entry,client,owner,args,quote,el,button,form,
+            refresh:()=>recovery&&refreshAccess?refreshAccess():open(plans?'Meu plano':'Carteira')})
+          return
+        }
         const request={...args,idempotency_key:crypto.randomUUID()}
         const result=el(review,'p','Simulação local. Nenhuma cobrança real.')
         result.role='status'
@@ -294,7 +305,7 @@ export async function mount(host,client,role,section,refreshAccess){
             }
           }
         })
-      },locked)
+      },locked&&!pix)
       const review=el(box,'div')
       entry.oninput=()=>{revision++;review.replaceChildren()}
     }
@@ -365,7 +376,7 @@ export async function mount(host,client,role,section,refreshAccess){
         const options=rows.filter(r=>r.tier===tier&&(admin||r.period_days>=30)&&r.price_cents!=null&&r.active!==false)
         return options.length?options:[{tier,period_days:'—',price_cents:null}]
       }),'tier period_days price_cents')
-      note('Preços ausentes não estão configurados. Contratação real indisponível.')
+      note('Preços ausentes não estão configurados.')
       if(!admin)await checkout(rows)
     }
     if(['Visão geral','Comissões e contribuições','Estornos','Conciliação'].includes(title)){

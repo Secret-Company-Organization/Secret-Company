@@ -429,3 +429,9 @@ Ordem direta de Max, 50 referências fornecidas (desktop e celular). Base public
 - Corrigidos acabamento dourado da assinatura, tipografia dos indicadores, espaçamentos móveis, hierarquia de botões, cartão de histórico administrativo e navegação no rodapé dos painéis.
 - As telas variam em altura e conteúdo devido a dados sintéticos, controles posteriores, avisos legais e consentimento. Mantidos os fluxos financeiros, comerciais e administrativos. Validação visual, sem execução de transações nem autenticação real.
 - Comparativo local em Documents/V30-PR77/comparativo.html. Sem mudanças no backend ou em usuários reais. Aguardando autorização de Max para merge e publicação.
+
+
+## 31/12/2026 — #71 • Pix Revant Pay (contrato #66 a1eab3c)
+- financial-panels.js e pix-checkout.js reutilizam catálogo, cotação e formulários. Cache atualizado em routes.js, workspaces.js e index.html. Apenas HTTPS, catálogo revant_pay/pix, sem suspensão. Simulador local preservado. POST com chave por aba, GET autenticado confere titular, intenção, finalidade, BRL e valor antes do QR. Somente succeeded provoca releitura do plano ou carteira. Sem alteração de preços, backend ou ativação.
+- tests/pix-checkout.cjs passou em 6 cenários sintéticos (repetição após falha e confirmação automática, plano, expiração, valor divergente, logout, suspensão). Cópia e largura em 320/390/1366. financial-client.test.mjs 16/16. checkout-disabled.cjs 4/4 com symlink JS resolvido para .mjs no Windows. Sem PSP real.
+- Aguardando Cláudio na #66 para Destaque regional (sem finalidade, reserva ou efetivação no contrato Pix). Integrar migrations até 20261231220000 e API antes do site, inicialmente desligado. Validar CORS, catálogo, chave, KYC, webhook e conciliação antes da decisão exclusiva de Max sobre produção. Sem merge/deploy.
