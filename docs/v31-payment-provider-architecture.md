@@ -195,6 +195,17 @@ calculado localmente. Simulador inteiramente inalterado (toda validação nova �
 `p_provider <> 'simulator'`). Detalhe completo, incluindo a lição sobre `create or replace function`
 não substituir uma função quando a assinatura muda, em `docs/v34-revant-pay-integration-contract.md`.
 
+**Encerramento da Ordem 35** (migration
+`20261231250000_order35_fix_featured_contract_duplication.sql`): corrige um bug real introduzido
+pela própria Ordem 35 — `sc_my_featured_checkout_simulate` (Ordem 25) criava um `sc_featured_contracts`
+duplicado, porque o novo branch de `sc_process_payment_webhook_event` para `'featured'` (que chama
+`sc_private.sc_fulfill_featured_intent`) passou a criar o contrato dentro do webhook, sem que o
+código antigo da função de simulação (que também criava o contrato) fosse removido. Corrigido
+removendo a criação duplicada; criação de contrato e posicionamento na vitrine agora acontecem
+exclusivamente dentro de `sc_fulfill_featured_intent`, para simulador e provedor real igualmente.
+Detalhe completo, incluindo os testes de regressão (15 cenários da Ordem 35 + 6 do complemento,
+reexecutados do zero com a correção aplicada), em `docs/v34-revant-pay-integration-contract.md`.
+
 ### Adaptadores entregues
 
 - **`sushipay.mjs`** — `POST /pix/charges`, `GET /pix/charges/{id}`, webhook com assinatura
