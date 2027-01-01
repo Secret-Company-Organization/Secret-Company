@@ -11,9 +11,12 @@
 > abrir novas ordens") pediu, só para a Revant Pay: valor integral obrigatório em pagamentos reais,
 > validação de moeda/referência/identificador externo, estado sempre lido do banco após a
 > conciliação, e validação de concorrência/timeout/duplicidade — mantendo o simulador e as demais
-> funcionalidades inalteradas. Este documento cobre as três ordens e o complemento; a seção 5 é o
-> relatório conclusivo pedido em todas elas. **Nenhuma cobrança real foi criada em nenhum momento.
-> Nenhum dado real foi tocado. Nenhum merge/deploy.**
+> funcionalidades inalteradas. Um encerramento da Ordem 35 pediu, com prioridade máxima, corrigir
+> definitivamente uma duplicidade real de `sc_featured_contracts` no autoatendimento simulado (ver
+> §1) e validar simulador e Revant Pay de ponta a ponta antes da publicação conjunta. Este documento
+> cobre as três ordens, o complemento e o encerramento; a seção 5 é o relatório conclusivo pedido em
+> todas elas. **Nenhuma cobrança real foi criada em nenhum momento. Nenhum dado real foi tocado.
+> Nenhum merge/deploy.**
 
 ## 1. O que existe agora (Ordem 33 + 34 + 35)
 
@@ -153,6 +156,51 @@ após a conciliação, e validar concorrência/timeout/duplicidade entre webhook
   public.sc_process_payment_webhook_event(text, text, text, text, jsonb, int);` explícito antes do
   `create or replace function` com a assinatura de 7 parâmetros — sem isso, chamadas antigas com
   `null` sem tipo (como as do simulador) ficavam ambíguas entre as duas versões coexistentes.
+
+### Encerramento da Ordem 35 — correção da duplicidade real de `sc_featured_contracts`
+
+**Achado (bug real introduzido pela própria Ordem 35, não pela Revant Pay)**: a Ordem 35 deu a
+`sc_process_payment_webhook_event` um novo branch para `purpose = 'featured'` que chama
+`sc_private.sc_fulfill_featured_intent` (cria o `sc_featured_contracts` + tenta posicionar na
+vitrine) na transição `pending -> succeeded`, para cobrir provedor real. Só que
+`public.sc_my_featured_checkout_simulate` (Ordem 25, nunca tocada pela Ordem 35) já chamava
+`sc_process_payment_webhook_event('simulator', ...)` diretamente **e**, logo em seguida, inseria o
+próprio `sc_featured_contracts` + chamava `sc_place_contract` de novo — código que fazia sentido
+antes da Ordem 35 (quando o webhook não criava contrato nenhum para `'featured'`), mas que, desde a
+Ordem 35, ficou redundante e passou a criar **dois contratos por compra simulada**: um dentro da
+própria chamada ao webhook (via `sc_fulfill_featured_intent`) e outro logo depois, no corpo antigo
+da função. `sc_fulfill_featured_intent` é idempotente por `intent_id` (nunca duplica para a *mesma*
+chamada de webhook), mas isso não protegia contra este caso — são duas inserções distintas no mesmo
+fluxo de execução, a segunda nunca passando por `sc_fulfill_featured_intent`.
+
+**Por que passou despercebido em duas ordens seguidas**: nem o teste original da Ordem 35
+(`order35_checks.sql`, 15 cenários) nem o teste do complemento (Ordem 35b, cenário E) jamais
+chamavam `sc_my_featured_checkout_simulate` e contavam quantos `sc_featured_contracts` foram
+criados — o cenário E só verificava que a intenção chegava a `status = 'succeeded'`, nunca a
+contagem de contratos.
+
+**Correção** (migration `20261231250000_order35_fix_featured_contract_duplication.sql`): removida a
+criação duplicada de contrato do corpo de `sc_my_featured_checkout_simulate` — a criação do contrato
+e a tentativa de posicionamento na vitrine passam a ser feitas **exclusivamente** por
+`sc_private.sc_fulfill_featured_intent`, chamada de dentro do webhook, exatamente o mesmo caminho já
+usado por qualquer provedor real. O simulador continua chamando
+`sc_process_payment_webhook_event` com a mesma assinatura de 6 argumentos posicionais, sem nenhuma
+mudança de contrato externo — só o efeito colateral duplicado foi removido; o valor de retorno da
+função (o id da intenção de pagamento) não muda. De passagem, `sc_fulfill_featured_intent` também
+teve a nota de auditoria corrigida (`note`, no `sc_featured_contracts`): antes fixava
+`'self checkout (provedor real)'` mesmo para contratos vindos do simulador (porque, antes desta
+correção, só um provedor real alcançava essa função); agora distingue `'self checkout (simulated)'`
+de `'self checkout (provedor real)'` pelo `provider` da própria intenção.
+
+**Testes específicos do achado**: cenários G/H/I, em container isolado (mesma restrição estrutural
+de ledger limpo para `production` mode das Ordens 22/35b) — compra simulada cria exatamente 1
+`sc_featured_contracts` (nunca 2), com `note` e `placed_position` corretos; reenvio com a mesma
+`idempotency_key` continua devolvendo a mesma intenção e o mesmo único contrato (nenhum novo);
+segundo usuário com compra simulada independente cria exatamente mais 1 contrato (2 no total, nunca
+4). **Regressão completa**: os 15 cenários originais de `order35_checks.sql` (provedor real) e os 6
+cenários do complemento da Ordem 35b (`order35b_checks.sql` + `order35b_checks_simulator.sql`) foram
+reexecutados do zero, em containers descartáveis, com esta correção já aplicada por cima —
+todos passando, nenhuma regressão.
 
 ## 2. Testes e homologação realizados
 
@@ -362,3 +410,7 @@ só o que só Max pode decidir ou executar:
   `sc_process_payment_webhook_event` desde ordens anteriores. Nenhuma validação nova de concorrência
   no nível HTTP — a defesa contra timeout/retry depende inteiramente do `Idempotency-Key` já
   enviado à Revant Pay desde a Ordem 34, não de um mecanismo novo.
+- **(Encerramento da Ordem 35)** Nenhum layout, preço, comissão, LiveKit ou ProntoID tocado — a
+  correção é só a remoção do efeito colateral duplicado em `sc_my_featured_checkout_simulate` e o
+  texto da nota de auditoria em `sc_fulfill_featured_intent`; nenhuma regra de negócio, preço ou
+  interruptor de segurança mudou. Cobranças reais seguem desativadas.
