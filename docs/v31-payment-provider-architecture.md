@@ -166,6 +166,24 @@ idempotência (mesma chave devolve a mesma intenção; chave reaproveitada com p
 é recusada), anexação de referência só uma vez, e confirmação via webhook creditando a carteira
 exatamente uma vez mesmo com o evento duplicado.
 
+### 3b. Checkout de Destaques por UF para provedor real (Ordem 35)
+
+Mesmo padrão de 3a, agora para `purpose = 'featured'` (Destaque por UF), que não era coberto pela
+Ordem 34: `public.sc_my_featured_checkout_create_charge` (migration
+`20261231230000_order35_featured_real_checkout.sql`) reaproveita `sc_private.sc_featured_quote`
+(Ordem 25 — preço por UF, vaga disponível, promoção) em vez de `sc_checkout_price`, que continua
+recusando `'featured'` sem nenhuma mudança; `sc_checkout_attach_provider_reference` (Ordem 34) é
+reaproveitada tal como está. Achado real corrigido nesta ordem: `sc_process_payment_webhook_event`
+recebia o valor confirmado pelo webhook mas nunca o comparava ao valor da intenção antes de liberar
+qualquer benefício (carteira, assinatura ou Destaque) — agora valida valor e moeda antes de
+qualquer efeito, para os três propósitos. O efeito de sucesso para `'featured'` (criar
+`sc_featured_contracts` e posicionar na vitrine) foi extraído de `sc_my_featured_checkout_simulate`
+para `sc_private.sc_fulfill_featured_intent`, reutilizada pelo simulador e por qualquer provedor
+real; corrige a corrida entre cotação e confirmação assíncrona do Pix sem nunca desfazer um
+pagamento já confirmado — contrato fica sempre gravado, só a posição pode ficar pendente para a
+staff resolver com `sc_admin_place_featured_contract` (já existente). Detalhe completo em
+`docs/v34-revant-pay-integration-contract.md`.
+
 ### Adaptadores entregues
 
 - **`sushipay.mjs`** — `POST /pix/charges`, `GET /pix/charges/{id}`, webhook com assinatura
@@ -285,10 +303,13 @@ Preços, comissões, moeda além de BRL continuam decisões exclusivas de Max. *
 33 (31/12/2026): Max escolheu Revant Pay** como primeiro provedor e já cadastrou
 `REVANT_PAY_API_KEY` no Railway (`secret-live-api`, deploy SUCCESS). **Atualização da Ordem 34
 (31/12/2026):** as rotas reais de checkout (criação/consulta/confirmação) e a RPC de
-autoatendimento que faltava (§3a) já existem e foram testadas em ambiente isolado — ver
-`docs/v34-revant-pay-integration-contract.md` para o estado técnico real e os impedimentos
-comerciais que ainda faltam (aceitação comercial da Revant Pay, `allow_withdrawals` para saques,
-URL pública de webhook registrada na conta deles, confirmação da chave real via
-`scripts/ops/revant-pay-health-check.mjs`, e as duas ações administrativas deliberadas e
-irreversíveis — `operating_mode='production'` e as features `charge`/`webhook` habilitadas — que
-só Max pode executar). SushiPay e GGPix continuam só pesquisados, sem escolha comercial.
+autoatendimento que faltava (§3a) já existem e foram testadas em ambiente isolado. **Atualização da
+Ordem 35 (31/12/2026):** o mesmo checkout self-service para provedor real agora cobre também
+Destaques por UF (§3b), com validação de valor/moeda antes de liberar qualquer benefício e
+idempotência entre webhook/consulta/reenvio — ver `docs/v34-revant-pay-integration-contract.md`
+para o estado técnico real e os impedimentos comerciais que ainda faltam (aceitação comercial da
+Revant Pay, `allow_withdrawals` para saques, URL pública de webhook registrada na conta deles,
+confirmação da chave real via `scripts/ops/revant-pay-health-check.mjs`, e as duas ações
+administrativas deliberadas e irreversíveis — `operating_mode='production'` e as features
+`charge`/`webhook` habilitadas — que só Max pode executar, e que valem igualmente para
+carteira/assinatura e Destaque). SushiPay e GGPix continuam só pesquisados, sem escolha comercial.

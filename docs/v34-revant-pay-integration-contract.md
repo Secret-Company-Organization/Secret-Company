@@ -1,14 +1,17 @@
-# Revant Pay — contrato de integração e estado real (#66, Ordem 33/34)
+# Revant Pay — contrato de integração e estado real (#66, Ordem 33/34/35)
 
 > Ordem 33 ("Integração Revant Pay e homologação do Pix") pediu o adaptador e o relatório dos
 > impedimentos reais. Ordem 34 ("Conclusão do checkout Revant Pay") pediu a RPC de
 > autoatendimento que faltava, as rotas reais de criação/consulta/confirmação, e a homologação dos
 > fluxos financeiros — mantendo os pagamentos reais bloqueados até confirmação comercial,
-> homologação e autorização final de Max. Este documento cobre as duas ordens; a seção 5 é o
-> relatório conclusivo pedido em ambas. **Nenhuma cobrança real foi criada em nenhum momento.
+> homologação e autorização final de Max. Ordem 35 ("Concluir o checkout dos Destaques por UF")
+> pediu a conclusão do mesmo checkout para o produto de Destaque (vitrine por UF), validação de
+> valor/moeda/referência antes de liberar qualquer benefício, e garantia de idempotência entre
+> webhook, consulta e reenvio de cobrança. Este documento cobre as três ordens; a seção 5 é o
+> relatório conclusivo pedido em todas elas. **Nenhuma cobrança real foi criada em nenhum momento.
 > Nenhum dado real foi tocado. Nenhum merge/deploy.**
 
-## 1. O que existe agora (Ordem 33 + 34)
+## 1. O que existe agora (Ordem 33 + 34 + 35)
 
 - **`apps/api/providers/revant_pay.mjs`** — adaptador real, baseado em documentação pública
   confirmada byte a byte em duas fontes oficiais e consistentes entre si (`openapi.json` e
@@ -53,6 +56,52 @@
      `sc_admin_set_operating_mode('production', 'ENTER_PRODUCTION')` (staff+MFA, ledger limpo,
      **irreversível** — Ordem 22).
   3. `sc_payment_provider_features` com `(revant_pay, 'charge') = true` — nasce `false` (Ordem 15).
+
+### Ordem 35 — Destaques por UF para provedor real
+
+- **Achado**: `sc_my_featured_checkout_simulate` (Ordem 25) já cobria o autoatendimento de Destaque
+  de ponta a ponta, mas só para `provider = 'simulator'` (sucesso síncrono). Não existia nenhum
+  caminho equivalente para provedor real — `sc_checkout_price` (Ordem 24) recusa
+  `purpose = 'featured'` de propósito, e `sc_process_payment_webhook_event` (usada por todo
+  provedor real para confirmar pagamento de forma assíncrona) não tinha nenhum branch para
+  `'featured'`. Ou seja: mesmo que uma cobrança real de Destaque fosse paga, nenhum
+  `sc_featured_contracts` seria criado e o Destaque nunca apareceria na vitrine.
+- **`public.sc_my_featured_checkout_create_charge`** (nova RPC, self-service, mesmo padrão de
+  `sc_my_checkout_create_charge`) — reaproveita `sc_private.sc_featured_quote` (preço por UF, vaga
+  disponível, promoção, "já tem contrato ativo") em vez de `sc_checkout_price`, que continua
+  recusando `'featured'` sem nenhuma mudança. Cria a intenção como `pending`, nunca sucesso
+  imediato. `sc_checkout_attach_provider_reference` (Ordem 34) é reaproveitada **sem nenhuma
+  alteração** — já é genérica por propósito.
+- **Validação de valor e moeda antes de liberar qualquer benefício** (item 2 da Ordem 35) — achado
+  real em `sc_process_payment_webhook_event`: o valor confirmado pelo provedor (`p_amount_cents`,
+  vindo do payload do webhook) chegava até a função mas nunca era comparado ao `amount_cents`
+  travado na intenção no caminho de sucesso — só era usado no cálculo de estorno parcial. Agora, no
+  branch `'succeeded'`, a moeda (`currency = 'BRL'`, defesa em profundidade — a coluna já só aceita
+  BRL e a Revant Pay só opera em BRL) e o valor são validados **antes** de creditar carteira, liberar
+  assinatura ou liberar Destaque; em caso de divergência, o evento é marcado como processado (nunca
+  reprocessado por um retry idêntico) e a exceção impede qualquer efeito — nenhum crédito, nenhuma
+  assinatura, nenhum Destaque. A referência (`provider` + `provider_reference`) já era validada
+  antes desta ordem pelo próprio `where` que localiza a intenção — não havia o que adicionar aí.
+- **`sc_private.sc_fulfill_featured_intent`** (novo, interno) — extrai a criação do
+  `sc_featured_contracts` e o posicionamento na vitrine (`sc_private.sc_place_contract`) da segunda
+  metade de `sc_my_featured_checkout_simulate`, agora reutilizável tanto pelo simulador quanto por
+  qualquer provedor real, chamada de dentro de `sc_process_payment_webhook_event` na transição
+  `pending -> succeeded` para `purpose = 'featured'`. Idempotente por construção (nunca cria um
+  segundo contrato para a mesma intenção). **Corrige a corrida real** entre cotação (vaga livre) e
+  confirmação assíncrona do Pix (vaga pode ter sido ocupada por outro pagamento nesse meio-tempo):
+  dinheiro já recebido **nunca** é desfeito por causa disso — o contrato é sempre gravado (prova da
+  compra), e só a posição na vitrine fica pendente se não houver vaga, resolvível depois pela staff
+  com `sc_admin_place_featured_contract` (já existente, sem nenhuma mudança) — sem nenhuma fila ou
+  tabela nova: basta consultar `sc_featured_contracts` com `placed_position is null and valid_until
+  > now()`.
+- **Estorno/chargeback de Destaque pago por provedor real**: nenhuma mudança necessária —
+  `sc_private.sc_featured_refund_hook` (trigger já existente desde a Ordem 27 em `sc_refunds`/
+  `sc_chargebacks`) já cancela/sinaliza o contrato pelo `purpose = 'featured'` e `intent_id`,
+  independente de qual provedor pagou.
+- Rotas novas em `apps/api/server.js`: `POST /v1/payments/featured/revant_pay` (criação, mesmo
+  padrão de idempotência contra cobrança duplicada da rota de carteira/assinatura). A consulta
+  reaproveita **sem nenhuma mudança** a rota já existente `GET
+  /v1/payments/charges/revant_pay/{id}`, que já é genérica por propósito.
 
 ## 2. Testes e homologação realizados
 
@@ -103,13 +152,50 @@
   qualquer entrega de webhook real (exige uma URL pública registrada na conta da Revant Pay, que
   não existe ainda).
 
+### Ordem 35 — testes da migration `20261231230000_order35_featured_real_checkout.sql`
+
+Mesmo método das ordens anteriores: container Postgres 17 descartável, schema mínimo reproduzido
+verbatim (agora incluindo `sc_public_listings`, `sc_featured_periods`/`categories`/`contracts`/
+`promo`, `sc_pricing_config`+`sc_resolve_price`, `sc_private.sc_featured_quote`/`sc_place_contract`
+— todos copiados das migrations reais de Ordem 11/24/25/27), migration real aplicada por cima tal
+como está, depois destruído. 15 cenários, todos passando na mesma execução:
+
+- Sem `auth.uid()` → `42501`; provedor real fora de `operating_mode = 'production'` → `55000`.
+- Depois de ligar os dois interruptores (só dentro do container): intenção `featured` criada
+  `pending`, valor igual ao de `sc_private.sc_featured_quote` (preço por UF). Mesma
+  `idempotency_key`/mesmos parâmetros → mesma intenção (nunca duplica); mesma chave com parâmetros
+  diferentes → recusada.
+- Webhook `succeeded` com o valor correto → intenção `succeeded`, `sc_featured_contracts` criado
+  **e posicionado** na vitrine da UF certa. Reenvio do mesmo evento (retry do provedor) → não
+  duplica o contrato nem reaplica o posicionamento.
+- Webhook `succeeded` com valor **divergente** do travado na intenção → recusado (`22023`) **antes**
+  de qualquer efeito: intenção continua `pending`, nenhum `sc_featured_contracts` é criado. Reenvio
+  do mesmo pagamento com o valor correto (novo `provider_event_id`) → confirma e libera normalmente.
+- **Corrida real simulada**: usuário cota e cria a cobrança com a vitrine ainda com vaga livre;
+  só depois outro perfil ocupa a última vaga da UF; quando o webhook do primeiro finalmente
+  confirma, a vitrine já está cheia → pagamento succeeded normalmente, contrato **criado** (prova
+  da compra) **sem posição**, nenhuma transação derrubada. Staff resolve em seguida com
+  `sc_admin_place_featured_contract` (já existente) assim que uma vaga libera — confirmado no mesmo
+  teste.
+- `sc_payment_intents.currency` confirmada sempre `'BRL'` (estrutural). `wallet_topup` confirmado
+  sem regressão (branch antigo intocado, só a validação de valor foi adicionada antes dele).
+- `information_schema.routine_privileges`: `sc_my_featured_checkout_create_charge` só com `EXECUTE`
+  para `authenticated`; `sc_fulfill_featured_intent` sem nenhum grant para `anon`/`authenticated`
+  (só chamável por outra função `SECURITY DEFINER`, como já era o padrão da Ordem 34).
+- `tests/financial-provider-adapters.test.mjs` (46/46) e `tests/payments-gateway.test.mjs` (7/7)
+  continuam passando sem nenhuma mudança — `revant_pay.mjs` e
+  `payments-gateway.mjs` não foram tocados por esta ordem. Smoke test do `server.js` real confirma
+  a nova rota `POST /v1/payments/featured/revant_pay`: 401 sem Bearer, erro gracioso (nunca crash)
+  contra um Supabase fake.
+
 ## 3. Contrato HTTP para o Codex (já serve hoje, mas recusa por estar desligado)
 
 | Chamada do Codex | Efeito |
 |---|---|
-| `POST /v1/payments/charges/revant_pay` (JWT do assinante) `{purpose, idempotencyKey, amountCents \| tier+periodDays \| packageSlug, discountCode?, customerName, customerEmail, customerCpf?, customerPhone?}` | Cria a cobrança Pix; resposta `{intentId, status:'pending', qrCode, qrCodeImageDataUri, expiresAt}` |
-| `GET /v1/payments/charges/revant_pay/{intentId}` (JWT do assinante, só o dono) | `{id, status, amountCents, currency, purpose}` — `status` pode já vir atualizado por reconciliação best-effort |
-| Liberação do benefício | **Nunca** na resposta da criação — só depois do webhook `charge.paid` (ou da consulta/reconciliação confirmando), exatamente como `sc_process_payment_webhook_event` já impõe |
+| `POST /v1/payments/charges/revant_pay` (JWT do assinante) `{purpose, idempotencyKey, amountCents \| tier+periodDays \| packageSlug, discountCode?, customerName, customerEmail, customerCpf?, customerPhone?}` | Cria a cobrança Pix (carteira/assinatura); resposta `{intentId, status:'pending', qrCode, qrCodeImageDataUri, expiresAt}` |
+| `POST /v1/payments/featured/revant_pay` (JWT do assinante) `{level, periodDays, promo?, idempotencyKey, customerName, customerEmail, customerCpf?, customerPhone?}` | **Novo (Ordem 35).** Cria a cobrança Pix do Destaque (UF/vaga vêm do perfil publicado do próprio assinante, nunca do cliente); mesma resposta `{intentId, status:'pending', qrCode, qrCodeImageDataUri, expiresAt}`. Recusa se o perfil não tiver vaga/categoria disponível na UF (mesmas regras de `sc_my_featured_quote`) |
+| `GET /v1/payments/charges/revant_pay/{intentId}` (JWT do assinante, só o dono) | `{id, status, amountCents, currency, purpose}` — serve **tanto** intenções de carteira/assinatura quanto de Destaque (rota genérica por propósito, sem nenhuma mudança nesta ordem); `status` pode já vir atualizado por reconciliação best-effort |
+| Liberação do benefício | **Nunca** na resposta da criação — só depois do webhook `charge.paid` (ou da consulta/reconciliação confirmando), exatamente como `sc_process_payment_webhook_event` já impõe. Para Destaque, "liberação" = `sc_featured_contracts` criado; a posição na vitrine pode ficar pendente se a UF estiver sem vaga no instante da confirmação (ver §1, corrida de vaga) — o pagamento em si nunca fica pendente por causa disso |
 
 Hoje, qualquer uma destas chamadas reais é recusada com `503 {"error":"real providers require
 production operating mode"}` (ou `"charge feature not enabled for this provider"`), porque os
@@ -158,7 +244,16 @@ só o que só Max pode decidir ou executar:
    b. `sc_admin_set_payment_provider_feature('revant_pay', 'charge', true)` (e, quando pronto,
       `'webhook'`/`'query'`) — RPC já existente da Ordem 15, painel administrativo.
    Sem as duas, a rota de criação continua recusando com 503, mesmo com tudo o mais configurado —
-   por desenho, não é um passo que código algum automatiza.
+   por desenho, não é um passo que código algum automatiza. **Estas duas ações valem igualmente
+   para carteira/assinatura E Destaque** — não há um interruptor separado por produto; ligar as duas
+   libera os três ao mesmo tempo.
+8. **(Ordem 35) Capacidade de vitrine por UF configurada pela staff** — `sc_featured_categories`
+   (faixas de posição por nível) e `sc_featured_periods` (períodos ativos) precisam ter pelo menos
+   uma linha `active` para que `sc_private.sc_featured_quote` devolva `available = true` em
+   qualquer UF; isso já é administrável desde a Ordem 25 (`sc_admin_set_featured_level_position`/
+   `sc_admin_set_featured_period`), sem nenhuma mudança nesta ordem — só listado aqui porque, sem
+   essa configuração comercial, o checkout de Destaque recusa com `'category_unavailable'`/
+   `'invalid_period'` mesmo com os dois interruptores de pagamento ligados.
 
 ## 6. O que NÃO foi feito (por desenho, não por esquecimento)
 
@@ -169,3 +264,12 @@ só o que só Max pode decidir ou executar:
 - `createTransfer` (saque) continua bloqueado — fora do escopo desta ordem.
 - Nenhuma credencial real foi lida, pedida ou armazenada neste repositório.
 - Nenhum merge/deploy.
+- **(Ordem 35)** Nenhuma fila/tabela nova para "contrato pago sem vaga" — resolvido com a própria
+  RPC de staff já existente (`sc_admin_place_featured_contract`) e uma consulta simples; nenhuma
+  nova tela/fluxo de staff foi criada além disso, por não ter sido pedido.
+- **(Ordem 35)** Validação de moeda em `sc_process_payment_webhook_event` é defesa em profundidade,
+  não resolve uma lacuna viva hoje: `sc_payment_intents.currency` já é sempre `'BRL'` por padrão de
+  coluna (nunca escolhida pelo cliente) e a Revant Pay só opera em BRL — não há caminho atual para
+  criar uma intenção em outra moeda.
+- **(Ordem 35)** Nenhuma regra comercial nova de Destaque (preço, vagas, promoção, "já tem contrato
+  ativo") — tudo reaproveitado de `sc_private.sc_featured_quote` (Ordem 25), sem nenhuma mudança.

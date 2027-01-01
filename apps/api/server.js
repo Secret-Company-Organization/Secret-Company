@@ -436,6 +436,67 @@ async function handleRevantPayCreateCharge(req, res, token) {
     qrCode: charge.qrCode, qrCodeImageDataUri: charge.qrCodeImageDataUri, expiresAt: charge.expiresAt,
   });
 }
+// Ordem 35 (#66) — equivalente de handleRevantPayCreateCharge acima, mas para Destaques por UF
+// (purpose='featured'), chamando sc_my_featured_checkout_create_charge em vez de
+// sc_my_checkout_create_charge. handleRevantPayChargeStatus logo abaixo já é genérico por
+// propósito (só filtra por id+provider) e funciona sem nenhuma mudança para consultar/reconciliar
+// uma intenção de Destaque — reaproveitado tal como está.
+async function handleRevantPayFeaturedCreateCharge(req, res, token) {
+  const input = await body(req);
+  const { idempotencyKey, level, periodDays, promo,
+    customerName, customerEmail, customerCpf, customerPhone } = input;
+  if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) return fail(res, 400, 'idempotencyKey is required');
+  if (!Number.isInteger(level)) return fail(res, 400, 'level is required');
+  if (!Number.isInteger(periodDays)) return fail(res, 400, 'periodDays is required');
+
+  const { data, error } = await userClient(token).rpc('sc_my_featured_checkout_create_charge', {
+    p_provider: 'revant_pay', p_idempotency_key: idempotencyKey,
+    p_level: level, p_period_days: periodDays, p_promo: promo === true,
+  });
+  if (error) return fail(res, revantPayRpcErrorStatus(error), error.message);
+  const intent = Array.isArray(data) ? data[0] : data;
+  if (!intent) return fail(res, 500, 'checkout did not return an intent');
+
+  // Mesma proteção contra cobrança duplicada da Ordem 34 (item 3 da Ordem 35: "idempotência...
+  // reenvio de cobrança") — nunca chama a Revant Pay de novo se já existe uma cobrança real.
+  if (intent.provider_reference && intent.metadata?.provider_charge) {
+    return send(res, 200, { intentId: intent.id, status: intent.status, ...intent.metadata.provider_charge });
+  }
+  if (intent.status !== 'pending') {
+    return send(res, 200, { intentId: intent.id, status: intent.status });
+  }
+  if (!REVANT_PAY_API_KEY) return fail(res, 503, 'Revant Pay API key not configured');
+
+  let charge;
+  try {
+    charge = await revantPay.createCharge(REVANT_PAY_API_KEY, {
+      amountCents: intent.amount_cents,
+      description: `Secret Company — destaque ${intent.metadata?.state_code || ''}`.trim(),
+      customerName, customerEmail, customerCpf, customerPhone,
+      externalId: intent.id,
+      webhookUrl: REVANT_PAY_WEBHOOK_URL || undefined,
+      idempotencyKey: intent.id,
+    });
+  } catch (e) {
+    return fail(res, e.status ? (e.status < 500 ? 400 : 502) : 400, e.message || 'revant_pay charge creation failed');
+  }
+  if (!charge.providerReference) return fail(res, 502, 'revant_pay did not return a charge id');
+
+  const { error: attachError } = await db.rpc('sc_checkout_attach_provider_reference', {
+    p_intent_id: intent.id, p_provider: 'revant_pay', p_provider_reference: charge.providerReference,
+    p_extra_metadata: { provider_charge: {
+      qrCode: charge.qrCode, qrCodeImageDataUri: charge.qrCodeImageDataUri, expiresAt: charge.expiresAt,
+    } },
+  });
+  if (attachError) {
+    console.error('REVANT_PAY_FEATURED_ATTACH_REFERENCE_FAILED', JSON.stringify({ intentId: intent.id, code: attachError.code }));
+    return fail(res, 500, 'failed to persist the real charge reference');
+  }
+  return send(res, 201, {
+    intentId: intent.id, status: 'pending',
+    qrCode: charge.qrCode, qrCodeImageDataUri: charge.qrCodeImageDataUri, expiresAt: charge.expiresAt,
+  });
+}
 async function handleRevantPayChargeStatus(req, res, token, intentId) {
   if (!uuid(intentId)) return fail(res, 400, 'Invalid id');
   const { data: intent, error } = await userClient(token).from('sc_payment_intents')
@@ -736,6 +797,14 @@ http.createServer(async (req,res) => {
    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
    if (!bearer) return fail(res, 401, 'Authentication required');
    return await handleRevantPayChargeStatus(req, res, bearer, revantChargeStatusMatch[1]);
+  }
+  // Ordem 35 (#66): Destaques por UF — mesma cobrança/consulta Pix acima, rota dedicada só para a
+  // criação (purpose='featured' exige level/periodDays/promo, não tier/pacote/valor); a consulta
+  // reaproveita a rota GET acima tal como está, porque ela já é genérica por propósito.
+  if (req.url === '/v1/payments/featured/revant_pay' && req.method === 'POST') {
+   const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+   if (!bearer) return fail(res, 401, 'Authentication required');
+   return await handleRevantPayFeaturedCreateCharge(req, res, bearer);
   }
   const payRoute = routePayments(req.method, req.url);
   if (payRoute) return send(res, payRoute.status, payRoute.body);
