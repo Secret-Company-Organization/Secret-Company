@@ -236,15 +236,22 @@ export async function mount(host,client,role,section,refreshAccess){
       })
       next.click()
     }
+    // Ordem 34: reserva regional só existe no simulador. Nunca converter Destaque em assinatura.
+    async function checkoutMethod(purpose){
+      if(status?.suspended!==false)return null
+      const catalog=await call('sc_public_payment_methods')
+      if(!page.isConnected)return null
+      if(lab)return !locked&&catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox')?'sandbox':null
+      if(!['subscription','wallet_topup'].includes(purpose)||local(client)||location.protocol!=='https:')return null
+      return catalog.some(r=>r.provider_id==='revant_pay'&&r.method==='pix')?'pix':null
+    }
     async function checkout(plans){
       const packages=plans?[]:await call('sc_public_credit_packages')
       if(!plans)cards(page,packages,'label price_cents credit_cents','Nenhum pacote disponível.')
-      if(status?.suspended!==false)return
-      const catalog=await call('sc_public_payment_methods')
-      if(!page.isConnected)return
-      const pix=!lab&&!local(client)&&location.protocol==='https:'&&catalog.some(r=>r.provider_id==='revant_pay'&&r.method==='pix')
+      const method=await checkoutMethod(plans?'subscription':'wallet_topup')
+      if(!method)return
+      const pix=method==='pix'
       if(pix)banner.querySelector('strong').textContent='Pix • Benefícios após confirmação do pagamento'
-      else if(locked||!catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox'))return note('Pagamento indisponível.')
       const options=plans?.filter(p=>['basico','premium'].includes(p.tier)&&p.period_days>=30&&p.active!==false&&p.price_cents!=null)
       const choices=Object.create(null)
       if(plans){
@@ -275,7 +282,7 @@ export async function mount(host,client,role,section,refreshAccess){
         cards(review,[quote],keys.join(' '))
         if(values.discount_code&&!quote.discount_id)el(review,'p','Código sem desconto aplicável a este item.')
         if(pix){
-          const {renderPix}=await import('./pix-checkout.js?v=34-1')
+          const {renderPix}=await import('./pix-checkout.js?v=34-2')
           if(current!==revision||!page.isConnected)return
           renderPix({review,entry,client,owner,args,quote,el,button,form,
             refresh:()=>recovery&&refreshAccess?refreshAccess():open(plans?'Meu plano':'Carteira')})
@@ -342,7 +349,9 @@ export async function mount(host,client,role,section,refreshAccess){
         if(q.available!==true)return reasons[q.reason]||'Oferta indisponível.'
         if(q.currency!=='BRL'||!Number.isSafeInteger(q.final_cents)||q.final_cents<=0)throw new FinancialError('UNAVAILABLE')
         cards(review,[q],'level period_days list_cents final_cents')
-        if(locked)return 'Pagamento indisponível.'
+        const method=await checkoutMethod('featured')
+        if(current!==revision||!page.isConnected)return
+        if(method!=='sandbox')return 'Pagamento de Destaque indisponível. Nenhuma vaga foi reservada.'
         const request={...item,idempotency_key:crypto.randomUUID()}
         const messageBox=el(review,'p','A vaga será conferida novamente ao confirmar.')
         messageBox.role='status'
@@ -354,6 +363,7 @@ export async function mount(host,client,role,section,refreshAccess){
             const id=await call('sc_my_featured_checkout_simulate',request,owner)
             if(!id)throw new FinancialError('UNCERTAIN')
             messageBox.textContent='Concluído • '+id
+            if(page.isConnected)await open('Meu plano')
           }catch(e){
             messageBox.textContent=message(e)
             if(e.code==='UNCERTAIN'){confirm.disabled=false;confirm.textContent='Repetir a mesma solicitação'}

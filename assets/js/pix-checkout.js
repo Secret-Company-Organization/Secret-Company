@@ -14,6 +14,7 @@ async function requestKey(owner,args){
 }
 
 export function renderPix({review,entry,client,owner,args,quote,el,button,form,refresh}){
+  if(!['subscription','wallet_topup'].includes(args.purpose))throw Error('Produto Pix indisponível')
   const fields={customerName:'text',customerEmail:'email'}
   if(quote.final_cents>100000)fields.customerCpf='text'
   const payer=form(review,'Gerar Pix',fields,create)

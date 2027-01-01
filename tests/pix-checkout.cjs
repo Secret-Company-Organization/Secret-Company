@@ -5,8 +5,8 @@ const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 async function run(){
   const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chrome'})
   try{
-    for(const scenario of ['retry','plan','expired','mismatch','logout','suspended']){
-      const plan=scenario==='plan'
+    for(const scenario of ['retry','plan','expired','mismatch','logout','suspended','featured']){
+      const plan=['plan','featured'].includes(scenario)
       const page=await browser.newPage({serviceWorkers:'block'})
       page.setDefaultTimeout(3000)
       const posts=[],errors=[]
@@ -33,6 +33,8 @@ async function run(){
         window.calls=[]
         const user={id}
         const data={sc_financial_system_status:scenario==='suspended',
+          sc_my_campaign_status:[{state:'inactive'}],
+          sc_my_featured_quote:[{state_code:'BA',available:true,level:6,period_days:30,currency:'BRL',list_cents:800,final_cents:800}],
           sc_public_payment_methods:[{provider_id:'revant_pay',method:'pix'}],
           sc_public_credit_packages:[{slug:'teste',label:'Teste'}],
           sc_public_pricing:[{tier:'premium',period_days:30,price_cents:800}],
@@ -40,12 +42,19 @@ async function run(){
         await mount(document.querySelector('main'),{supabaseUrl:'https://api.invalid',auth:{
           getUser:async()=>({data:{user}}),getSession:async()=>({data:{session:{user,access_token:'synthetic'}}}),
           onAuthStateChange:fn=>{window.logout=()=>fn('SIGNED_OUT',null)}
-        },rpc:async name=>{calls.push(name);return {data:data[name]??[]}}},scenario==='plan'?'anunciante':'assinante')
+        },rpc:async name=>{calls.push(name);return {data:data[name]??[]}}},['plan','featured'].includes(scenario)?'anunciante':'assinante')
       },{id,scenario})
       const click=name=>page.getByRole('button',{name,exact:true}).click()
       await click(plan?'Meu plano':'Recarga')
       await page.getByText('Atualizar',{exact:true}).waitFor()
-      if(scenario==='suspended'){
+      if(scenario==='featured'){
+        await page.getByText('Destaque de lançamento',{exact:true}).click()
+        await click('Consultar vagas e preço')
+        await page.getByText(/Nenhuma vaga foi reservada/).waitFor()
+        assert.equal(posts.length,0)
+        assert.equal(await page.getByText('Gerar Pix').count(),0)
+        assert.equal(await page.evaluate(()=>calls.includes('sc_my_featured_checkout_simulate')),false)
+      }else if(scenario==='suspended'){
         assert.equal(await page.locator('summary').count(),0)
       }else{
         await page.getByText(plan?'Assinar com Pix':'Recarregar com Pix').click()
