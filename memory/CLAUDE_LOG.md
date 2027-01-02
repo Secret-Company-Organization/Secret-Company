@@ -2304,3 +2304,11 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 ### PR #81 aberto; publicação aguardando (2027-01-02)
 - **Correção da ordem acima**: no passo 1, somar apenas as Redirect URLs (`https://secretcompany.site/**` e, explicitamente, `https://secret-company-web-preview-1b8fc3ac.up.railway.app/**`). A Site URL só muda depois do Worker validado: a raiz ainda responde 404, e a origem Railway pode estar sendo aceita apenas por coincidir com a Site URL atual.
 - Sonda após abrir o PR: Supabase ainda recusa `secretcompany.site`. Sem merge, deploy ou alteração remota. Bloqueios: ajuste do Supabase, revisão do PR e acesso ao Cloudflare.
+
+### Publicação do domínio — etapas 1 a 4 concluídas, Worker bloqueado (2027-01-02)
+- Autorização expressa de Max para PR, API, CORS, galeria e Worker. Supabase ajustado pela Roxane e conferido por sonda: raiz e Railway aceitos, outras origens recusadas.
+- PR #81 integrado (`577d63f`). Deploy da API ficou em NEEDS_APPROVAL; publicado pelo conector com o SHA exato (`04fd60bb`). O deploy web do mesmo SHA também foi liberado, não por este agente (sem mudança de arquivos do site).
+- `CORS_ORIGIN` com raiz, `www` e Railway (deploy `20fd681c` SUCCESS). `catalog-gallery` versão 7, `verify_jwt=false` como antes.
+- Validação em produção: três origens 200 e demais 403; rotas Pix/ProntoID/Live sem login 401; webhook sem assinatura 401; galeria sem login 401; gateway `api.` 200; site Railway 200. Nenhuma chamada de cobrança autenticada.
+- **Bloqueio**: Cloudflare sem acesso (conector ausente, wrangler sem login). Raiz segue 404 e `www` 403. Como a Site URL já é a raiz, um link de e-mail com destino fora da lista cai nesse 404 até o Worker ser publicado.
+- Próximo passo: login no Cloudflare; conferir o que atende a raiz e as rotas do gateway; publicar `apps/web-edge`.
