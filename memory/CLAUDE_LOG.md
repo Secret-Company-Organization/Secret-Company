@@ -2290,3 +2290,13 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Estado público**: NS já no Cloudflare. Raiz: HTTPS válido, 404 vazio. `www`: 403, erro Cloudflare 1034 (Edge IP Restricted). `api`: 200, `secret-company-gateway` ready. Frontend no endereço Railway: 200.
 - **Pendência de código para o novo domínio**: a API (`CORS_ORIGIN`, valor único) responde 403 às origens `secretcompany.site` e `www` (testado em `/health`); `catalog-gallery` só libera a origem Railway; `routes.js` restringe o painel de desenvolvimento à origem Railway. Lista de redirecionamento do Supabase Auth não verificada.
 - Status: BLOQUEADO — depende de Max (limite do Railway e acesso ao Cloudflare).
+
+## Domínio próprio — Worker do frontend, CORS e revisão de autenticação: PREPARADO, sem deploy (2027-01-02)
+- Autorização de Max: preparar na branch, testar e relatar antes do deploy. Branch atualizada com `dev/v2-experiencia` (`b4bc112`) antes da edição.
+- **Worker** (`apps/web-edge/`, nome `secret-company-frontend`): raiz repassa GET/HEAD ao Railway; `www` e HTTP fazem 308 para `https://secretcompany.site`. Não atende `api.`, não envia cookies/Authorization/query de página à origem. Sem segredos.
+- **API**: `CORS_ORIGIN` aceita lista de origens exatas separadas por vírgula; `*`, barra final ou valor malformado impede a inicialização. Valor único atual continua válido. **Galeria**: os dois domínios novos somados ao Railway.
+- **Supabase Auth**: sonda com token inválido mostrou que só a origem Railway é aceita; redirecionamento para raiz/`www` cai na Site URL (Railway). Nada alterado.
+- **Ordem obrigatória do deploy**: (1) Redirect URLs/Site URL no Supabase; (2) código da API; (3) só depois a variável `CORS_ORIGIN` com a lista — o código antigo compara a string inteira e recusaria todas as origens; (4) `catalog-gallery`; (5) conferir no Cloudflare o que atende a raiz hoje e se há rota curinga do gateway, e publicar o Worker.
+- **Testes**: `tests/custom-domain.test.mjs` 7/7; suítes de pagamento existentes; `pix-checkout.cjs` 9/9 cenários (rede interceptada); Chrome com o Worker em processo (navegação, CORS, SDK LiveKit, recuperação de senha); `wrangler deploy --dry-run`. `checkout-disabled.cjs` falha neste checkout Windows porque o link simbólico `financial-client.js` vira texto; com o arquivo resolvido, passa (frontend idêntico ao publicado, e o Railway serve o arquivo certo).
+- **Não testado**: login, ProntoID, transmissão LiveKit e Pix reais. Revant Pay está em `production` com `charge` ligado desde 02/01: nenhuma chamada de cobrança foi feita.
+- Status: PRONTO PARA REVISÃO DE MAX — nenhum deploy, variável, DNS, Worker, Auth ou dado remoto alterado.

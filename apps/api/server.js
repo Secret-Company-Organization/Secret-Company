@@ -9,6 +9,15 @@ import { AccessToken, RoomServiceClient, TrackSource, TwirpError } from 'livekit
 // Media runs only with a configured LiveKit project.
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_PUBLISHABLE_KEY, PORT = '8080', CORS_ORIGIN } = process.env;
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !CORS_ORIGIN) throw new Error('Missing server configuration');
+// CORS_ORIGIN: uma ou mais origens exatas separadas por vírgula. Sem curinga e sem sufixo: uma
+// entrada malformada impede a inicialização, em vez de liberar ou bloquear origens em silêncio.
+const allowedOrigins = new Set(CORS_ORIGIN.split(',').map(value => value.trim()).filter(Boolean));
+for (const value of allowedOrigins) {
+ if (!/^https?:\/\//.test(value) || value.includes('*') || !URL.canParse(value) || new URL(value).origin !== value) throw new Error('Invalid CORS_ORIGIN entry');
+}
+if (!allowedOrigins.size) throw new Error('Missing server configuration');
+// Devolve a origem de quem chamou somente quando ela está na lista; caso contrário, nenhum cabeçalho.
+const corsHeaders = req => allowedOrigins.has(req.headers.origin) ? { 'access-control-allow-origin': req.headers.origin, vary: 'Origin' } : { vary: 'Origin' };
 const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 // Per-request client scoped to the caller's own JWT (not the service role), so that database-side
 // auth.uid()/RLS behave as that user, never as the server. SUPABASE_PUBLISHABLE_KEY is the
@@ -19,7 +28,7 @@ function userClient(token) {
  if (!SUPABASE_PUBLISHABLE_KEY) throw new Error('Missing SUPABASE_PUBLISHABLE_KEY configuration');
  return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
 }
-const send = (res, status, value) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': CORS_ORIGIN, vary: 'Origin' }); res.end(JSON.stringify(value)); };
+const send = (res, status, value) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...corsHeaders(res.req) }); res.end(JSON.stringify(value)); };
 const fail = (res, status, message) => send(res, status, { error: message });
 async function userFrom(req) {
  const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
@@ -811,8 +820,8 @@ if(mediaEnabled)setInterval(()=>db.rpc('sc_dispatch_subscription_notices').then(
 if(mediaEnabled)setInterval(()=>expireMediaRooms().catch(error=>console.error('Secret Live expiration',error.code||error.name)),15000).unref();
 
 http.createServer(async (req,res) => {
- if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': CORS_ORIGIN, 'access-control-allow-methods':'GET,POST,OPTIONS', 'access-control-allow-headers':'authorization,content-type', vary:'Origin' }); return res.end(); }
- if (req.headers.origin && req.headers.origin !== CORS_ORIGIN) return fail(res,403,'Origin not allowed');
+ if (req.method === 'OPTIONS') { res.writeHead(204, { ...corsHeaders(req), 'access-control-allow-methods':'GET,POST,OPTIONS', 'access-control-allow-headers':'authorization,content-type' }); return res.end(); }
+ if (req.headers.origin && !allowedOrigins.has(req.headers.origin)) return fail(res,403,'Origin not allowed');
  if (req.url === '/health' && req.method === 'GET') return send(res,200,{ok:true,mediaEnabled});
  try {
   if(req.url==='/v1/live/public-directory'&&req.method==='GET')return send(res,200,await publicLiveDirectory());
