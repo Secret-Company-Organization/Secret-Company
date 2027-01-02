@@ -137,40 +137,95 @@ const scProfileTools=(()=>{
   state.onchange=()=>update(state.value);
   scProfileTools.cities=update;
  }
- async function gallery(panel,item){
-  const host=el(panel,'div','','sc-approved-media');
-  const url=catalogBase+'/functions/v1/catalog-gallery?listing='+encodeURIComponent(item.id);
-  try{
-   const result=await fetch(url,{cache:'no-store'});
-   if(!result.ok)throw Error();
-   const rows=await result.json();
-   if(!host.isConnected)return;
-   for(const row of rows){
-    if(row.isCover||!row.id)continue;
-    const video=row.mediaType==='video';
-    const media=el(host,video?'video':'img');
-    if(video){media.controls=true;media.preload='none';media.playsInline=true;media.setAttribute('aria-label','Vídeo do perfil')}
-    else{media.loading='lazy';media.alt='Foto de '+item.stage_name}
-    media.onerror=()=>media.replaceWith(document.createTextNode('Mídia indisponível.'));
-    media.src=url+'&media='+encodeURIComponent(row.id);
-   }
-   if(!host.childElementCount)host.textContent='Nenhuma outra mídia disponível.';
-  }catch{host.textContent='Não foi possível carregar o restante da galeria.'}
+ function appendContacts(contacts,links){
+  for(const {channel,link} of links){
+   const wa=channel==='whatsapp';
+   if(!wa&&channel!=='telegram')continue;
+   if(typeof link!=='string'||!(wa?/^https:\/\/wa\.me\/\d{8,15}$/:/^https:\/\/t\.me\/[a-z_][a-z0-9_]{4,31}$/i).test(link))continue;
+   const a=el(contacts,'a',wa?'WhatsApp':'Telegram','sc-nav-action sc-'+channel);
+   a.href=link;a.rel='noopener noreferrer';a.target='_blank';
+  }
  }
- function publicProfile(page,about,panel){
+ function publicProfile(page,about,panel,contacts,count){
   const comments=el(page,'section','','sc-profile-about sc-comments');
   const details=el(about,'div','','sc-tools-row');
   about.firstElementChild.after(details);
-  let current,revision=0;
+  let current,revision=0,request;
+  const urls=new Set();
+  function resetGallery(){
+   request?.abort();request=null;
+   panel.querySelectorAll('[data-gallery-host]').forEach(node=>node.remove());
+   for(const url of urls)URL.revokeObjectURL(url);
+   urls.clear();count.textContent='';
+  }
+  async function openGallery(){
+   if(!current||request)return;
+   request=new AbortController();
+   const {signal}=request;
+   const url=catalogBase+'/functions/v1/catalog-gallery?listing='+encodeURIComponent(current.id);
+   const host=el(panel,'div','Carregando galeria…','sc-approved-media');
+   host.dataset.galleryHost='';
+   host.setAttribute('role','status');
+   try{
+    const session=(await window.scClient?.auth.getSession())?.data.session;
+    if(signal.aborted)return;
+    if(!session?.access_token||(await rpc('sc_is_verified_subscriber'))!==true){
+     host.textContent='Galeria exclusiva para assinantes verificados.';return;
+    }
+    if(signal.aborted)return;
+    const privateSlot=el(panel,'div');
+    privateSlot.dataset.galleryHost='';
+    const listing=current.id;
+    import('./private-gallery.js?v=38-31').then(({privateGallery})=>{
+     if(!signal.aborted)return privateGallery(privateSlot,window.scClient,session.user.id,listing,signal);
+    }).catch(()=>{privateSlot.textContent='Galeria privada indisponível.'});
+    const options={signal,cache:'no-store',headers:{Authorization:'Bearer '+session.access_token}};
+    const result=await fetch(url,options);
+    if(!result.ok)throw Error();
+    const rows=(await result.json()).filter(row=>!row.isCover&&row.id);
+    if(signal.aborted)return;
+    count.textContent=rows.length?(rows.length+1)+' mídias':'1 foto';
+    host.textContent=rows.length?'':'Nenhuma outra mídia disponível.';
+    for(const row of rows){
+     const video=row.mediaType==='video';
+     const button=el(host,'button',video?'Carregar vídeo':'Carregar foto','sc-nav-action');
+     button.type='button';
+     button.onclick=async()=>{
+      button.disabled=true;
+      try{
+       const latest=(await window.scClient.auth.getSession()).data.session;
+       if(!latest?.access_token||latest.user.id!==session.user.id||signal.aborted)throw Error();
+       const response=await fetch(url+'&media='+encodeURIComponent(row.id),{
+        ...options,headers:{Authorization:'Bearer '+latest.access_token}
+       });
+       if(!response.ok)throw Error();
+       const blob=await response.blob();
+       if(signal.aborted)return;
+       const media=document.createElement(video?'video':'img');
+       if(video){media.controls=true;media.playsInline=true;media.setAttribute('aria-label','Vídeo do perfil')}
+       else media.alt='Foto de '+current.stage_name;
+       const src=URL.createObjectURL(blob);urls.add(src);
+       media.onerror=()=>media.replaceWith(document.createTextNode('Mídia indisponível.'));
+       media.src=src;button.replaceWith(media);
+      }catch{button.textContent='Mídia indisponível. Tentar novamente';button.disabled=false}
+     };
+    }
+   }catch{
+    if(signal.aborted)return;
+    host.textContent='Não foi possível carregar o restante da galeria.';
+    const retry=el(host,'button','Tentar novamente','sc-nav-action');retry.type='button';
+    retry.onclick=()=>{resetGallery();openGallery()};
+   }
+  }
   comments.hidden=true;
   function clear(){
-   current=null;revision++;
-   details.replaceChildren();comments.replaceChildren();comments.hidden=true;
-   panel.querySelector('.sc-approved-media')?.remove();
+   current=null;revision++;count.textContent='';
+   contacts.replaceChildren();details.replaceChildren();comments.replaceChildren();comments.hidden=true;
+   resetGallery();
   }
   async function render(){
    const item=current,run=++revision;
-   details.replaceChildren();comments.replaceChildren();
+   contacts.replaceChildren();details.replaceChildren();comments.replaceChildren();
    if(!item)return;
    comments.hidden=false;
    el(comments,'h2','Comentários de assinantes');
@@ -205,18 +260,14 @@ const scProfileTools=(()=>{
     if(verified!==true){form.textContent='Comentários disponíveis para assinantes verificados.';return}
     rpc('sc_public_contact_links',args).then(links=>{
      if(run!==revision)return;
-     for(const {channel,link} of links){
-      const wa=channel==='whatsapp';
-      if(!wa&&channel!=='telegram')continue;
-      if(typeof link!=='string'||!(wa?/^https:\/\/wa\.me\/\d{8,15}$/:/^https:\/\/t\.me\/[a-z_][a-z0-9_]{4,31}$/i).test(link))continue;
-      const a=el(details,'a',wa?'WhatsApp':'Telegram','sc-nav-action');
-      a.href=link;a.rel='noopener noreferrer';a.target='_blank';
-     }
+     appendContacts(contacts,links);
     }).catch(()=>{});
     if(user.id===item.advertiser_id)return;
-    const input=el(el(form,'label','Seu comentário · até 600 caracteres, sujeito a moderação'),'textarea');
+    const editor=el(form,'details');
+   el(editor,'summary','Escrever comentário','sc-nav-action');
+   const input=el(el(editor,'label','Seu comentário · até 600 caracteres, sujeito a moderação'),'textarea');
     input.maxLength=600;input.rows=3;
-    action(form,'Enviar comentário',async button=>{
+    action(editor,'Enviar comentário',async button=>{
      const body=input.value.trim();
      if(!body)return 'Escreva um comentário antes de enviar.';
      await rpc('sc_submit_profile_comment',{p_advertiser_id:item.advertiser_id,p_body:body});
@@ -233,10 +284,11 @@ const scProfileTools=(()=>{
     signedIn=next;
    }
    if(!current||!['SIGNED_IN','SIGNED_OUT'].includes(event))return;
-   revision++;details.replaceChildren();comments.replaceChildren();
-   setTimeout(render,0);
+   revision++;contacts.replaceChildren();details.replaceChildren();comments.replaceChildren();
+   resetGallery();
+   setTimeout(()=>{render();if(!panel.hidden)openGallery()},0);
   });
-  return {comments,clear,load(item){current=item;gallery(panel,item);render()}};
+  return {comments,clear,openGallery,resetGallery,load(item){current=item;render()}};
  }
  async function owner(userId){
   document.getElementById('scOwnerTools')?.remove();
@@ -430,5 +482,5 @@ const scProfileTools=(()=>{
   }
  }
  window.addEventListener('sc:session-ended',()=>document.getElementById('scOwnerTools')?.remove());
- return {location:locationFields,filter,publicProfile,owner,moderation,savePublished,supportCenter,supportHistory};
+ return {appendContacts,location:locationFields,filter,publicProfile,owner,moderation,savePublished,supportCenter,supportHistory};
 })();

@@ -155,3 +155,232 @@ body.sc-v4-active #home,body.sc-v4-active #profilePage,body.sc-v4-active #scReal
  .sc-v4-stats { grid-template-columns: 1fr; }
  .sc-developer-navigation { width: calc(100% - 24px); }
 }
+
+/* Painéis V30 */
+body.sc-v4-active .sc-v4-panel {max-width:1260px;margin:22px auto;padding:0}
+body .sc-v4-panel .sc-v4-header {margin-bottom:16px;gap:14px;padding:24px;background:linear-gradient(105deg,#302416,#131110)}
+.sc-v4-panel .sc-v4-layout {grid-template-columns:20% minmax(0,1fr);gap:16px}
+.sc-section-picker {display:none}
+body .sc-v4-panel :is(.sc-v4-sidebar,.sc-v4-content) {background:linear-gradient(140deg,#201913,#12100f);border-color:#74562f}
+body .sc-v4-panel .sc-v4-sidebar {padding:9px;gap:2px}
+.sc-v4-panel .sc-v4-sidebar button {font-size:.88rem;padding:10px 12px}
+.sc-v4-panel .sc-v4-section {padding:0}
+.sc-v4-panel .sc-v4-section h2 {margin:0 0 8px}
+.sc-overview-intro {color:#cbb088;margin:0 0 18px;font-size:.9rem}
+.sc-overview-groups,#staffSupportPane>.sc-tools-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sc-overview-box,#staffSupportPane>.sc-tools-row>div,body .sc-v4-panel .sc-v4-stats>div,body #scAdminMetrics .sc-metric {
+ min-width:0;background:linear-gradient(135deg,#302417,#171412 78%);border:1px solid #795934;border-radius:10px;padding:15px;
+}
+.sc-overview-box h3,#staffSupportPane h4 {margin:0 0 10px;color:#f2ce89;font:600 1.25rem 'Playfair Display',serif}
+.sc-overview-row {display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;font-size:.9rem}
+.sc-overview-row+.sc-overview-row {border-top:1px solid #58432b}
+.sc-overview-row>div {flex:1;min-width:0}
+.sc-overview-row small,.sc-v4-stats small {display:block;color:#cdb594;margin-top:6px;font-size:.81rem;line-height:1.35}
+body .sc-v4-panel .sc-overview-row button {margin:0;max-width:42%;font-size:.84rem;padding:7px 12px}
+body .sc-v4-panel .sc-v4-headerlinks button,body .sc-v4-panel .sc-overview-row:first-of-type button {
+ background:linear-gradient(#ffebae,#c5964c);color:#211608;border:1px solid #cd9d55;font-weight:700;
+}
+.sc-v4-panel .sc-v4-stats,#scAdminMetrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+#scPanel-anunciante .sc-v4-stats {grid-template-columns:repeat(4,minmax(0,1fr))}
+.sc-v4-stats b,#scAdminMetrics span {font-size:.88rem;color:#fff4df}
+.sc-v4-stats strong,#scAdminMetrics strong {margin-block:6px;font-size:1.45rem}
+#scPanel-anunciante .sc-v4-stats strong {font-size:1.05rem}
+#scPanel-admin #scAdminWorkspace>h2,#scPanel-admin #scAdminWorkspace>p,#staffSupportPane>h3 {display:none}
+#scPanel-admin #staffDashboard,#scPanel-admin #staffSupportPane {margin:0;padding:0;background:none;border:0}
+#staffSupportPane>.sc-tools-row {margin:12px 0}
+#staffSupportHistoryForm {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end}
+#staffSupportHistoryForm :is(label,input,select,button) {min-width:0;width:100%;margin:0}
+.sc-v4-panel .sc-v4-slot :is(input:not([type=checkbox],[type=radio]),select,textarea) {min-width:0;max-width:100%;box-sizing:border-box}
+#scQueueSummary:empty {display:none}
+.sc-v4-panel .sc-refresh-panel {margin:12px 0 0}
+@media(max-width:960px){
+ .sc-overview-groups {grid-template-columns:minmax(0,1fr)}
+ #scPanel-anunciante .sc-v4-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px){
+ body.sc-v4-active .sc-v4-panel {margin:12px auto}
+ body .sc-v4-panel .sc-v4-header {padding:14px;gap:12px;margin-bottom:10px}
+ .sc-v4-panel .sc-v4-headerlinks {width:auto;flex-wrap:nowrap;gap:6px}
+ .sc-v4-panel .sc-v4-headerlinks :is(a,button) {flex:none;padding:8px 11px}
+ .sc-v4-panel .sc-v4-layout {grid-template-columns:minmax(0,1fr);gap:10px}
+ .sc-v4-panel .sc-v4-sidebar {display:none}
+ .sc-section-picker {display:block;width:100%;min-width:0;background:#191411;color:#f8d189;padding:14px;border-radius:10px;border:1px solid #805d30;font-weight:700}
+ .sc-v4-panel .sc-v4-content {padding:10px}
+ .sc-v4-panel .sc-v4-stats,#scAdminMetrics {gap:5px}
+ body .sc-v4-panel .sc-v4-stats>div,body #scAdminMetrics .sc-metric {padding:9px 6px}
+ .sc-v4-stats b,#scAdminMetrics span,.sc-v4-stats small {font-size:.73rem}
+ .sc-overview-box {padding:11px}
+ #staffSupportPane>.sc-tools-row {grid-template-columns:minmax(0,1fr)}
+ #staffSupportHistoryForm {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+#staffSupportHistoryForm label {display:grid;gap:5px;font-size:.88rem;color:#ecdbc3}
+#staffSupportHistoryForm :is(input,select,button) {
+ height:42px;border:1px solid #846038;border-radius:7px;padding:6px;background:#151311;color:#f5ebe1;
+}
+#staffSupportHistoryForm button {background:linear-gradient(#ffebae,#c5964c);color:#211608;font-weight:700}
+#staffSupportHistoryResults {margin-top:12px}
+#staffDashboard #staffStatus {font-size:.85rem;color:#ddc6a6}
+#staffDashboard #scAdminMetrics .sc-metric {min-height:96px}
+#scPanel-admin #staffDashboard:not(.auth-hidden) {display:flex;flex-direction:column}
+#staffDashboard>button[aria-label="Atualizar filas"] {order:1;align-self:start;margin-top:12px}
+@media(min-width:380px) and (max-width:520px){
+ #scPanel-assinante .sc-v4-header {flex-wrap:nowrap;gap:4px;padding-inline:10px}
+ #scPanel-assinante .sc-v4-header h1 {font-size:1.24rem}
+ #scPanel-assinante .sc-v4-header p {font-size:.77rem}
+ #scPanel-assinante .sc-v4-headerlinks {flex:none}
+}
+#scQueueSummary .sc-overview-row button {flex:none;white-space:nowrap;min-width:fit-content}
+
+/* V30 — fidelidade às referências de Max (somente áreas autenticadas).
+   Não alterar cabeçalho público, avisos legais, permissões ou controles financeiros. */
+body.sc-v4-active .sc-v4-panel {
+ width: min(100%, 1192px);
+ min-height: 0;
+ margin: 24px auto 26px;
+}
+body .sc-v4-panel .sc-v4-header {
+ min-height: 120px;
+ padding: 24px;
+ border-radius: 14px;
+ border-color: #765c38;
+}
+body .sc-v4-panel .sc-v4-header h1 {
+ font-weight: 600;
+ font-size: clamp(26px, 3vw, 38px);
+ line-height: 1.13;
+}
+body .sc-v4-panel .sc-v4-header p {
+ font-size: .83rem;
+ line-height: 1.4;
+}
+.sc-v4-panel .sc-v4-layout {
+ grid-template-columns: minmax(0, 235px) minmax(0, 1fr);
+ gap: 15px;
+}
+body .sc-v4-panel .sc-v4-content {
+ min-height: 480px;
+ padding: 22px;
+ border-color: #765c38;
+}
+body .sc-v4-panel .sc-v4-section h2 {
+ font-weight: 600;
+ font-size: clamp(24px, 2.3vw, 28px);
+ line-height: 1.2;
+}
+body .sc-v4-panel .sc-v4-sidebar button {
+ border: 1px solid transparent;
+ min-height: 44px;
+ border-radius: 7px;
+}
+body .sc-v4-panel .sc-v4-sidebar button.active {
+ border-color: #85683f;
+ font-weight: 700;
+}
+body .sc-v4-panel .sc-v4-headerlinks :is(a,button) {
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ min-width: 0;
+ min-height: 44px;
+ font-size: .8rem;
+ font-weight: 700;
+}
+body .sc-v4-panel .sc-overview-row button,
+body .sc-v4-panel .sc-overview-row:first-of-type button {
+ background: #302417;
+ color: #f0ce8c;
+ border: 1px solid #89683b;
+}
+body #scPanel-anunciante .sc-overview-row:first-of-type button,
+body #scPanel-assinante .sc-overview-groups > .sc-overview-box:first-child .sc-overview-row:nth-of-type(2) button {
+ background: linear-gradient(#ffebae,#c5964c);
+ color: #211608;
+ border-color: #cd9d55;
+}
+body .sc-v4-panel .sc-v4-slot :is(input:not([type=checkbox],[type=radio]),textarea,select) {
+ font-size: .875rem;
+}
+body .sc-v4-panel .sc-v4-slot input[type=file] {
+ width: 100%;
+ max-width: 100%;
+}
+body .sc-v4-panel .sc-v4-slot :is(.account-interest,.sc-gallery-item) {
+ border-radius: 10px;
+ border-color: #765c38;
+}
+@media (max-width: 760px) {
+ body.sc-v4-active main.container {padding-inline: 10px}
+ body.sc-v4-active .sc-v4-panel {margin: 12px auto 16px}
+ body .sc-v4-panel .sc-v4-header {
+  min-height: 0;
+  padding: 14px 12px;
+  margin-bottom: 9px;
+  gap: 12px;
+ }
+ body .sc-v4-panel .sc-v4-header h1 {font-size: 26px}
+ body .sc-v4-panel .sc-v4-headerlinks :is(a,button) {
+  min-height: 44px;
+  padding: 6px 10px;
+ }
+ body .sc-v4-panel .sc-v4-content {min-height: 0;padding: 10px}
+ body .sc-v4-panel .sc-v4-section h2 {font-size: 25px}
+ .sc-v4-panel .sc-v4-layout {grid-template-columns: minmax(0,1fr);gap: 9px}
+ .sc-v4-panel .sc-section-picker {min-height: 54px}
+ body .sc-v4-panel .sc-overview-row button {min-height: 44px}
+}
+@media (min-width: 380px) and (max-width: 520px) {
+ body #scPanel-assinante .sc-v4-header {
+  flex-wrap: wrap;
+  gap: 7px;
+ }
+ body #scPanel-assinante .sc-v4-header h1 {font-size: clamp(22px, 5.9vw, 26px)}
+ body #scPanel-assinante .sc-v4-header p {font-size: .77rem}
+}
+
+/* #77 — identidade dos painéis V30. Avisos e consentimento seguem no rodapé. */
+@media (forced-colors:none) {
+ body.sc-v4-active #scSiteHeader .sc-signature {
+  font-weight:700;
+  background-image:linear-gradient(180deg,#fff0ae,#d8b76d 25%,#80530f 48%,#f5d48b 65%,#ad8c44);
+  -webkit-text-stroke:.2px #d8b76d;
+  filter:brightness(.85) drop-shadow(0 1px 0 #68440d) drop-shadow(0 2px 1px #000);
+ }
+}
+body.sc-v4-active > footer {border:0;padding:0 0 16px}
+body.sc-v4-active > footer .container {max-width:1240px}
+.sc-panel-footer {display:none}
+body.sc-v4-active .sc-panel-footer {
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+ padding:14px 0;margin-bottom:10px;border-top:1px solid #74562f;color:#dab373;
+}
+.sc-panel-footer strong {font:italic bold 19px Georgia,serif}
+.sc-panel-footer nav {display:flex;gap:15px;flex-wrap:wrap}
+.sc-panel-footer a {display:inline-flex;align-items:center;min-height:32px}
+body .sc-v4-panel .sc-v4-stats strong,
+body #scPanel-admin #scAdminMetrics strong {font-family:'Playfair Display',serif;font-weight:700}
+body #scPanel-anunciante .sc-v4-stats strong {font-family:'DM Sans',sans-serif}
+body #scPanel-anunciante #galleryUpload {width:auto;justify-self:start}
+body .sc-v4-panel [data-slot="suporte"] > textarea + [role="status"] + button,
+body #scPanel-admin #scQueueSummary .sc-overview-row button {
+ background:linear-gradient(#ffebae,#c5964c);color:#211608;border-color:#cd9d55;font-weight:700
+}
+#scPanel-admin #staffSupportPane > :where(h4,#staffSupportHistoryForm,#staffSupportHistoryResults) {
+ margin:0;padding:0 14px;background:#201912;border-inline:1px solid #795934;
+}
+#scPanel-admin #staffSupportPane > h4 {
+ padding-block:14px 10px;border-top:1px solid #795934;border-radius:10px 10px 0 0
+}
+#scPanel-admin #staffSupportPane > #staffSupportHistoryResults {
+ padding-block:12px;border-bottom:1px solid #795934;border-radius:0 0 10px 10px
+}
+@media(max-width:760px){
+ body.sc-v4-active > footer .container {padding-inline:10px}
+ body.sc-v4-active .sc-panel-footer {gap:5px 10px;padding-block:10px}
+ .sc-panel-footer nav {gap:10px}
+ body .sc-v4-panel .sc-overview-row {font-size:.84rem;padding-block:7px}
+ body .sc-v4-panel .sc-overview-row small {margin-top:4px;font-size:.75rem}
+ body .sc-v4-panel .sc-overview-row button {font-size:.78rem;padding-inline:9px}
+ body .sc-v4-panel .sc-v4-stats small {font-size:.7rem}
+ body .sc-v4-panel .sc-section-picker {font-size:.86rem}
+}

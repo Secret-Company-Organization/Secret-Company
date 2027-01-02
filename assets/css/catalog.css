@@ -429,3 +429,5 @@ header.sc-explore-heading{position:static;background:none;backdrop-filter:none;b
 @media (max-width: 380px) {
  .sc-profile-summary { grid-template-columns: 1fr; }
 }
+
+.sc-cover-unavailable {display:grid;place-items:center;height:100%;padding:6px 3px 25%;text-align:center;color:#e3d3bf;font-size:.75rem;overflow-wrap:anywhere}

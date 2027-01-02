@@ -18,7 +18,7 @@
  color:#f4efea; border-radius:20px; font:bold 12px/1.2 sans-serif; pointer-events:none;
 }
 #scLiveExplorer .is-broadcasting .sc-live-tag-active { background:#005c43; color:white }
-#scLiveExplorer .sc-live-tag-active::before { content:"● "; color:#83ffd0 }
+#scLiveExplorer .sc-live-tag-active::before { color:#83ffd0 }
 #scLiveExplorer .sc-live-empty { grid-column:1/-1 }
 .sc-private-list { display:grid; gap:10px }
 #scLiveExplorer .sc-private-request {
@@ -32,7 +32,15 @@
  background:radial-gradient(ellipse at top left,#30241a,transparent 60%),#100f12;
  border:1px solid #675338; border-radius:22px; line-height:1.6; color:#e3dad1;
 }
-#anunciar h1 { font:500 clamp(36px,5vw,68px)/1.07 'Playfair Display',serif; color:#f6deb1; margin:20px 0 }
+#anunciar h1 { text-wrap:balance; font:500 clamp(36px,5vw,68px)/1.07 'Playfair Display',serif; color:#f6deb1; margin:20px 0 }
+#anunciar .sc-tools-row :is(a,button) {min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+@media(max-width:520px){
+ #anunciar .sc-tools-row:has(#adCreate) {gap:9px}
+ #anunciar .sc-tools-row button {width:100%}
+ #anunciar .sc-tools-row {margin:12px 0 0}
+ #anunciar h1 {font-size:clamp(29px,8.6vw,36px);margin-block:14px}
+ #anunciar .sc-tools-row a {font-size:.9rem}
+}
 #anunciar .sc-kicker { color:var(--gold); letter-spacing:.16em; font-size:12px }
 #anunciar a { color:#eed5a7; text-decoration:underline; text-underline-offset:4px }
 #anunciar ol { list-style:decimal-leading-zero; padding-left:30px; margin:0 }
@@ -94,4 +102,126 @@ button.sc-specialty { cursor:pointer }
 }
 :is(#scHomeSearch,#scPublicListings) .sc-location-filters[aria-label] button.btn {
  flex:0 0 auto; width:auto; white-space:nowrap;
+}
+
+/* Busca V30 */
+#scPublicListings .sc-explore-heading h1 {font-size:clamp(1.3rem,2vw,1.85rem)}
+#scPublicListings .sc-state-group {padding:6px 0}
+#scPublicListings .sc-state-group h3 {margin:8px 0}
+#scPublicListings .sc-catalog-status {margin:8px 0}
+#scPublicListings .sc-result-link {display:grid;position:relative;isolation:isolate;flex:1;align-items:end}
+#scPublicListings .sc-result-link:focus-visible {outline-offset:-3px}
+#scPublicListings .sc-result-link .sc-real-cover-frame {position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+#scPublicListings .sc-result-link img {object-position:center 22%}
+#scPublicListings .sc-result-link .sc-card-caption:not(#home *) {
+ position:static;inset:auto;margin-top:66%;padding:22% 5px 6px;gap:1px;
+ background:linear-gradient(transparent,rgba(56,32,14,.55) 42%,rgba(27,14,6,.92));
+ text-shadow:0 1px 3px #000;
+}
+#scPublicListings .sc-result-link strong {color:white;font-size:clamp(.72rem,1vw,.94rem)}
+#scPublicListings .sc-result-link .sc-card-caption span {font-size:.68rem}
+@media(max-width:680px){
+ #scPublicListings .sc-real-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ #scPublicListings.sc-real-section {padding-inline:4px}
+}
+@media(min-width:1280px){
+ #scPublicListings .sc-real-grid {grid-template-columns:repeat(11,minmax(0,1fr));gap:9px}
+}
+@media(min-width:681px) and (max-width:1100px){
+ #scPublicListings form.sc-location-filters[aria-label] {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+
+/* Secret Life V22 */
+#ao-vivo.sc-live-page {max-width:1272px}
+#scLiveExplorer .sc-life-panel {
+ margin:16px 0;padding:clamp(12px,1.4vw,18px);border:1px solid #806337;border-radius:16px;
+ background:linear-gradient(135deg,#302214,#161210);
+}
+#scLiveExplorer .sc-life-online {background:linear-gradient(135deg,#152d21,#10140f)}
+#scLiveExplorer .sc-life-bar {
+ display:flex;align-items:center;gap:14px;padding:14px;border-radius:13px;
+ border:1px solid #795c32;background:linear-gradient(110deg,#15362a,#0e1914);
+}
+#scLiveExplorer .sc-life-camera {
+ flex:none;width:48px;height:48px;border:1px solid #98763f;border-radius:50%;
+ background:center/26px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23e7bb6b' stroke-width='1.6'%3E%3Crect x='2' y='8' width='18' height='16' rx='3'/%3E%3Cpath d='M20 13l10-5v16l-10-5Z'/%3E%3C/svg%3E");
+}
+#scLiveExplorer .sc-life-presence {margin:0;color:#72e6a0;font:bold 14px/1.35 'DM Sans',sans-serif}
+#scLiveExplorer .sc-life-presence::before {content:'Secret Life';display:block;font:bold 25px/1.3 Georgia,serif;color:#edbf70}
+#scLiveExplorer .sc-life-panel h2 {margin:0 0 14px;font:bold clamp(19px,2vw,24px)/1.2 Georgia,serif;color:#edbf70}
+#scLiveExplorer .sc-live-directory-heading h2 {margin:0}
+#scLiveExplorer .sc-life-panel .sc-live-empty {background:#0002;border:1px solid #c49d5545;color:#e1d4bc;text-align:center;padding:22px 8px}
+#scLiveExplorer .sc-life-panel .sc-live-status:empty {display:none}
+#scLiveExplorer .sc-live-directory {grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+#scLiveExplorer .sc-broadcasts {grid-template-columns:repeat(2,minmax(0,1fr))}
+#scLiveExplorer .sc-live-directory-entry {border:1px solid #d8ac59;gap:0;min-width:0;background:#0b0909}
+#scLiveExplorer .sc-live-directory-info {position:static;padding:0 9px;min-width:0}
+#scLiveExplorer .sc-live-directory-name {font:700 clamp(.9rem,1.4vw,1.2rem)/1.25 'DM Sans',sans-serif;color:white}
+#scLiveExplorer .sc-live-directory-photo {aspect-ratio:1}
+#scLiveExplorer .sc-live-directory-photo img {object-position:center 15%;min-width:0}
+#scLiveExplorer .sc-live-directory-entry:not(.is-broadcasting) .sc-live-directory-photo {
+ mask-image:linear-gradient(black 72%,transparent);
+}
+#scLiveExplorer .sc-live-directory-entry:not(.is-broadcasting) .sc-live-directory-info {margin-top:-16px;z-index:1}
+#scLiveExplorer .sc-live-tag {background:#360e12;color:#ff969d;border:1px solid #bb4950;top:6px;left:6px;padding:4px 8px}
+#scLiveExplorer .is-broadcasting {
+ isolation:isolate;grid-template-rows:1fr auto;align-items:center;gap:9px;
+ padding:16px;min-height:clamp(185px,18vw,250px);background:#30220f;
+}
+#scLiveExplorer .is-broadcasting .sc-live-directory-photo {
+ position:absolute;inset:0 0 0 auto;width:60%;height:100%;aspect-ratio:auto;z-index:-1;
+ mask-image:linear-gradient(90deg,transparent,#000 36%);
+}
+#scLiveExplorer .is-broadcasting::before {
+ content:"";position:absolute;inset:0;z-index:-2;background:linear-gradient(90deg,#30220f 40%,#785529 65%,#33200e);
+}
+#scLiveExplorer .is-broadcasting .sc-live-directory-info {width:46%;padding:37px 0 0;align-self:end}
+#scLiveExplorer .is-broadcasting .sc-live-tag-active {
+ position:absolute;top:10px;left:14px;justify-self:start;background:#073d28;border:1px solid #40b582;color:#88ffc1;margin-bottom:8px;
+}
+#scLiveExplorer .sc-live-directory-watch {
+ margin:0 0 5%;width:40%;padding:0 4px;background:linear-gradient(#ffe5a5,#c79747);
+}
+@media(max-width:1000px){
+ #scLiveExplorer .sc-live-directory:not(.sc-broadcasts) {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:760px){
+ #scLiveExplorer .sc-broadcasts {grid-template-columns:minmax(0,1fr)}
+ #scLiveExplorer .sc-live-directory:not(.sc-broadcasts) {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ #scLiveExplorer .sc-live-directory-meta {font-size:.74rem}
+}
+
+#scLiveExplorer .sc-live-save {
+ position:absolute;right:6px;top:6px;padding:5px 8px;background:#231508de;
+ color:#ffdf98;border:1px solid #b49150;border-radius:7px;font-size:.74rem;
+}
+#scLiveExplorer .is-broadcasting .sc-live-directory-name {font:bold clamp(18px,1.8vw,24px)/1.2 Georgia,serif;color:#fff1d8}
+#scLiveExplorer .sc-live-contacts {display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#scLiveExplorer .sc-live-contacts:empty {display:none}
+#scLiveExplorer .sc-live-contacts a {display:flex;align-items:center;justify-content:center;border:1px solid #ba914a66;border-radius:9px;min-height:36px}
+@media(max-width:760px){
+ #scLiveExplorer .sc-live-contacts {flex-direction:column}
+ #scLiveExplorer .sc-live-directory-heading {margin:12px 0}
+ #scLiveExplorer .sc-live-directory-heading button {font-size:12px;padding:6px 8px}
+ #scLiveExplorer .is-broadcasting {padding:10px;min-height:180px}
+ #scLiveExplorer .is-broadcasting .sc-live-tag {top:7px;left:9px;margin:0}
+ #scLiveExplorer .sc-live-save {font-size:11px}
+ #scLiveExplorer .sc-live-directory-watch {width:44%;margin-bottom:2%}
+ #scLiveExplorer .sc-life-bar {padding:10px;gap:10px}
+}
+#scLiveExplorer .sc-live-contacts a {flex:1;padding:6px 3px;font-size:.74rem;text-align:center}
+#scLiveExplorer .sc-whatsapp {background:#103d2b}
+#scLiveExplorer .sc-telegram {background:#123651}
+
+#scLiveExplorer .sc-life-demo {margin-top:18px;padding-top:14px;border-top:1px solid #96744288}
+#scLiveExplorer .sc-life-demo h3 {margin:0;color:#eac578;font:bold 20px Georgia,serif}
+#scLiveExplorer .sc-life-demo p {margin:6px 0 14px;font-size:14px}
+#scLiveExplorer .sc-life-demo button:disabled {cursor:not-allowed;opacity:.75}
+#scLiveExplorer .sc-life-demo .sc-live-contacts button {
+ flex:1;min-height:36px;border:1px solid #ba914a66;border-radius:9px;color:white;font:bold 12px sans-serif
+}
+#scLiveExplorer .sc-life-demo .sc-live-directory-name:hover {text-decoration:none}
+@media(max-width:450px){
+ #scLiveExplorer .sc-life-demo .sc-live-tag {font-size:10px;padding:4px 6px}
+ #scLiveExplorer .sc-life-demo .sc-live-save {font-size:10px}
 }

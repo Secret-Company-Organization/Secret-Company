@@ -118,6 +118,7 @@ async function connectMedia(endpoint,roomId,output,message,{host=false}={}){
   if(host){
    const camera=await room.localParticipant.setCameraEnabled(true,{facingMode:'user'});
    if(!camera?.track)throw Error('A câmera não foi publicada.');
+   if(change!==roomChange){await room.disconnect();return}
    await call('/v1/live/media/activate','POST',{roomId});
   }else{
    await room.startAudio().catch(()=>{});
@@ -212,9 +213,38 @@ const explorer=el('section','sc-live-panel');explorer.id='scLiveExplorer';
 const es=el('p','sc-live-status','');es.setAttribute('role','status');
 const publicRooms=el('div','sc-live-directory'),recentRooms=el('div','sc-live-directory'),privateRooms=el('div','sc-private-list');
 const directoryStatus=el('p','sc-live-status');directoryStatus.setAttribute('role','status');
-const endedFormatter=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+const presence=el('p','sc-life-presence','Consultando presença…');
+presence.setAttribute('role','status');
+// Presença na vitrine e disponibilidade de transmissão são independentes.
+async function updatePresence(run){
+ try{
+  let total=0;
+  for(let offset=0;run===directoryRun;offset+=500){
+   const rows=await catalogRequest('sc_public_listings',{select:'id',published:'eq.true',is_demo:'eq.false',order:'id.asc',offset,limit:500});
+   for(let start=0;start<rows.length;start+=40){
+    if(run!==directoryRun)return;
+    const ids=rows.slice(start,start+40).map(row=>row.id);
+    const response=await fetch(catalogBase+'/rest/v1/rpc/sc_catalog_online',{method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:ids})});
+    if(!response.ok)throw Error();
+    const states=new Map((await response.json()).map(row=>[row.listing_id,row.is_online]));
+    if(ids.some(id=>typeof states.get(id)!=='boolean'))throw Error();
+    total+=ids.filter(id=>states.get(id)).length;
+   }
+   if(rows.length<500)break;
+  }
+  if(run===directoryRun)presence.textContent=total+(total===1?' pessoa online na vitrine':' pessoas online na vitrine');
+ }catch{if(run===directoryRun)presence.textContent='Presença indisponível'}
+}
+async function enrichDirectory(items){
+ const ids=items.map(item=>item.listingId);
+ if(!ids.length)return;
+ const profiles=await catalogRequest('sc_public_listings',{select:'id,displayed_age,neighborhood,state_code',published:'eq.true',id:'in.('+ids.join(',')+')'});
+ const byId=new Map(profiles.map(row=>[row.id,row]));
+ for(const item of items)Object.assign(item,byId.get(item.listingId));
+}
+publicRooms.classList.add('sc-broadcasts');
 let directoryRun=0;
-function renderDirectory(target,items,active){
+function renderDirectory(target,items,active,demo=false){
  target.replaceChildren();
  if(!items.length){
   target.append(el('p','sc-live-empty',active?'Nenhum acompanhante ao vivo agora.':'Nenhuma transmissão recente.'));
@@ -230,29 +260,98 @@ function renderDirectory(target,items,active){
   photo.addEventListener('error',()=>imageFrame.replaceChildren(el('span','','Foto indisponível')),{once:true});
   imageFrame.append(photo);
   const info=el('div','sc-live-directory-info');
-  const profile=el('a','sc-live-directory-name',item.name);profile.href='#/perfil/'+encodeURIComponent(item.listingId);
-  const state=el('span',active?'sc-live-tag sc-live-tag-active':'sc-live-tag',active?'Ao vivo':'Offline');
+  const profile=el('a','sc-live-directory-name',catalogName({...item,stage_name:item.name}));profile.href='#/perfil/'+encodeURIComponent(item.listingId);
+  if(demo){
+   if(item.verified_badge===true){
+    const badge=el('span','sc-card-verified');
+    badge.setAttribute('role','img');
+    badge.setAttribute('aria-label','Selo demonstrativo');
+    profile.append(badge);
+   }
+  }else appendIdentityCheck(profile,item);
+  const state=el('span',active?'sc-live-tag sc-live-tag-active':'sc-live-tag',active?'Online':'Offline');
+  if(demo)state.textContent+=' · Demo';
   info.append(state,profile);
-  if(item.city)info.append(el('span','sc-live-directory-meta',item.city));
-  if(!active&&item.endedAt)info.append(el('span','sc-live-directory-meta','Última transmissão · '+endedFormatter.format(new Date(item.endedAt))));
+  const location=[item.neighborhood?.trim()||item.city,item.state_code].filter(Boolean).join(' · ');
+  if(location)info.append(el('span','sc-live-directory-meta',location));
+  if(!active&&item.endedAt)entry.title='Última transmissão · '+new Date(item.endedAt).toLocaleString('pt-BR');
   entry.append(imageFrame,info);
-  if(active){
+  if(demo){
+   const controls=active?entry:el('div','sc-live-contacts');
+   if(!active)info.append(controls);
+   for(const [label,cls] of active?[['Assistir','sc-live-directory-watch'],['♡ Favoritar','sc-live-save']]:[['WhatsApp','sc-whatsapp'],['Telegram','sc-telegram']]){
+    const button=el('button',cls,label);
+    button.type='button';
+    button.disabled=cls!=='sc-live-directory-watch';
+    if(!button.disabled)button.onclick=()=>openDemoViewer(item);
+    controls.append(button);
+   }
+  }else if(active){
    const watch=el('button','sc-live-directory-watch','Assistir');watch.type='button';
    watch.onclick=()=>window.scOpenPublicLive(item.listingId);
-   entry.append(watch);
+   const save=el('button','sc-live-save','♡ Favoritar');save.type='button';
+   save.onclick=async()=>{
+    save.disabled=true;
+    try{
+     const session=(await scClient?.auth.getSession())?.data.session;
+     if(!session){openAuth('assinante','login');return}
+     if(!await setCatalogFavorite(scClient,session.user.id,item.listingId,true))throw Error();
+     save.textContent='♥ Favoritado';
+    }catch{directoryStatus.textContent='Não foi possível favoritar o perfil.'}
+    finally{save.disabled=false}
+   };
+   entry.append(watch,save);
+  }else{
+   const contacts=el('div','sc-live-contacts');
+   contacts.dataset.listing=item.listingId;info.append(contacts);
   }
   target.append(entry);
  }
 }
+async function refreshContacts(run){
+ const session=(await scClient?.auth.getSession())?.data.session;
+ if(!session||run!==directoryRun)return;
+ const {data,error}=await scClient.rpc('sc_is_verified_subscriber');
+ if(error||data!==true||run!==directoryRun)return;
+ for(const host of recentRooms.querySelectorAll('.sc-live-contacts')){
+  if(run!==directoryRun)return;
+  const links=await scClient.rpc('sc_public_contact_links',{p_listing_id:host.dataset.listing});
+  if(!links.error&&run===directoryRun)scProfileTools.appendContacts(host,links.data||[]);
+ }
+}
+async function refreshExamples(run){
+ try{
+  const profiles=await catalogRequest('sc_public_listings',{
+   select:'id,stage_name,displayed_age,neighborhood,city,state_code,is_demo,verified_badge',
+   published:'eq.true',is_demo:'eq.true',order:'stage_name.asc',limit:20
+  });
+  if(run!==directoryRun)return;
+  const examples=profiles.filter(p=>p.is_demo===true).map(p=>({...p,listingId:p.id,name:p.stage_name}));
+  for(const [index,grid] of exampleGrids.entries()){
+   const group=examples.slice(index*10,index*10+10);
+   grid.parentElement.hidden=!group.length;
+   if(group.length)renderDirectory(grid,group,index===0,true);
+   else grid.replaceChildren();
+  }
+ }catch{
+  if(run===directoryRun)for(const grid of exampleGrids)grid.parentElement.hidden=true;
+ }
+}
 async function refreshDirectory(){
  const run=++directoryRun;
+ void updatePresence(run);
+ void refreshExamples(run);
+ if(!publicRooms.childElementCount)directoryStatus.textContent='Carregando transmissões…';
  try{
   const response=await fetch(API+'/v1/live/public-directory');
   if(!response.ok)throw Error('Não foi possível carregar a programação ao vivo.');
   const directory=await response.json();
+  const items=[...directory.active,...directory.recent];
+  await Promise.allSettled([window.scCatalogIdentityVerified?.(items),enrichDirectory(items)]);
   if(run!==directoryRun)return;
   renderDirectory(publicRooms,directory.active,true);
   renderDirectory(recentRooms,directory.recent,false);
+  if(directory.recent.length)void refreshContacts(run).catch(()=>{});
   directoryStatus.textContent='';
  }catch{
   if(run!==directoryRun)return;
@@ -267,6 +366,10 @@ const viewerControls=el('div','sc-live-actions sc-live-controls');
 const viewerStatus=el('p','sc-live-stage-feedback');viewerStatus.setAttribute('role','status');
 const viewerDialog=el('dialog','sc-live-expanded');viewerDialog.setAttribute('aria-label','Transmissão em tela cheia');
 
+const studioPreview=createStudioPreview();
+function openDemoViewer(item){
+ if(!activeViewer&&!connectedRoom)studioPreview.open(item);
+}
 const viewerZoom=liveButton('Tela cheia',async()=>{
  if(!activeViewer||viewerDialog.open)return;
  viewerDialog.append(viewerStage);
@@ -319,7 +422,29 @@ function mountPrivateTimer(container,room,sdk){
   timer.remove();
  };
 }
-function showViewer(room,sdk,mode,listing){
+function mountContributions(parent,roomId,host){
+ const box=el('details','sc-fin')
+ box.append(el('summary','',host?'Contribuições recebidas':'Contribuir'))
+ const content=el('div','')
+ box.append(content)
+ parent.append(box)
+ let loaded=false
+ box.ontoggle=async()=>{
+  if(!box.open||loaded)return
+  loaded=true
+  content.textContent='Consultando…'
+  try{
+   const {roomContributions}=await import('./commercial-views.js?v=38-31')
+   content.replaceChildren()
+   await roomContributions(content,scClient,roomId,host)
+   if(!content.childElementCount&&!content.textContent)content.textContent='Contribuições indisponíveis.'
+  }catch{content.textContent='Contribuições indisponíveis.'}
+  if(host)loaded=false
+ }
+ return ()=>box.remove()
+}
+function showViewer(room,sdk,mode,listing,roomId){
+ const removeContributions=mountContributions(viewerControls,roomId,false)
  const isPublic=mode==='public';
  const removeChat=mountRoomChat(isPublic?viewerFrame:viewerStage,room,sdk,isPublic?viewerControls:null);
  const removeTimer=isPublic?null:mountPrivateTimer(viewerControls,room,sdk);
@@ -333,6 +458,7 @@ function showViewer(room,sdk,mode,listing){
  },close(){
   room.off(event,playback.syncSound);
   removeChat();
+  removeContributions();
   privateInvite?.remove();
   removeTimer?.();
   activeViewer=null;
@@ -349,7 +475,7 @@ async function joinViewer(roomId,mode,listing){
  es.textContent='Conectando à transmissão…';
  try{
   const connection=await connectMedia('/v1/live/media/join',roomId,viewerMedia,es);
-  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk,mode,listing);
+  if(connection&&connectedRoom===connection.room)showViewer(connection.room,connection.sdk,mode,listing,roomId);
  }catch(error){es.textContent=error.message}
 }
 const attend=(roomId,mode,listing)=>liveButton('Assistir',()=>joinViewer(roomId,mode,listing));
@@ -366,7 +492,7 @@ async function loadViewerRooms(promptLogin=false){
  try{
   const {data:{session}}=await scClient.auth.getSession();
   if(request!==roomListRequest)return;
-  if(!session){if(promptLogin||requestedListing)openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
+  if(!session){if(promptLogin)openAuth('assinante','login');es.textContent='Entre para consultar suas salas.';return}
   const eligibility=await call('/v1/live/eligibility');
   if(request!==roomListRequest)return;
   privateRooms.replaceChildren();
@@ -394,21 +520,39 @@ async function loadViewerRooms(promptLogin=false){
   }
  }catch(error){if(request===roomListRequest)es.textContent=error.message}
 }
-const refreshViewer=liveButton('Atualizar',async()=>{await Promise.all([refreshDirectory(),loadViewerRooms(true)])});
+const refreshViewer=liveButton('Atualizar',async()=>{await Promise.all([refreshDirectory(),loadViewerRooms()])});
 refreshViewer.classList.add('sc-nav-action');
 refreshViewer.setAttribute('aria-label','Atualizar salas e solicitações');
 const leave=liveButton('Sair da transmissão',async()=>{await disconnectMedia();es.textContent='Você saiu da sala.'});
 viewerControls.append(viewerSound,viewerZoom,leave);
 viewerStage.append(viewerFrame,viewerControls,viewerStatus);
 const publicHeading=el('div','sc-live-directory-heading');
-publicHeading.append(el('h2','','Transmitindo agora'),refreshViewer);
-explorer.append(es,viewerStage,viewerDialog,publicHeading,directoryStatus,
- publicRooms,el('h2','','Transmissões recentes'),recentRooms,
+publicHeading.append(el('h2','','Transmissões ao vivo'),refreshViewer);
+const onlinePanel=el('div','sc-life-panel sc-life-online');
+const offlinePanel=el('div','sc-life-panel sc-life-offline');
+const presenceBar=el('div','sc-life-bar');
+const camera=el('span','sc-life-camera');
+camera.setAttribute('aria-hidden','true');
+presenceBar.append(camera,presence);
+onlinePanel.append(presenceBar,publicHeading,directoryStatus,publicRooms);
+offlinePanel.append(el('h2','','Transmissões recentes'),recentRooms);
+const exampleGrids=[];
+for(const panel of [onlinePanel,offlinePanel]){
+ const group=el('div','sc-life-demo');
+ group.hidden=true;
+ const grid=el('div','sc-live-directory');
+ if(panel===onlinePanel)grid.classList.add('sc-broadcasts');
+ group.append(el('h3','','Demonstração • '+(panel===onlinePanel?'Online':'Offline')),
+  el('p','','Perfis fictícios, sem transmissão ou contato. Não entram na contagem de presença.'),grid);
+ exampleGrids.push(grid);
+ panel.append(group);
+}
+explorer.append(es,viewerStage,viewerDialog,onlinePanel,offlinePanel,
  el('h2','','Minhas solicitações privadas'),privateRooms);
 const livePage=document.getElementById('ao-vivo');
 livePage?.append(explorer);
 window.addEventListener('pagehide',()=>{void disconnectMedia()});
-function loadVisibleRooms(){if(location.hash==='#ao-vivo'&&scClient)void loadViewerRooms();}
+function loadVisibleRooms(){if(location.hash==='#ao-vivo'&&scClient)void loadViewerRooms(Boolean(requestedListing));}
 let wasLive=false;
 function syncLivePage(){
  const visible=location.hash==='#ao-vivo';
@@ -416,11 +560,13 @@ function syncLivePage(){
  if(visible){
   document.getElementById('home')?.classList.add('hidden');
   document.getElementById('profilePage')?.classList.add('hidden');
-  document.title='Ao vivo | Secret Company';
+  document.title='Secret Life | Secret Company';
   if(!wasLive)window.scrollTo(0,0);
   void refreshDirectory();
   loadVisibleRooms();
  }else if(wasLive){
+  studioPreview.close();
+  ++directoryRun;presence.textContent='Consultando presença…';recentRooms.replaceChildren();publicRooms.replaceChildren();
   requestedListing=null;
   ++roomListRequest;
   if(!location.hash||['#inicio','#planos'].includes(location.hash))window.showHome?.();
@@ -432,9 +578,14 @@ window.addEventListener('sc:live-login-complete',loadVisibleRooms);
 setInterval(()=>{if(location.hash==='#ao-vivo'&&document.visibilityState==='visible')void refreshDirectory()},30000);
 syncLivePage();
 scClient?.auth.onAuthStateChange(event=>{
+ if(event==='SIGNED_IN'||event==='SIGNED_OUT'){
+  ++directoryRun;presence.textContent='Consultando presença…';recentRooms.replaceChildren();publicRooms.replaceChildren();
+  setTimeout(()=>{if(location.hash==='#ao-vivo')void refreshDirectory()},0);
+ }
  if(event==='SIGNED_OUT'){
+  studioPreview.close();
   ++roomListRequest;
-  publicRooms.replaceChildren();privateRooms.replaceChildren();
+  privateRooms.replaceChildren();
   if(location.hash==='#ao-vivo')es.textContent='Entre para consultar suas salas.';
   setTimeout(()=>{void disconnectMedia()},0);
  }
@@ -454,7 +605,19 @@ const inbox=el('div'),rooms=el('div');
 const refreshStudio=liveButton('Atualizar',load);
 refreshStudio.classList.add('sc-nav-action');
 refreshStudio.setAttribute('aria-label','Atualizar salas e solicitações do estúdio');
-actions.append(create,refreshStudio);
+const previewStudio=liveButton('Prévia demonstrativa',async()=>{
+ const version=loadVersion;
+ const {data,error}=await scClient.auth.getUser();
+ if(error||!window.scCanOpenCompanion?.(data?.user?.id)||version!==loadVersion||!box.getClientRects().length||activeHost||connectedRoom)return;
+ const rows=await catalogRequest('sc_public_listings',{
+  select:'id,stage_name,displayed_age,neighborhood,city,state_code',published:'eq.true',
+  advertiser_id:'eq.'+data.user.id,limit:1
+ }).catch(()=>[]);
+ if(version!==loadVersion||!window.scCanOpenCompanion?.(data.user.id)||activeHost||connectedRoom)return;
+ const own=rows[0];
+ studioPreview.open(own?{...own,name:own.stage_name}:null,true);
+});
+actions.append(create,refreshStudio,previewStudio);
 setup.append(actions,el('h4','','Solicitações privadas'),inbox,el('h4','','Minhas salas'),rooms);
 
 const stage=el('section','sc-camera-preview sc-live-stage');stage.hidden=true;
@@ -574,6 +737,7 @@ function showHost(room,sdk,roomId,mode){
  stageFeedback.textContent='';
  controls.replaceChildren(camera.button,microphone.button,turn,liveButton('Encerrar',()=>endRoom(roomId)));
  const isPublic=mode==='public';
+ const removeContributions=mountContributions(controls,roomId,true);
  const liveRequests=el('div','sc-live-private-inbox');
  if(isPublic){
   const feedback=el('p','sc-live-stage-feedback');feedback.setAttribute('role','status');
@@ -609,6 +773,7 @@ function showHost(room,sdk,roomId,mode){
  const removeChat=mountRoomChat(isPublic?hostFrame:stage,room,sdk,isPublic?controls:null);
  const removeTimer=isPublic?null:mountPrivateTimer(controls,room,sdk);
  activeHost={room,close(){
+  removeContributions();
   removeTimer?.();
   removeChat();
   for(const event of events)room.off(event,sync);
@@ -682,7 +847,14 @@ create.addEventListener('click',async()=>{
 });
 tab.addEventListener('click',load);
 window.scLoadLiveStudio=load;
-window.scCloseLiveStudio=()=>{if(mediaHost)void disconnectMedia()};
+window.scCloseLiveStudio=()=>{
+ if(!box.hidden&&location.hash!=='#ao-vivo')studioPreview.close()
+ loadVersion++
+ create.disabled=true
+ inbox.replaceChildren()
+ rooms.replaceChildren()
+ if(mediaHost)void disconnectMedia()
+};
 window.addEventListener('hashchange',()=>{
  if(!/^#\/?(acompanhante|anunciante)(?:\/|$)/.test(location.hash))window.scCloseLiveStudio();
  if(location.hash!=='#ao-vivo'&&!mediaHost)void disconnectMedia();
