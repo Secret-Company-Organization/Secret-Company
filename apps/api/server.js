@@ -577,6 +577,9 @@ async function handleRevantPayWebhook(req, res) {
   }
   let json;
   try { json = JSON.parse(rawText || '{}'); } catch { return fail(res, 400, 'Invalid JSON'); }
+  // Revant Pay's official webhook test emits webhook.test (observed 02/01/2027).
+  // Acknowledge only after HMAC verification; never pass a diagnostic event to financial RPCs.
+  if (json?.event === 'webhook.test') return send(res, 200, { received: true });
   const event = revantPay.parseWebhookEvent(json);
   if (!event.providerEventId || !event.providerReference || !event.newStatus) {
     return fail(res, 400, 'Unrecognized webhook event');
