@@ -218,6 +218,81 @@ test('suspensão e flag de consulta desligada: nada sai e nada libera; depois a 
  finally { await q('update sc_financial_system_config set suspended=false'); }
  assert.equal(await hook('charge.paid', c), 200); assert.equal(await benefit('carteira', u, c), 1);
 });
+// Executa como equipe com MFA (ou com os dados informados), pelo papel real do painel.
+async function staff(sql, values, claims = {}) {
+ const id = await user(); await q("insert into sc_staff(user_id,role) values ($1,'admin')", [id]);
+ const client = await pool.connect();
+ try {
+  await client.query('begin'); await client.query('set local role authenticated');
+  await client.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: id, role: 'authenticated', aal: 'aal2', ...claims })]);
+  const { rows } = await client.query(sql, values); await client.query('commit'); return rows;
+ } catch (e) { await client.query('rollback'); throw e; } finally { client.release(); }
+}
+const alerts = async ref => (await staff('select * from sc_admin_financial_alerts()')).filter(a => !ref || a.reference_id === ref).map(a => a.alert_type);
+const housekeeping = () => q('select sc_private.sc_payment_housekeeping()');
+test('evento recusado vira incidente, some quando a reentrega corrige e exige equipe com MFA para encerrar', { skip }, async () => {
+ const u = await user(), c = await buy('carteira', u);
+ const open = async ref => (await staff('select * from sc_admin_payment_incidents()')).filter(i => i.provider_reference === ref);
+ await hook('charge.paid', c, { amount: 1 }); await hook('charge.paid', c, { amount: 1 });
+ const [found] = await open(c.ref);
+ assert.equal(found.occurrences, 2); assert.match(found.message, /amount/); assert.deepEqual(await alerts(found.id), ['payment_incident']);
+ await hook('charge.paid', c); assert.equal((await open(c.ref)).length, 0);
+ const ref = crypto.randomUUID(); await hook('charge.paid', { ref, cents: 2500 }); const [unknown] = await open(ref);
+ for (const claims of [{ aal: 'aal1' }, { sub: u }]) for (const sql of ['select * from sc_admin_payment_incidents()', `select sc_admin_resolve_payment_incident('${unknown.id}','teste')`, 'select * from sc_admin_financial_alerts()', "select sc_admin_set_payment_provider_feature('revant_pay','query',true)"])
+  await assert.rejects(staff(sql, [], claims), { code: '42501' });
+ await assert.rejects(staff("select sc_admin_resolve_payment_incident($1,'')", [unknown.id]), { code: '22023' });
+ await staff("select sc_admin_resolve_payment_incident($1,'conferido no provedor')", [unknown.id]); assert.equal((await open(ref)).length, 0);
+ await hook('charge.paid', { ref, cents: 2500 }); assert.equal((await open(ref)).length, 1, 'nova ocorrência reabre');
+ for (const role of ['anon', 'authenticated']) assert.equal(await one("select has_function_privilege($1,'public.sc_log_payment_incident(text,text,text,text,text)','execute')", [role]), false);
+});
+test('alertas: estorno de assinatura e Destaque não acusa crédito perdido; o de recarga gasta acusa', { skip }, async () => {
+ const divergences = async u => (await staff('select r.* from sc_admin_financial_reconciliation() r')).filter(r => r.reference_id === u).map(r => r.check_type);
+ const refundId = c => one('select id from sc_refunds where payment_intent_id=$1', [c.id]);
+ const a = await user(), sub = await buy('assinatura', a); await hook('charge.paid', sub); await hook('charge.refunded', sub);
+ assert.deepEqual(await divergences(await refundId(sub)), []); assert.ok((await alerts(a)).includes('reversed_subscription_active'));
+ const b = await user(), early = await buy('carteira', b); await hook('charge.refunded', early); assert.deepEqual(await divergences(await refundId(early)), []);
+ const d = await user(), spent = await buy('carteira', d); await hook('charge.paid', spent);
+ await q("select sc_private.sc_wallet_apply_entry($1,-1000,'gift_sent','teste','x')", [d]); await hook('charge.refunded', spent);
+ assert.deepEqual(await divergences(await refundId(spent)), ['refund_shortfall']);
+});
+test('manutenção: checkout sem cobrança expira em 24 h e, se for pago depois, ainda é recuperado', { skip }, async () => {
+ const u = await user(), c = await buy('carteira', u), fresh = await buy('carteira', u);
+ await q("update sc_payment_intents set provider_reference=null where id=any($1)", [[c.id, fresh.id]]);
+ await q("update sc_payment_intents set created_at=now()-interval '25 hours' where id=$1", [c.id]);
+ await housekeeping(); assert.equal(await state(c), 'failed'); assert.equal(await state(fresh), 'pending');
+ charges.get(c.ref).status = 'approved'; assert.equal(await hook('charge.paid', c), 200);
+ assert.equal(await state(c), 'succeeded'); assert.equal(await benefit('carteira', u, c), 1);
+});
+test('manutenção: Destaque pago sem vaga ou perfil é entregue sozinho quando possível, uma vez', { skip }, async () => {
+ await q("update sc_public_listings set home_featured_position=null, home_featured_until=null where state_code in ('AC','AP')");
+ await q("update sc_payment_intents set metadata=metadata-'fulfillment_review' where metadata ? 'fulfillment_review'");
+ const stuck = await user(); await q(`insert into sc_payment_intents(user_id,purpose,amount_cents,provider,provider_reference,status,metadata,created_at) select $1,'featured',100,'revant_pay',gen_random_uuid()::text,'succeeded','{"fulfillment_review":"no_contract"}',now()-interval '1 day' from generate_series(1,250)`, [stuck]);
+ const u = await user({ listing: 'AC' }), c = await buy('destaque', u); let last;
+ for (let p = 81; p <= 100; p++) { last = await user({ listing: 'AC' }); await q("update sc_public_listings set home_featured_position=$2, home_featured_until=now()+interval '5 days' where advertiser_id=$1", [last, p]); }
+ const v = await user({ listing: 'AP' }), d = await buy('destaque', v); await q('delete from sc_public_listings where advertiser_id=$1', [v]);
+ await hook('charge.paid', c); await hook('charge.paid', d); await housekeeping();
+ const contract = await one('select id from sc_featured_contracts where intent_id=$1', [c.id]);
+ assert.deepEqual(await alerts(contract), ['featured_not_placed']); assert.deepEqual(await alerts(d.id), ['paid_without_benefit']);
+ await q('update sc_public_listings set home_featured_position=null, home_featured_until=null where advertiser_id=$1', [last]);
+ await q("insert into sc_public_listings(advertiser_id,stage_name,city,state_code,published,published_at) values ($1,'Teste','Cidade','AP',true,now())", [v]);
+ await q("update sc_public_listings set state_code='AP' where advertiser_id=$1", [v]);
+ await Promise.all([housekeeping(), housekeeping()]); await housekeeping();
+ for (const x of [c, d]) { assert.equal(Number(await one('select count(*) from sc_featured_contracts where intent_id=$1 and placed_position is not null', [x.id])), 1); assert.equal(await one("select metadata ? 'fulfillment_review' from sc_payment_intents where id=$1", [x.id]), false); }
+ assert.deepEqual(await alerts(contract), []); assert.deepEqual(await alerts(d.id), []);
+});
+test('agendador: só há trabalho com pendência vencida, e /health dispara a varredura', { skip }, async () => {
+ const pending = () => one('select sc_private.sc_payment_reconciliation_due()');
+ await q("update sc_payment_intents set status='failed' where status='pending'"); assert.equal(await pending(), false);
+ const u = await user(), c = await buy('carteira', u); await q("update sc_payment_intents set created_at=now()-interval '5 minutes' where id=$1", [c.id]);
+ assert.equal(await pending(), true);
+ await q("update sc_payment_provider_features set enabled=false where provider_id='revant_pay' and feature='query'");
+ assert.equal(await pending(), false); assert.ok((await alerts()).includes('contingency_disabled'));
+ await staff("select sc_admin_set_payment_provider_feature('revant_pay','query',true)"); assert.equal(await pending(), true);
+ assert.equal(await one("select action from sc_payment_provider_audit_log order by id desc limit 1"), 'set_feature:query');
+ charges.get(c.ref).status = 'approved';
+ for (let i = 0; i < 24 && await state(c) !== 'succeeded'; i++) { await fetch(base + '/health'); await sleep(500); }
+ assert.equal(await state(c), 'succeeded'); assert.equal(await benefit('carteira', u, c), 1); assert.equal(await pending(), false);
+});
 // Por último: a pausa de 60 s vale para todo o processo da API.
 test('429 do provedor pausa todas as consultas; webhook continua', { skip }, async () => {
  const u = await user(), a = await buy('carteira', u), b = await buy('carteira', u);

@@ -141,7 +141,7 @@ begin
     -- A cobrança foi criada no provedor, mas a API caiu antes de gravar a referência. O external_id
     -- é o id da nossa intenção: grava a referência que faltou, só se ela ainda estiver vazia.
     update public.sc_payment_intents set provider_reference = p_provider_reference, updated_at = now()
-      where id = p_external_id::uuid and provider = p_provider and provider_reference is null and status = 'pending'
+      where id = p_external_id::uuid and provider = p_provider and provider_reference is null and status in ('pending','failed')
       returning * into v_intent;
   end if;
   if v_intent.id is null then

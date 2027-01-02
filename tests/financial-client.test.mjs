@@ -206,3 +206,32 @@ test('Ordem 31 • checkout bloqueado informa indisponibilidade sem repetir a op
   await assert.rejects(s.call('sc_my_plan'),{code:'55000'})
   assert.equal(s.calls.length,3)
 })
+
+test('operações de produção: só consulta da Revant Pay, incidentes e plano, com equipe, MFA e HTTPS',async()=>{
+  const feature='sc_admin_set_payment_provider_feature', on={provider_id:'revant_pay',feature:'query',enabled:true}
+  const make=(o={})=>{
+    const state={level:'aal2',staff:true,url:'https://example.invalid',calls:[],...o}
+    const client={supabaseUrl:state.url,auth:{getUser:async()=>({data:{user:{id}}}),
+      mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:state.level}})}},
+      rpc:async(name,args)=>{
+        if(name==='sc_is_staff')return {data:state.staff}
+        state.calls.push({name,args});return state.reply||{data:null}
+      }}
+    state.operate=createFinancialClient(client).operate
+    return state
+  }
+  const s=make()
+  await s.operate(feature,on,id)
+  assert.deepEqual(s.calls,[{name:feature,args:{p_provider_id:'revant_pay',p_feature:'query',p_enabled:true}}])
+  for(const blocked of ['charge','webhook','refund','split','transfer'])
+    await assert.rejects(s.operate(feature,{...on,feature:blocked},id),{code:'22023'})
+  await assert.rejects(s.operate(feature,{...on,provider_id:'outro'},id),{code:'22023'})
+  for(const name of ['sc_admin_wallet_topup','sc_admin_create_payout','sc_admin_set_operating_mode'])
+    await assert.rejects(s.operate(name,{},id),{code:'DISABLED'})
+  await assert.rejects(s.operate(feature,on,'outro'),{code:'SESSION'})
+  assert.equal(s.calls.length,1)
+  for(const [o,code] of [[{level:'aal1'},'MFA'],[{staff:false},'42501'],[{url:'http://127.0.0.1:1'},'DISABLED']]){
+    const x=make(o);await assert.rejects(x.operate(feature,on,id),{code});assert.equal(x.calls.length,0)
+  }
+  await assert.rejects(make({reply:{error:{code:'XX000'}}}).operate(feature,on,id),{code:'UNCERTAIN'})
+})

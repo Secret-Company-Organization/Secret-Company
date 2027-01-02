@@ -432,6 +432,7 @@ async function handleRevantPayCreateCharge(req, res, token) {
   // contra a intenção errada por causa de uma resposta inconsistente do provedor.
   if (charge.externalId != null && charge.externalId !== intent.id) {
     console.error('REVANT_PAY_EXTERNAL_ID_MISMATCH', JSON.stringify({ intentId: intent.id, got: charge.externalId }));
+    await paymentIncident('charge_inconsistent', charge.providerReference, 'succeeded', { message: 'external_id divergente na criação da cobrança' });
     return fail(res, 502, 'revant_pay returned an inconsistent external_id');
   }
 
@@ -446,6 +447,7 @@ async function handleRevantPayCreateCharge(req, res, token) {
   });
   if (attachError) {
     console.error('REVANT_PAY_ATTACH_REFERENCE_FAILED', JSON.stringify({ intentId: intent.id, code: attachError.code }));
+    await paymentIncident('charge_inconsistent', charge.providerReference, 'succeeded', attachError);
     return fail(res, 500, 'failed to persist the real charge reference');
   }
   return send(res, 201, {
@@ -502,6 +504,7 @@ async function handleRevantPayFeaturedCreateCharge(req, res, token) {
   // complemento, item 2) — ver comentário em handleRevantPayCreateCharge.
   if (charge.externalId != null && charge.externalId !== intent.id) {
     console.error('REVANT_PAY_FEATURED_EXTERNAL_ID_MISMATCH', JSON.stringify({ intentId: intent.id, got: charge.externalId }));
+    await paymentIncident('charge_inconsistent', charge.providerReference, 'succeeded', { message: 'external_id divergente na criação da cobrança' });
     return fail(res, 502, 'revant_pay returned an inconsistent external_id');
   }
 
@@ -513,6 +516,7 @@ async function handleRevantPayFeaturedCreateCharge(req, res, token) {
   });
   if (attachError) {
     console.error('REVANT_PAY_FEATURED_ATTACH_REFERENCE_FAILED', JSON.stringify({ intentId: intent.id, code: attachError.code }));
+    await paymentIncident('charge_inconsistent', charge.providerReference, 'succeeded', attachError);
     return fail(res, 500, 'failed to persist the real charge reference');
   }
   return send(res, 201, {
@@ -524,6 +528,16 @@ async function handleRevantPayFeaturedCreateCharge(req, res, token) {
 // suspensão, 20 s por cobrança, 40/min no total): vale entre abas, usuários e réplicas da API.
 const REVANT_PAY_REMOTE_STATUS = { approved: 'succeeded', failed: 'failed', expired: 'failed', cancelled: 'failed', refunded: 'refunded', charged_back: 'chargeback' };
 let revantPayQueryPausedUntil = 0;
+// A recusa desfaz a transação no banco; o incidente é gravado à parte para aparecer nos alertas do
+// painel. Sem payload nem dado pessoal, e uma falha aqui nunca muda a resposta.
+async function paymentIncident(kind, reference, status, error) {
+  try {
+    const { error: failed } = await db.rpc('sc_log_payment_incident', {
+      p_kind: kind, p_provider_reference: reference || '', p_event_status: status || '', p_code: error.code || null, p_message: error.message,
+    });
+    if (failed) console.error('PAYMENT_INCIDENT_FAILED', failed.code);
+  } catch { console.error('PAYMENT_INCIDENT_FAILED'); }
+}
 async function queryRevantPayCharge(reference, options) {
   try {
     const remote = await revantPay.getChargeStatus(REVANT_PAY_API_KEY, reference, options);
@@ -545,6 +559,7 @@ async function applyRevantPayCharge(reference, remote) {
     p_payload: { reconciled: true, remote_status: remote.status },
     p_amount_cents: remote.amountCents, p_external_id: remote.externalId,
   });
+  if (error) await paymentIncident('reconcile_rejected', reference, mapped, error);
   return { applied: !error, error };
 }
 // Sem intentId, varre até 3 pendências vencidas (quem fechou a aba antes da confirmação).
@@ -631,6 +646,7 @@ async function handleRevantPayWebhook(req, res) {
   });
   if (error && !(error.message === 'unknown payment intent for webhook reference' && await recoverRevantPayOrphan(event.providerReference))) {
     console.error('REVANT_PAY_WEBHOOK_FAILED', JSON.stringify({ code: error.code, message: error.message }));
+    await paymentIncident('webhook_rejected', event.providerReference, event.newStatus, error);
     return fail(res, 500, 'Failed to process webhook event');
   }
   send(res, 200, { received: true });
@@ -851,10 +867,17 @@ if(mediaEnabled)setInterval(()=>endLapsedHostRooms().catch(error=>console.error(
 if(mediaEnabled)setInterval(()=>db.rpc('sc_dispatch_subscription_notices').then(({error})=>{if(error)console.error('notice dispatch',error.code)}),3600000).unref();
 if(mediaEnabled)setInterval(()=>expireMediaRooms().catch(error=>console.error('Secret Live expiration',error.code||error.name)),15000).unref();
 
+let lastHealthSweep = 0;
 http.createServer(async (req,res) => {
  if (req.method === 'OPTIONS') { res.writeHead(204, { ...corsHeaders(req), 'access-control-allow-methods':'GET,POST,OPTIONS', 'access-control-allow-headers':'authorization,content-type' }); return res.end(); }
  if (req.headers.origin && !allowedOrigins.has(req.headers.origin)) return fail(res,403,'Origin not allowed');
- if (req.url === '/health' && req.method === 'GET') return send(res,200,{ok:true,mediaEnabled});
+ if (req.url === '/health' && req.method === 'GET') {
+  send(res,200,{ok:true,mediaEnabled});
+  // O agendador do banco chama esta rota só quando há pendência vencida. Chamadas de terceiros não
+  // ampliam nada: no máximo uma varredura a cada 10 s, e a reserva do banco limita as consultas.
+  if (Date.now() - lastHealthSweep > 10_000) { lastHealthSweep = Date.now(); void reconcileRevantPay(); }
+  return;
+ }
  try {
   if(req.url==='/v1/live/public-directory'&&req.method==='GET')return send(res,200,await publicLiveDirectory());
   if(req.url==='/v1/live/public-availability'&&req.method==='GET'){
