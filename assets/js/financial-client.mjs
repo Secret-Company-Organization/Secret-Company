@@ -32,7 +32,7 @@ const fields = {
   chargeback:uuid,won:boolean,until:v=>fields.since(v),
   incident:uuid,open:boolean,review:uuid,cancel:boolean,source:required,year:v=>Number.isInteger(v)&&v>=1000&&v<=9999,
   day:v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().startsWith(v),
-  modality:v=>['public_room','private_individual'].includes(v),rate_cents:nonnegative,
+  modality:v=>['public_room','collective_paid','private_individual'].includes(v),rate_cents:nonnegative,
   channel:v=>['whatsapp','telegram'].includes(v),consent:v=>v===false,
   promo:boolean,room_id:uuid,approve:boolean,blocks_all:boolean,hold:uuid,payout:uuid,
   pix_key_type:v=>['cpf','cnpj','email','phone','random'].includes(v),pix_key:required,holder_name:required,
@@ -330,6 +330,7 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
     sc_admin_verify_payout_destination:()=>true,sc_admin_hold_payout:()=>true,sc_admin_release_payout_hold:()=>true,
     sc_admin_approve_payout:()=>true,sc_admin_resolve_payout:()=>true,sc_admin_resolve_chargeback:()=>true,
     sc_admin_set_financial_suspension:()=>true,sc_admin_set_commission_rule:()=>true,sc_admin_set_withdrawal_terms:()=>true,
+    sc_admin_set_live_modality_rate:a=>a.modality!=='public_room'&&positive(a.rate_cents),
     sc_admin_resolve_payment_incident:()=>true,
     sc_admin_cancel_advertiser_plan:()=>true
   }

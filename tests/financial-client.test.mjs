@@ -163,11 +163,11 @@ test('V38: UF e preço pertencem ao servidor, concorrência e reenvio mantêm o 
   await assert.rejects(setup({isolated:true,url:'https://example.invalid'}).call(buy,{...question,idempotency_key:id}),{code:'DISABLED'})
 })
 
-test('V38: privacidade só revoga, ativação de campanha e nova modalidade recusadas',async()=>{
+test('V38: privacidade só revoga, ativação de campanha e modalidade desconhecida recusadas',async()=>{
   const {call,calls}=setup({isolated:true})
   await assert.rejects(call('sc_set_advertiser_contact_consent',{channel:'telegram',consent:true}),{code:'22023'})
   await assert.rejects(call('sc_admin_set_launch_campaign',{enabled:true,starts_at:'2027-01-01',ends_at:'2027-04-01'}),{code:'22023'})
-  await assert.rejects(call('sc_admin_set_live_modality_rate',{modality:'collective_paid',rate_cents:300,active:true}),{code:'22023'})
+  await assert.rejects(call('sc_admin_set_live_modality_rate',{modality:'outra',rate_cents:300,active:true}),{code:'22023'})
   await assert.rejects(setup({isolated:true,level:'aal1'}).call('sc_admin_verify_payout_destination',{user_id:id,approve:true}),{code:'MFA'})
   assert.deepEqual(calls,[])
 })
@@ -223,6 +223,11 @@ test('operações de produção: só a lista permitida, com equipe, MFA e HTTPS'
   const s=make()
   await s.operate(feature,on,id)
   assert.deepEqual(s.calls,[{name:feature,args:{p_provider_id:'revant_pay',p_feature:'query',p_enabled:true}}])
+  const rate='sc_admin_set_live_modality_rate', live=make()
+  await live.operate(rate,{modality:'collective_paid',rate_cents:300,active:true},id)
+  assert.deepEqual(live.calls,[{name:rate,args:{p_modality:'collective_paid',p_rate_cents:300,p_active:true}}])
+  await assert.rejects(live.operate(rate,{modality:'public_room',rate_cents:0,active:false},id),{code:'22023'})
+  await assert.rejects(make({level:'aal1'}).operate(rate,{modality:'collective_paid',rate_cents:300,active:true},id))
   for(const blocked of ['webhook','split'])
     await assert.rejects(s.operate(feature,{...on,feature:blocked},id),{code:'22023'})
   await assert.rejects(s.operate(feature,{...on,provider_id:'outro'},id),{code:'22023'})
