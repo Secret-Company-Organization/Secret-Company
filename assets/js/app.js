@@ -2,6 +2,22 @@
 const scClient=window.supabase?.createClient("https://mqtzyuusvninahljvvwf.supabase.co","sb_publishable_aX8C6tmf-uACmKm1uz--iw_e9ijyhNh");
 window.scClient=scClient;
 let authRole='assinante',authMode='login',authPanelChosen=false;function openAuth(role='assinante',mode='login'){if(scRecoveringPassword){scShowPasswordRecovery();return}authRole=role;authMode=mode;authPanelChosen=false;renderAuth();document.getElementById('authDialog').showModal();refreshAccountPanel()}function setAuthRole(role){authRole=role;authPanelChosen=true;renderAuth()}function toggleAuthMode(){authMode=authMode==='login'?'cadastro':'login';renderAuth()}function renderAuth(){const reg=authMode==='cadastro';document.getElementById('authTitle').textContent=reg?'Criar conta':'Acessar conta';document.getElementById('authSubtitle').textContent=authRole==='anunciante'?'Área do acompanhante':'Área do assinante';document.querySelectorAll('.auth-role[data-role]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.role===authRole)));document.getElementById('authNameLabel').classList.toggle('auth-hidden',!reg);document.getElementById('authName').disabled=!reg;document.getElementById('authAgeLabel').classList.toggle('auth-hidden',!reg);document.getElementById('authAge').disabled=!reg;document.getElementById('authAge').required=reg;document.getElementById('authSubmit').textContent=reg?'Criar conta':'Entrar';document.getElementById('authSwitch').textContent=reg?'Já tenho conta':'Criar conta';document.getElementById('authStatus').classList.add('auth-hidden');document.getElementById('authForm').reset()}function authMessage(message){const el=document.getElementById('authStatus');el.textContent=message;el.classList.remove('auth-hidden')}
+function scAuthError(error,fallback='Falha na autenticação. Tente novamente.'){
+ return ({
+  invalid_credentials:'E-mail ou senha incorretos.',
+  email_not_confirmed:'Confirme seu e-mail pelo link enviado antes de entrar.',
+  user_already_exists:'Já existe uma conta com este e-mail. Entre ou recupere a senha.',
+  email_exists:'Já existe uma conta com este e-mail. Entre ou recupere a senha.',
+  weak_password:'Senha fraca. Use pelo menos 12 caracteres, com letras, números e símbolos.',
+  same_password:'A nova senha precisa ser diferente da atual.',
+  email_address_invalid:'Informe um e-mail válido.',
+  over_email_send_rate_limit:'Muitos e-mails enviados. Aguarde alguns minutos e tente novamente.',
+  over_request_rate_limit:'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+  user_banned:'Conta suspensa. Fale com o suporte.',
+  session_not_found:'Sua sessão expirou. Entre novamente.',
+  signup_disabled:'Novos cadastros estão temporariamente indisponíveis.'
+ })[error?.code]||(error?.name==='AuthRetryableFetchError'||error instanceof TypeError?'Sem conexão com o servidor. Verifique sua internet e tente novamente.':fallback);
+}
 async function submitAuthPreview(e){e.preventDefault();if(!scClient)return authMessage('Não foi possível carregar a autenticação. Atualize a página.');const button=document.getElementById('authSubmit');const email=document.getElementById('authEmail').value.trim(),password=document.getElementById('authPassword').value;button.disabled=true;try{if(authMode==='cadastro'){if(!document.getElementById('authAge').checked)return authMessage('É necessário declarar maioridade para solicitar cadastro.');const name=document.getElementById('authName').value.trim();const {error}=await scClient.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname+(authRole==='anunciante'?'#/acompanhante':'#/assinante'),data:{display_name:name}}});if(error)throw error;authMessage('Solicitação recebida. Verifique seu e-mail para confirmar o cadastro. O acesso a recursos adultos depende de verificação adicional.')}else{
  const requested=location.hash;
  const requestedPanel=requested.replace(/^#\/?/,'').split('/')[0];
@@ -19,7 +35,7 @@ async function submitAuthPreview(e){e.preventDefault();if(!scClient)return authM
  }else{
   location.hash='#/'+destination;
  }
-}}catch(err){authMessage(err.message||'Falha na autenticação. Tente novamente.')}finally{document.getElementById('authPassword').value='';button.disabled=false}}
+}}catch(err){authMessage(scAuthError(err))}finally{document.getElementById('authPassword').value='';button.disabled=false}}
 window.scHasLoginPanelChoice=()=>authPanelChosen;
 window.scGetLoginPanel=()=>authRole==='anunciante'?'acompanhante':'assinante';
 let scRecoveringPassword=false;
@@ -81,7 +97,7 @@ async function saveRecoveredPassword(){
   document.getElementById('authRoleTabs').classList.remove('auth-hidden');
   history.replaceState(null,'',location.pathname+'#/assinante');
   authMessage('Senha alterada com sucesso. Entre com sua nova senha.');
- }catch(e){authMessage(e.message||'Não foi possível salvar. Solicite um novo link.')}
+ }catch(e){authMessage(scAuthError(e,'Não foi possível salvar. Solicite um novo link.'))}
  finally{if(button)button.disabled=false}
 }
 function scUpdateHeader(logged){
@@ -655,7 +671,7 @@ async function scLoadModerationCases(){
 let staffRefresh;
 function scClearStaffQueues(){
  approvedSearch++;
- for(const id of ['staffStatus','scQueueSummary','scAdminMetrics','staffApplications','staffMedia','staffListings','staffModerationCases','staffComments','staffAppeals','staffIdentityDocuments','staffSupportSubscribers','staffSupportAdvertisers','staffSupportHistoryResults']){
+ for(const id of ['staffStatus','scQueueSummary','scAdminMetrics','staffAlerts','staffReports','staffApplications','staffMedia','staffListings','staffModerationCases','staffComments','staffAppeals','staffIdentityDocuments','staffSupportSubscribers','staffSupportAdvertisers','staffSupportHistoryResults']){
   document.getElementById(id)?.replaceChildren();
  }
  document.querySelectorAll('#scPanel-admin .sc-review-result').forEach(el=>el.remove());
@@ -667,7 +683,7 @@ function loadStaffDashboard(){
  const groups=[
   [scLoadStaffQueues,'staffStatus','staffApplications','staffMedia'],
   [scLoadAdminListings,'staffListings'],[scLoadModerationCases,'staffModerationCases'],
-  [scProfileTools.moderation,'staffComments'],[scLoadAdminAppeals,'staffAppeals'],[scLoadIdentityDocuments,'staffIdentityDocuments'],
+  [scProfileTools.moderation,'staffComments'],[scProfileTools.reports,'staffReports'],[scProfileTools.alerts,'staffAlerts'],[scLoadAdminAppeals,'staffAppeals'],[scLoadIdentityDocuments,'staffIdentityDocuments'],
   [scProfileTools.supportCenter,'staffSupportSubscribers','staffSupportAdvertisers']
  ];
  staffRefresh=Promise.all(groups.map(async ([load,...ids])=>{

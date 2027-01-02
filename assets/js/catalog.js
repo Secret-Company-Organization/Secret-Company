@@ -157,7 +157,30 @@ function catalogDistanceLabel(km){
  radius.add(new Option('Qualquer distância',''));
  radius.value='50';radiusLabel.hidden=true;radiusLabel.append(radius);
  const guidance=catalogNode('p','sc-nearby-guidance');guidance.setAttribute('role','status');
- nearbyControls.append(nearby,radiusLabel,refresh,guidance);
+ // Status e selo não ficam na tabela de anúncios: a busca confere cada perfil antes de paginar.
+ const toggles=[['Somente online','sc_catalog_online','is_online'],['Somente verificados','sc_catalog_identity_verified','identity_verified']].map(([label,fn,field])=>{
+  const toggle=catalogNode('button','btn outline',label);toggle.type='button';
+  toggle.setAttribute('aria-pressed','false');
+  toggle.onclick=()=>{toggle.setAttribute('aria-pressed',String(toggle.getAttribute('aria-pressed')!=='true'));search()};
+  return {toggle,fn,field};
+ });
+ const activeToggles=()=>toggles.filter(({toggle})=>toggle.getAttribute('aria-pressed')==='true');
+ async function applyToggles(rows,sequence){
+  for(const {fn,field} of activeToggles()){
+   const kept=[];
+   for(let start=0;start<rows.length;start+=40){
+    if(sequence!==searchSequence)return [];
+    const batch=rows.slice(start,start+40);
+    const response=await fetch(catalogBase+'/rest/v1/rpc/'+fn,{method:'POST',headers:{...catalogHeaders,'Content-Type':'application/json'},body:JSON.stringify({p_ids:batch.map(row=>row.id)})});
+    if(!response.ok)throw Error('Consulta indisponível');
+    const yes=new Set((await response.json()).filter(row=>row[field]===true).map(row=>row.listing_id));
+    kept.push(...batch.filter(row=>yes.has(row.id)));
+   }
+   rows=kept;
+  }
+  return rows;
+ }
+ nearbyControls.append(nearby,radiusLabel,...toggles.map(({toggle})=>toggle),refresh,guidance);
  section.append(form,catalogNode('p','sc-catalog-status','Alguns filtros estão temporariamente indisponíveis por privacidade.'),nearbyControls,catalogNode('h2','','Explorar perfis'),status,results,more);
  const searchHeading=host.querySelector('.sc-explore-heading');
  section.prepend(searchHeading);
@@ -363,17 +386,21 @@ function catalogDistanceLabel(km){
   link.append(photo,caption);card.append(link,live);return card;
  }
  let filters={},offset=0,searchSequence=0;
- async function findNearby(filters,sequence,origin){
+ async function findAll(filters,sequence){
   const rows=[];
   let pageOffset=0;
   while(sequence===searchSequence){
    const page=await catalogRequest('sc_public_listings',{
-    select:'id,published,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'id.asc',limit:500,offset:pageOffset,...filters
+    select:'id,published,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:500,offset:pageOffset,...filters
    });
    rows.push(...page);
    if(page.length<500)break;
    pageOffset+=500;
   }
+  return sequence===searchSequence?rows:[];
+ }
+ async function findNearby(filters,sequence,origin){
+  const rows=await findAll(filters,sequence);
   if(sequence!==searchSequence)return [];
   const codes=[...new Set(rows.map(row=>row.state_code).filter(Boolean))];
   const datasets=new Map(await Promise.all(codes.map(async code=>[code,await centers(code)])));
@@ -416,13 +443,15 @@ function catalogDistanceLabel(km){
     if(!data.length){status.textContent='Nenhum perfil com essa especialidade.';return}
     filters.advertiser_id='in.('+data.map(row=>row.advertiser_id).join(',')+')';
    }
-   if(position&&!append){
-    const matches=await findNearby(filters,sequence,position);
+   const listed=position||activeToggles().length;
+   if(listed&&!append){
+    const found=position?await findNearby(filters,sequence,position):await findAll(filters,sequence);
+    const matches=await applyToggles(found,sequence);
     if(sequence!==searchSequence)return;
     nearbyRows=matches;
    }
    if(sequence!==searchSequence)return;
-   const rows=position?nearbyRows.slice(offset,offset+41):await catalogRequest('sc_public_listings',{
+   const rows=listed?nearbyRows.slice(offset,offset+41):await catalogRequest('sc_public_listings',{
     select:'id,published,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:41,offset,...filters
    });
    if(sequence!==searchSequence)return;
@@ -431,7 +460,7 @@ function catalogDistanceLabel(km){
    for(const item of rows.slice(0,40))addProfile(item);
    refreshPresence();
    offset+=Math.min(40,rows.length);more.hidden=rows.length<=40;
-   status.textContent=offset?offset+' '+(offset===1?'perfil exibido':'perfis exibidos'):(position?'Nenhum perfil com distância disponível dentro desse raio.':'Nenhum perfil publicado nesta localização.');
+   status.textContent=offset?offset+' '+(offset===1?'perfil exibido':'perfis exibidos'):(activeToggles().length?'Nenhum perfil atende a esses filtros agora.':position?'Nenhum perfil com distância disponível dentro desse raio.':'Nenhum perfil publicado nesta localização.');
   }catch {if(sequence===searchSequence)status.textContent='Não foi possível carregar os perfis. Tente novamente.'}
   finally {if(sequence===searchSequence)more.disabled=false}
  }
@@ -606,6 +635,12 @@ function catalogDistanceLabel(km){
  page.append(header,feedback,links,about,photoPanel,extras.comments,report);
  document.querySelector('main.container')?.append(page);
 
+ // Uma visualização por perfil em cada sessão do navegador.
+ function trackView(id){
+  const key='scViewed:'+id;
+  try{if(sessionStorage.getItem(key))return;sessionStorage.setItem(key,'1')}catch{return}
+  window.scClient?.rpc('sc_track_profile_view',{p_listing_id:id}).then(({error})=>{if(error)try{sessionStorage.removeItem(key)}catch{}});
+ }
  let activeId,version=0,presenceTimer;
  let liveRevision=0;
  async function refreshLive(id,revision){
@@ -715,6 +750,7 @@ function catalogDistanceLabel(km){
     return;
    }
    favorite.hidden=false;report.hidden=false;
+   trackView(id);
    actions.hidden=false;links.hidden=false;showPhoto(false);
    chat.disabled=false;favorite.disabled=false;showFavorite(false);
    chat.onclick=()=>withUser(chat,revision,async(client,userId)=>{
@@ -723,7 +759,7 @@ function catalogDistanceLabel(km){
      subscriber_id:userId,advertiser_id:item.advertiser_id,listing_id:id
     },{onConflict:'subscriber_id,listing_id',ignoreDuplicates:true});
     if(error)throw Error('Não foi possível abrir a conversa.');
-    if(revision===version)location.hash='#/assinante/mensagens';
+    if(revision===version){window.scOpenConversation=id;location.hash='#/assinante/mensagens'}
    });
    favorite.onclick=()=>withUser(favorite,revision,async(client,userId)=>{
     const saved=await setCatalogFavorite(client,userId,id,favorite.getAttribute('aria-pressed')!=='true');

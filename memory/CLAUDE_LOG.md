@@ -2369,3 +2369,17 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **API**: aceite do preço exato e saldo para entrar; sem saldo, sai da coletiva ou encerra a privada; anfitriã ausente por 60 s encerra; suspensão financeira encerra salas pagas; identidade e maioridade reconferidas a cada passagem; sala recriada após o fim é removida. Corrigida a falha intermitente ao iniciar a câmera.
 - **Site**: botão de sala coletiva paga, confirmação do preço, consumo e saldo; tarifa e ativação em Comissões e contribuições (equipe com MFA). `live.js` v30, financeiro 38-39.
 - **Testes**: `tests/live-billing-e2e.mjs` 30/30 em 127.0.0.1, com LiveKit real, migrations, API e Chrome com câmera e microfone simulados. Conciliação 41/41; cliente, domínio e gateway 32/32; adaptadores 50/50; `financial-admin` e `pix-checkout` OK.
+
+### Secret Live — PUBLICADO (#66) (2027-01-02)
+- Migration `20270102130000` aplicada e conferida; PR #84 integrado (`e79ec91`). Railway: API `8b24b3ef` e site `91b14acf`, ambos SUCCESS no mesmo SHA.
+- Produção, sem cobrança: servidor de mídia alcançado com as credenciais atuais, sem erro no registro; rotas de live e pagamento sem login 401; site idêntico ao merge nos dois endereços; cobrança restrita ao `service_role`.
+- Salas gratuitas disponíveis. Coletiva paga e privada paga **desligadas**: a ativação é da equipe com MFA, em Comissões e contribuições. Com a privada paga desligada, sala privada continua sem cobrança.
+- Não testado: câmera e microfone em produção com contas reais; formulário de ativação com sessão real da equipe.
+
+## Finalização das pendências do site e dos painéis (#66) (2027-01-02)
+- Ordem de Max para finalizar chat, avaliações, denúncias, painéis, filtros, Secret Live e avisos. Comparado o que existe no banco com o que as telas usam; corrigido só o que faltava. Sem mudança de preços, verificações, campanha, obrigatoriedade ou ProntoID.
+- **`20270102140000`**: corrige a conclusão de denúncias (o aviso `report_resolved` era recusado pela tabela e desfazia a decisão); decidir um comentário conclui as denúncias dele; nota opcional de 1 a 5; conversas com não lidas; alertas da equipe; aviso de assinatura vencida; visualizações sem o dono e sem repetição; fila de e-mails só para `service_role`.
+- **Site**: contadores de não lidas ao vivo, conversa certa aberta pelo perfil, avisos com texto próprio e "marcar todas"; fila de denúncias de conversas e lives; alertas na visão geral; auditoria legível; filtros "Somente online" e "Somente verificados"; visualizações e cliques em contato passam a ser registrados; exportação de dados, troca de e-mail e encerramento de outras sessões nos dois painéis; erros de acesso em português.
+- **Secret Live**: na sala privada, o convidado pode ligar câmera e microfone (começam desligados); espectador pode denunciar; situações em português.
+- **E-mails**: `apps/api/email-notices.mjs`, desligado até existirem `EMAIL_API_KEY` e `EMAIL_FROM`. Textos neutros. Os e-mails de cadastro e senha continuam no Supabase Auth.
+- **Testes**, só em 127.0.0.1: `live-billing-e2e.mjs` por cenário 39/39 (novo cenário `community`; o trecho final de suspensão financeira não foi repetido); permissões da migration OK; unidade 36/36; `financial-admin` e `pix-checkout` OK.

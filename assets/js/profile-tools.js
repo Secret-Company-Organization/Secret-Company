@@ -137,14 +137,19 @@ const scProfileTools=(()=>{
   state.onchange=()=>update(state.value);
   scProfileTools.cities=update;
  }
- function appendContacts(contacts,links){
+ function appendContacts(contacts,links,listingId){
   for(const {channel,link} of links){
    const wa=channel==='whatsapp';
    if(!wa&&channel!=='telegram')continue;
    if(typeof link!=='string'||!(wa?/^https:\/\/wa\.me\/\d{8,15}$/:/^https:\/\/t\.me\/[a-z_][a-z0-9_]{4,31}$/i).test(link))continue;
    const a=el(contacts,'a',wa?'WhatsApp':'Telegram','sc-nav-action sc-'+channel);
    a.href=link;a.rel='noopener noreferrer';a.target='_blank';
+   if(listingId)a.onclick=()=>{rpc('sc_track_contact_click',{p_listing_id:listingId}).catch(()=>{})};
   }
+ }
+ function stars(parent,value){
+  const node=el(parent,'p','★'.repeat(value)+'☆'.repeat(5-value));
+  node.setAttribute('role','img');node.setAttribute('aria-label',value+' de 5 estrelas');
  }
  function publicProfile(page,about,panel,contacts,count){
   const comments=el(page,'section','','sc-profile-about sc-comments');
@@ -229,6 +234,7 @@ const scProfileTools=(()=>{
    if(!item)return;
    comments.hidden=false;
    el(comments,'h2','Comentários de assinantes');
+   const average=el(comments,'p');average.hidden=true;
    const list=el(comments,'div','Carregando comentários…');
    const form=el(comments,'div','','sc-tools-row');
    const args={p_listing_id:item.id};
@@ -236,9 +242,15 @@ const scProfileTools=(()=>{
    if(run!==revision)return;
    rpc('sc_public_profile_comments',args).then(rows=>{
     list.textContent=rows.length?'':'Ainda não há comentários publicados.';
+    const rated=rows.filter(row=>row.rating);
+    if(rated.length){
+     average.hidden=false;
+     average.textContent='Nota média '+(rated.reduce((sum,row)=>sum+row.rating,0)/rated.length).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+' de 5 · '+rated.length+(rated.length===1?' avaliação':' avaliações');
+    }
     for(const row of rows){
      const entry=el(list,'article');
      el(entry,'strong','Assinante verificado · '+new Date(row.created_at).toLocaleDateString('pt-BR'));
+     if(row.rating)stars(entry,row.rating);
      el(entry,'p',row.body);
      if(user)action(entry,'Denunciar',async()=>{
       const reason=prompt('Motivo da denúncia (até 300 caracteres)')?.trim();
@@ -260,18 +272,21 @@ const scProfileTools=(()=>{
     if(verified!==true){form.textContent='Comentários disponíveis para assinantes verificados.';return}
     rpc('sc_public_contact_links',args).then(links=>{
      if(run!==revision)return;
-     appendContacts(contacts,links);
+     appendContacts(contacts,links,item.id);
     }).catch(()=>{});
     if(user.id===item.advertiser_id)return;
     const editor=el(form,'details');
    el(editor,'summary','Escrever comentário','sc-nav-action');
    const input=el(el(editor,'label','Seu comentário · até 600 caracteres, sujeito a moderação'),'textarea');
     input.maxLength=600;input.rows=3;
+    const rating=el(el(editor,'label','Nota (opcional)'),'select','','sc-v4-field');
+    rating.add(new Option('Sem nota',''));
+    for(let n=5;n;n--)rating.add(new Option(n+(n===1?' estrela':' estrelas'),n));
     action(editor,'Enviar comentário',async button=>{
      const body=input.value.trim();
      if(!body)return 'Escreva um comentário antes de enviar.';
-     await rpc('sc_submit_profile_comment',{p_advertiser_id:item.advertiser_id,p_body:body});
-     button.remove();input.value='';input.disabled=true;
+     await rpc('sc_submit_profile_comment',{p_advertiser_id:item.advertiser_id,p_body:body,...(rating.value?{p_rating:Number(rating.value)}:{})});
+     button.remove();input.value='';input.disabled=rating.disabled=true;
      return 'Comentário enviado para moderação.';
     });
    }catch{form.textContent='Não foi possível confirmar sua permissão para comentar.'}
@@ -377,8 +392,10 @@ const scProfileTools=(()=>{
    for(const row of rows){
     const card=el(box,'article','','account-interest');
     el(card,'strong','Perfil '+row.advertiser_id.slice(0,8)+' · Denúncias: '+row.report_count);
+    if(row.rating)stars(card,row.rating);
     el(card,'p',row.body);
-    for(const [decision,label] of [['approved','Aprovar'],row.report_count>0?['removed','Remover']:['rejected','Rejeitar']]){
+    for(const reason of row.report_reasons||[])el(card,'p','Motivo da denúncia: '+reason);
+    for(const [decision,label] of [['approved',row.status==='approved'?'Manter publicado':'Aprovar'],row.status==='approved'?['removed','Remover']:['rejected','Rejeitar']]){
      action(card,label,async()=>{
       const controls=card.querySelectorAll('button');
       controls.forEach(button=>button.disabled=true);
@@ -394,6 +411,73 @@ const scProfileTools=(()=>{
    }
   }catch(e){el(box,'p',explain(e))}
  }
+ // Denúncias de conversas e de salas: leitura sob demanda e decisão com justificativa.
+ async function reports(){
+  const host=document.getElementById('staffReports');
+  host.replaceChildren();
+  await scRequireReviewAccess();
+  for(const [title,prefix,queue,statuses] of [
+   ['Denúncias de conversas','sc_admin_resolve_conversation_report','sc_admin_conversation_reports_queue',['open','reviewing']],
+   ['Denúncias de transmissões','sc_admin_resolve_live_report','sc_admin_live_reports_queue',['pending','reviewing']]
+  ]){
+   const box=el(host,'section');
+   el(box,'h3',title);
+   let rows;
+   try{rows=(await Promise.all(statuses.map(p_status=>rpc(queue,{p_status})))).flat()}
+   catch(e){el(box,'p',explain(e));continue}
+   if(!rows.length)el(box,'p','Nenhuma denúncia aguardando análise.');
+   for(const row of rows){
+    const card=el(box,'article','','account-interest');
+    el(card,'strong',new Date(row.created_at).toLocaleString('pt-BR')+' · '+(row.room_id?'Sala '+row.room_id.slice(0,8):'Conversa '+row.conversation_id.slice(0,8)));
+    el(card,'p',row.reason);
+    if(row.conversation_id){
+     const thread=el(card,'div');
+     action(card,'Ver mensagens',async()=>{
+      await scRequireReviewAccess();
+      const messages=await rpc('sc_admin_conversation_report_messages',{p_report_id:row.id,p_limit:50});
+      thread.replaceChildren();
+      for(const message of messages.reverse())el(thread,'p',(message.sender_id===row.reporter_id?'Denunciante: ':'Denunciado: ')+message.body);
+      return messages.length?'':'Nenhuma mensagem nesta conversa.';
+     });
+    }
+    const note=el(card,'textarea');note.maxLength=1000;note.rows=3;
+    note.placeholder='Justificativa da decisão (mínimo 10 caracteres)';note.setAttribute('aria-label','Justificativa da decisão');
+    for(const [decision,label] of [['resolved','Denúncia procedente'],['dismissed','Arquivar denúncia']])action(card,label,async()=>{
+     const text=note.value.trim();
+     if(text.length<10)return 'Informe uma justificativa de pelo menos 10 caracteres.';
+     await scRequireReviewAccess();
+     if(!card.isConnected)throw {code:'42501'};
+     await rpc(prefix,{p_report_id:row.id,p_decision:decision,p_note:text});
+     card.replaceChildren('Decisão registrada.');alerts();
+     return '';
+    });
+   }
+  }
+ }
+ const ALERTS={applications:['Cadastros para analisar','anuncios'],media:['Mídias para analisar','midias'],moderation_cases:['Denúncias de perfis','denuncias'],appeals:['Recursos','denuncias'],comments:['Comentários','denuncias'],conversation_reports:['Denúncias de conversas','denuncias'],live_reports:['Denúncias de transmissões','denuncias'],support:['Chamados de suporte','inicio'],refunds:['Estornos pendentes','financeiro'],payouts:['Repasses pendentes','financeiro']};
+ async function alerts(){
+  const host=document.getElementById('staffAlerts');
+  let rows;
+  try{rows=await rpc('sc_admin_pending_alerts')}
+  catch(e){host.replaceChildren();el(host,'p',explain(e));return}
+  host.replaceChildren();
+  host.className='sc-overview-box';
+  el(host,'h3','Alertas');
+  const totals={anuncios:0,midias:0,denuncias:0,financeiro:0};
+  if(!rows.length)el(host,'p','Nenhuma pendência no momento.');
+  for(const row of rows){
+   const [label,section]=ALERTS[row.kind]||[row.kind,'inicio'];
+   if(section in totals)totals[section]+=Number(row.pending);
+   const line=el(host,'div','','sc-overview-row'),info=el(line,'div');
+   el(info,'b',label+': '+row.pending);
+   el(info,'small','Mais antigo: '+new Date(row.oldest_at).toLocaleString('pt-BR'));
+   el(line,'button','Abrir','sc-v4-action').onclick=()=>section==='inicio'?document.getElementById('staffSupportPane').scrollIntoView():window.scV4Select?.('admin',section);
+  }
+  for(const [section,count] of Object.entries(totals))window.scV4Badge?.('admin',section,count);
+ }
+ setInterval(()=>{
+  if(document.visibilityState==='visible'&&document.getElementById('staffAlerts')?.childElementCount)alerts();
+ },60000);
  const SUPPORT_STATUS_LABEL={awaiting_reply:'Aguardando resposta',answered:'Respondida'};
  function supportTicketCard(box,row,reload){
   const card=el(box,'article','','account-interest');
@@ -482,5 +566,5 @@ const scProfileTools=(()=>{
   }
  }
  window.addEventListener('sc:session-ended',()=>document.getElementById('scOwnerTools')?.remove());
- return {appendContacts,location:locationFields,filter,publicProfile,owner,moderation,savePublished,supportCenter,supportHistory};
+ return {appendContacts,location:locationFields,filter,publicProfile,owner,moderation,reports,alerts,savePublished,supportCenter,supportHistory};
 })();

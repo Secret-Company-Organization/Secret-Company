@@ -93,3 +93,10 @@
  .sc-live-directory-photo { width: 60px; }
  .sc-live-directory-meta { font-size: 12px; }
 }
+
+#staffAlerts.sc-overview-box{margin-bottom:12px}
+.sc-live-guest{display:grid;place-items:center;margin-top:10px}
+.sc-live-guest:empty{display:none}
+.sc-live-guest video{width:min(100%,260px);border-radius:12px;background:#000}
+.sc-live-stage .sc-live-self{position:absolute;z-index:1;right:10px;top:10px;width:clamp(84px,24%,140px);border-radius:10px;background:#000;transform:scaleX(-1)}
+.sc-live-stage .sc-live-self[hidden]{display:none}
