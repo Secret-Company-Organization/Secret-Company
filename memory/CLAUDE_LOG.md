@@ -2369,3 +2369,9 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **API**: aceite do preço exato e saldo para entrar; sem saldo, sai da coletiva ou encerra a privada; anfitriã ausente por 60 s encerra; suspensão financeira encerra salas pagas; identidade e maioridade reconferidas a cada passagem; sala recriada após o fim é removida. Corrigida a falha intermitente ao iniciar a câmera.
 - **Site**: botão de sala coletiva paga, confirmação do preço, consumo e saldo; tarifa e ativação em Comissões e contribuições (equipe com MFA). `live.js` v30, financeiro 38-39.
 - **Testes**: `tests/live-billing-e2e.mjs` 30/30 em 127.0.0.1, com LiveKit real, migrations, API e Chrome com câmera e microfone simulados. Conciliação 41/41; cliente, domínio e gateway 32/32; adaptadores 50/50; `financial-admin` e `pix-checkout` OK.
+
+### Secret Live — PUBLICADO (#66) (2027-01-02)
+- Migration `20270102130000` aplicada e conferida; PR #84 integrado (`e79ec91`). Railway: API `8b24b3ef` e site `91b14acf`, ambos SUCCESS no mesmo SHA.
+- Produção, sem cobrança: servidor de mídia alcançado com as credenciais atuais, sem erro no registro; rotas de live e pagamento sem login 401; site idêntico ao merge nos dois endereços; cobrança restrita ao `service_role`.
+- Salas gratuitas disponíveis. Coletiva paga e privada paga **desligadas**: a ativação é da equipe com MFA, em Comissões e contribuições. Com a privada paga desligada, sala privada continua sem cobrança.
+- Não testado: câmera e microfone em produção com contas reais; formulário de ativação com sessão real da equipe.
