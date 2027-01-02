@@ -1,5 +1,5 @@
 import {balanceBreakdown,campaign,featured} from './commercial-views.js?v=38-31'
-import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-31'
+import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-36'
 
 const methods={sandbox:'Simulação',pix:'Pix',card:'Cartão',boleto:'Boleto'}
 const tiers={basico:'Básico',premium:'Premium',destaque:'Destaque'}
@@ -13,7 +13,7 @@ const names={open:'Em análise',cancelled:'Contrato cancelado',dismissed:'Contra
   admin_adjustment:'Ajuste',live_minute:'Minuto privado',image:'Foto',video:'Vídeo',simulator:'Simulador',
   adapter_ready:'Adaptador pronto',planned:'Planejado',disabled:'Desativado',sandbox:'Homologação',live:'Produção'}
 const labels={
-  customerName:'Nome completo',customerEmail:'E-mail',customerCpf:'CPF (11 dígitos)',
+  confirmation:'Confirmação',customerName:'Nome completo',customerEmail:'E-mail',customerCpf:'CPF (11 dígitos)',
   revenue_cents:'Receita',refunds_cents:'Estornos',chargebacks_cents:'Chargebacks',gross_commission_cents:'Comissão bruta',
   payouts_paid_cents:'Repasses pagos',payouts_pending_cents:'Repasses pendentes',active_subscriptions:'Assinaturas ativas',
   expired_subscriptions:'Assinaturas vencidas',pending_payments:'Pagamentos pendentes',wallet_total_liability_cents:'Total em carteiras',
@@ -148,11 +148,11 @@ export async function mount(host,client,role,section,refreshAccess){
   const recovery=role==='regularizacao'
   const admin=role==='admin', advertiser=role==='anunciante'
   const lab=local(client)&&['127.0.0.1','[::1]'].includes(location.hostname)
-  const {call,mine}=createFinancialClient(client,{isolatedSimulator:lab})
+  const {call,mine,revantAdmin}=createFinancialClient(client,{isolatedSimulator:lab})
   const read=(key,args)=>call('sc_admin_'+key,args)
   host.replaceChildren()
   const banner=el(host,'div',null,'fin-banner')
-  el(banner,'strong',admin?'Financeiro administrativo • Pagamentos reais desativados':lab?'Simulador • Ambiente de teste • Sem dinheiro real':'Pagamento indisponível. Nenhuma cobrança será realizada.')
+  el(banner,'strong',admin?'Financeiro administrativo':lab?'Simulador • Ambiente de teste • Sem dinheiro real':'Pagamento indisponível. Nenhuma cobrança será realizada.')
   const mode=admin&&el(banner,'p','Consultando modo operacional…')
   const state=el(banner,'p','Verificando disponibilidade…')
   state.role='status'
@@ -645,6 +645,38 @@ export async function mount(host,client,role,section,refreshAccess){
           const features={charge:'Cobrança',query:'Consulta',webhook:'Webhook',refund:'Estorno',split:'Divisão',transfer:'Transferência'}
           const rows=await read('payment_providers_list')
           if(!rows.length)note('Nenhum provedor cadastrado.')
+          const revant=rows.find(p=>p.id==='revant_pay')
+          if(revant && !lab && !local(client) && location.protocol==='https:'){
+            heading('Controle de Pix real • Revant Pay')
+            const charged=revant.features?.charge===true
+            const available=operating==='production'&&revant.active===true&&revant.is_default===true&&
+              revant.mode==='live'&&charged&&revant.methods?.pix===true&&status?.suspended===false
+            note(available?'Pix real habilitado no catálogo.':'Pix real não confirmado como habilitado.')
+            note('A entrada em produção é irreversível. A operação exige staff com MFA e ledger limpo. O controle habilita exclusivamente cobranças Pix da Revant Pay; confirmações pelo webhook permanecem independentes. A consulta direta ao provedor continua sob controle separado.')
+            const controls=el(page,'details')
+            el(controls,'summary',available?'Controles de produção':'Ativar Pix real')
+            if(!available && status?.suspended===false && ['simulation','production'].includes(operating)){
+              el(controls,'p','Digite ENTER_PRODUCTION para confirmar a ativação. Não cria uma cobrança por si só. Se houver falha, recarregue esta tela e confira o estado antes de repetir.')
+              form(controls,'Ativar Pix real',{confirmation:'text'},async ({confirmation})=>{
+                if(confirmation!=='ENTER_PRODUCTION')throw new FinancialError('22023')
+                if(!confirm('Entrar em produção irreversivelmente e liberar novas cobranças Pix reais?'))return
+                await revantAdmin({confirmation,enable:true},owner)
+                if(page.isConnected)await open(title)
+                return 'Pix real habilitado e catálogo conferido.'
+              })
+            }
+            if(charged||revant.methods?.pix===true){
+              el(controls,'p','Digite PAUSAR_PIX para bloquear novas cobranças sem desativar o webhook.')
+              form(controls,'Pausar novas cobranças Pix',{confirmation:'text'},async ({confirmation})=>{
+                if(confirmation!=='PAUSAR_PIX')throw new FinancialError('22023')
+                if(!confirm('Bloquear novas cobranças Pix?'))return
+                await revantAdmin({confirmation,enable:false},owner)
+                if(page.isConnected)await open(title)
+                return 'Novas cobranças Pix pausadas.'
+              })
+            }
+          }
+
           for(const p of rows){
             heading(p.label+(p.is_default?' • Principal':''))
             if(p.health_status==='down')el(page,'p','Indisponível • Novas cobranças bloqueadas.','critical')

@@ -245,6 +245,75 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
       throw new FinancialError(simulate && sent ? 'UNCERTAIN' : 'UNAVAILABLE')
     }
   }
+
+  // Fluxo real separado da allowlist do simulador: somente Revant Pay/Pix.
+  // A segurança efetiva continua nas RPCs existentes (staff/AAL2 e ledger limpo).
+  async function revantAdmin({confirmation, enable}, expectedOwner) {
+    requireValid(typeof expectedOwner==='string' && !!expectedOwner &&
+      typeof enable==='boolean' && confirmation===(enable?'ENTER_PRODUCTION':'PAUSAR_PIX'))
+    if(isolatedSimulator || local(client) || !client.supabaseUrl?.startsWith('https://'))
+      throw new FinancialError('DISABLED')
+    const owner=await authorize(client,true)
+    if(owner!==expectedOwner)throw new FinancialError('SESSION')
+    const read=async name=>call(name,{},owner)
+    let changed=false
+    const write=async(name,args)=>{
+      try{
+        if(await authorize(client,true)!==owner)throw new FinancialError('SESSION')
+        const {error}=await client.rpc(name,args)
+        if(error){
+          if(['42501','22023','23514','55000'].includes(error.code))throw new FinancialError(error.code)
+          throw new FinancialError('UNCERTAIN')
+        }
+        changed=true
+        if(await authorize(client,true)!==owner)throw new FinancialError('UNCERTAIN')
+      }catch(e){
+        if(!changed && e instanceof FinancialError)throw e
+        throw new FinancialError('UNCERTAIN')
+      }
+    }
+    const rows=await read('sc_admin_payment_providers_list')
+    const provider=rows.find(p=>p.id==='revant_pay')
+    if(!provider)throw new FinancialError('55000')
+    if(!enable){
+      // Não interromper a recepção de notificações de cobranças já criadas.
+      if(provider.features?.charge===true)
+        await write('sc_admin_set_payment_provider_feature',{p_provider_id:'revant_pay',p_feature:'charge',p_enabled:false})
+      if(provider.methods?.pix===true)
+        await write('sc_admin_set_payment_provider_method',{p_provider_id:'revant_pay',p_method:'pix',p_enabled:false})
+      const after=(await read('sc_admin_payment_providers_list')).find(p=>p.id==='revant_pay')
+      if(!after || after.features?.charge!==false || after.methods?.pix===true)throw new FinancialError('UNCERTAIN')
+      return
+    }
+    const config=(await read('sc_admin_financial_system_status'))[0]
+    const mode=await read('sc_admin_operating_mode')
+    const conflicting=rows.some(p=>p.id!=='revant_pay'&&(p.features?.charge===true||(p.id!=='simulator'&&p.active!==false)))
+    if(config?.suspended!==false || !['simulation','production'].includes(mode) || conflicting ||
+      provider.lifecycle!=='adapter_ready' || provider.health_status==='down' || provider.capabilities?.charge!==true ||
+      Object.entries(provider.methods||{}).some(([k,v])=>k!=='pix'&&v===true) ||
+      ['refund','split','transfer'].some(k=>provider.features?.[k]!==false))
+      throw new FinancialError('55000')
+    // Irreversível. O servidor valida a ausência de lançamentos simulados e grava auditoria.
+    if(mode==='simulation')
+      await write('sc_admin_set_operating_mode',{p_mode:'production',p_confirm:'ENTER_PRODUCTION'})
+    // O catálogo público também exige provedor ativo, principal e método habilitado.
+    // Habilitar o método por último: não anunciar checkout antes de configurar a cobrança.
+    if(provider.mode!=='live'||provider.active!==true)
+      await write('sc_admin_set_payment_provider',{p_id:'revant_pay',p_label:provider.label,p_mode:'live',p_active:true})
+    if(provider.is_default!==true)
+      await write('sc_admin_set_default_payment_provider',{p_provider_id:'revant_pay'})
+    if(provider.features?.charge!==true)
+      await write('sc_admin_set_payment_provider_feature',{p_provider_id:'revant_pay',p_feature:'charge',p_enabled:true})
+    if(provider.methods?.pix!==true)
+      await write('sc_admin_set_payment_provider_method',{p_provider_id:'revant_pay',p_method:'pix',p_enabled:true})
+    const after=(await read('sc_admin_payment_providers_list')).find(p=>p.id==='revant_pay')
+    const catalog=await call('sc_public_payment_methods')
+    if(await authorize(client,true)!==owner)throw new FinancialError('UNCERTAIN')
+    if(await read('sc_admin_operating_mode')!=='production' || !after?.active || !after.is_default ||
+      after.mode!=='live'||after.features?.charge!==true||after.methods?.pix!==true||
+      !catalog.some(p=>p.provider_id==='revant_pay'&&p.method==='pix'))
+      throw new FinancialError('UNCERTAIN')
+  }
   const tables = {
     payments:['sc_payment_intents','user_id','id,purpose,amount_cents,provider,status,created_at'],
     received:['sc_gift_events','recipient_id','price_cents,platform_fee_cents,created_at'],
@@ -265,5 +334,5 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
       throw new FinancialError('UNAVAILABLE')
     }
   }
-  return Object.freeze({call,mine})
+  return Object.freeze({call,mine,revantAdmin})
 }

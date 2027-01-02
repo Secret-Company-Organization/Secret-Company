@@ -453,3 +453,27 @@ Frontend 6b425da com 907c1bb e correção 3e04aa0 do backend. financial-panels.j
 - Supabase local descartável • 96 migrations aplicadas do zero, 117 RPCs compatíveis, 47 verificações dos adaptadores sem falha. Chrome com GoTrue/PostgREST e dados sintéticos confirmou Básico e Premium ativos, saldo igual ao crédito contratado e um Destaque na posição 81 na BA. Repetir a chave devolveu o mesmo ID, uma intenção e um contrato. Mudar o nível com a mesma chave foi recusado (22023).
 - API local sem credenciais reais • 401 sem sessão, 404 para intenção inexistente e 503 para os quatro produtos em simulation. Nenhuma feature Revant Pay ligada, zero intenções reais. Supabase Preview ignorado no GitHub, validação realizada localmente.
 - Publicação após autorização de Max • confrontar histórico do destino com as seis migrations adicionais à base 45efe38, aplicar só as pendentes na ordem até 20261231250000. API em apps/api e site na raiz, mantendo simulation e Revant Pay desligada. Verificar estado e bloqueios no destino. Não houve merge, deploy, escrita remota no banco ou ativação comercial.
+
+## Ordem 35 publicada • 01/01/2027
+
+PR #78 integrado em dev/v2-experiencia às 03h18 UTC. Commit aeaa15f00570671933fd155e40102b46c505647f idêntico à árvore homologada 3722d30. Frontend 1dd039e e backend 0897769.
+
+Railway • ambiente preview que atende os endereços públicos. Deploy explícito do SHA após os disparos automáticos ficarem aguardando aprovação.
+- API SUCCESS • 0363eeb4-4df9-4ee0-bbf8-8115f315f288 • 03h19 UTC • https://secret-live-api-preview.up.railway.app/health
+- Web SUCCESS • e70800e0-08d2-44f8-96b7-bfa75d9ba7de • 03h19 UTC • https://secret-company-web-preview-1b8fc3ac.up.railway.app/
+
+Supabase • aplicação pelo Cláudio confirmada na #66 e verificada no histórico antes do merge. O bloqueio de contato demo já existia em 20261230025725. Entraram apenas as cinco pendentes.
+- 20270101031040 order33_revant_pay_catalog_update
+- 20270101031122 order34_revant_pay_self_checkout
+- 20270101031354 order35_featured_real_checkout
+- 20270101031455 order35b_revant_pay_reconciliation_hardening
+- 20270101031752 order35_fix_featured_contract_duplication
+
+Validação • HTML e quatro módulos HTTP 200 idênticos ao Git. Health 200, ok=true, mediaEnabled=false, CORS correto. ProntoID age/kyc 404. Os quatro POSTs sem sessão retornaram 401. Navegador com os arquivos públicos e sessões sintéticas confirmou indisponibilidade de contratação para planos, recarga e Destaque. O teste autenticado 503 foi local. Banco após os testes em simulation, 6 funções Revant Pay desligadas, nenhuma cobrança ou transferência habilitada, zero intenções e zero lançamentos. Sem compra, saque ou ativação comercial.
+
+
+## 02/01/2027 — #66 • Controle administrativo Revant Pay/Pix real (autorização expressa de Max)
+- Branch `dev/codex-frontend`. Controle dedicado no painel Provedores, sem liberar a allowlist de operações simuladas. Confirmação digitada, MFA aal2, staff e identidade da sessão revalidados nas RPCs existentes; transição irreversível validada pelo ledger no servidor. Pausa bloqueia charge/método Pix sem desligar recepção de webhooks. Auditoria nativa das RPCs preservada.
+- Achado remoto (somente leitura): Revant Pay estava sandbox/inativa/não principal, sem método Pix cadastrado, simulador principal; `sc_public_payment_methods` exige provedor ativo/principal e método habilitado. Por isso o fluxo prepara exclusivamente Revant Pay como live/ativa/principal, liga charge e habilita método pix por último. Não altera query/webhook/refund/split/transfer (consulta direta permanece desligada, webhook assinado funciona independentemente no backend). Outros provedores, preços, autenticação, saques e infraestrutura intactos. Nenhuma chave lida.
+- Arquivos: `assets/js/financial-client.js`, `.mjs` sincronizados; `assets/js/financial-panels.js`; `scripts/ops/test-revant-admin.mjs`. Node --check e teste com mock passaram: ordem, catálogo, idempotência, pausa, MFA/staff/sessão, confirmação, conflitos, ledger, falha parcial e bloqueio de RPC genérica. As cinco RPCs administrativas usadas existem no banco, têm grant authenticated e não anon; guardas verificadas por leitura. Não houve teste autenticado real no navegador/produção, nem merge/deploy, escrita financeira ou criação de cobrança.
+- Status: PRONTO PARA REVISÃO/INTEGRAÇÃO por Max, conforme regras do projeto. Depois da publicação, ativar pelo painel com sessão staff/MFA e verificar catálogo, cobrança, pagamento pelo próprio titular e liberação única do benefício. A consulta direta fallback requer autorização específica para feature query.
