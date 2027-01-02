@@ -355,8 +355,8 @@ function catalogDistanceLabel(km){
   const photo=catalogPhoto(item);
   const caption=catalogNode('div','sc-card-caption');
   const district=[item.neighborhood?.trim()||item.city?.trim()||'Bairro não informado',item.state_code].filter(Boolean).join(' ');
-  const badge=catalogNode('span','sc-card-presence','Consultando status…');
-  badges.set(item.id,badge);
+  const badge=catalogNode('span','sc-card-presence',item.is_demo?'Demonstração':'Consultando status…');
+  if(!item.is_demo)badges.set(item.id,badge);
   const distance=Number.isFinite(item.distanceKm)?'≈ '+catalogDistanceLabel(item.distanceKm):'';
   caption.append(catalogNode('strong','',catalogName(item)),catalogNode('span','sc-card-location',district),badge);
   if(distance)caption.append(catalogNode('span','sc-card-distance',distance));
@@ -391,7 +391,7 @@ function catalogDistanceLabel(km){
   let pageOffset=0;
   while(sequence===searchSequence){
    const page=await catalogRequest('sc_public_listings',{
-    select:'id,published,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:500,offset:pageOffset,...filters
+    select:'id,published,stage_name,displayed_age,state_code,city,neighborhood,is_demo',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:500,offset:pageOffset,...filters
    });
    rows.push(...page);
    if(page.length<500)break;
@@ -452,7 +452,7 @@ function catalogDistanceLabel(km){
    }
    if(sequence!==searchSequence)return;
    const rows=listed?nearbyRows.slice(offset,offset+41):await catalogRequest('sc_public_listings',{
-    select:'id,published,stage_name,displayed_age,state_code,city,neighborhood',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:41,offset,...filters
+    select:'id,published,stage_name,displayed_age,state_code,city,neighborhood,is_demo',published:'eq.true',order:'state_code.asc.nullslast,published_at.desc,id.asc',limit:41,offset,...filters
    });
    if(sequence!==searchSequence)return;
    await catalogIdentityVerified(rows.slice(0,40));
@@ -491,7 +491,7 @@ function catalogDistanceLabel(km){
   const more=document.getElementById('scHomeMore');
   if(!grid||!featured||!feedback||!more)return;
   const pageSize=40;
-  const fields='id,published,stage_name,displayed_age,state_code,city,neighborhood';
+  const fields='id,published,stage_name,displayed_age,state_code,city,neighborhood,is_demo';
   const shown=new Set();
   let nextOffset=0;
   const nextFeatured=catalogNode('button','sc-nav-action','Mais destaques')

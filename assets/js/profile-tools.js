@@ -417,19 +417,22 @@ const scProfileTools=(()=>{
   host.replaceChildren();
   await scRequireReviewAccess();
   for(const [title,prefix,queue,statuses] of [
+   ['Denúncias e pedidos pelo site','sc_admin_resolve_public_report','sc_admin_public_reports_queue',null],
    ['Denúncias de conversas','sc_admin_resolve_conversation_report','sc_admin_conversation_reports_queue',['open','reviewing']],
    ['Denúncias de transmissões','sc_admin_resolve_live_report','sc_admin_live_reports_queue',['pending','reviewing']]
   ]){
    const box=el(host,'section');
    el(box,'h3',title);
    let rows;
-   try{rows=(await Promise.all(statuses.map(p_status=>rpc(queue,{p_status})))).flat()}
+   try{rows=statuses?(await Promise.all(statuses.map(p_status=>rpc(queue,{p_status})))).flat():await rpc(queue)}
    catch(e){el(box,'p',explain(e));continue}
    if(!rows.length)el(box,'p','Nenhuma denúncia aguardando análise.');
    for(const row of rows){
     const card=el(box,'article','','account-interest');
-    el(card,'strong',new Date(row.created_at).toLocaleString('pt-BR')+' · '+(row.room_id?'Sala '+row.room_id.slice(0,8):'Conversa '+row.conversation_id.slice(0,8)));
+    el(card,'strong',new Date(row.created_at).toLocaleString('pt-BR')+' · '+(row.protocol?(PUBLIC_REPORTS[row.kind]||'Outro assunto')+' · Protocolo '+row.protocol:row.room_id?'Sala '+row.room_id.slice(0,8):'Conversa '+row.conversation_id.slice(0,8)));
+    if(row.target)el(card,'p','Referência: '+row.target);
     el(card,'p',row.reason);
+    if(row.protocol)el(card,'p',row.contact_email?'Responder para: '+row.contact_email:'Sem e-mail para resposta.');
     if(row.conversation_id){
      const thread=el(card,'div');
      action(card,'Ver mensagens',async()=>{
@@ -454,7 +457,8 @@ const scProfileTools=(()=>{
    }
   }
  }
- const ALERTS={applications:['Cadastros para analisar','anuncios'],media:['Mídias para analisar','midias'],moderation_cases:['Denúncias de perfis','denuncias'],appeals:['Recursos','denuncias'],comments:['Comentários','denuncias'],conversation_reports:['Denúncias de conversas','denuncias'],live_reports:['Denúncias de transmissões','denuncias'],support:['Chamados de suporte','inicio'],refunds:['Estornos pendentes','financeiro'],payouts:['Repasses pendentes','financeiro']};
+ const PUBLIC_REPORTS={minor_safety:'Urgente: suspeita de menor de idade',exploitation:'Urgente: exploração ou coação',non_consensual:'Imagem sem autorização',impersonation:'Perfil falso ou golpe',data_protection:'Dados pessoais (LGPD)',copyright:'Direitos autorais',other:'Outro assunto'};
+ const ALERTS={public_reports:['Denúncias e pedidos pelo site','denuncias'],applications:['Cadastros para analisar','anuncios'],media:['Mídias para analisar','midias'],moderation_cases:['Denúncias de perfis','denuncias'],appeals:['Recursos','denuncias'],comments:['Comentários','denuncias'],conversation_reports:['Denúncias de conversas','denuncias'],live_reports:['Denúncias de transmissões','denuncias'],support:['Chamados de suporte','inicio'],refunds:['Estornos pendentes','financeiro'],payouts:['Repasses pendentes','financeiro']};
  async function alerts(){
   const host=document.getElementById('staffAlerts');
   let rows;
