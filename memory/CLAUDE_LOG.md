@@ -2333,3 +2333,23 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Painel** (`financial-panels.js`, `financial-client.mjs`, versão 38-37): ligar/desligar `query`, encerrar incidente e cancelar plano em produção. Antes não havia botão para `query` da Revant Pay.
 - **Testes**: conciliação 30/30 em três rodadas; cliente, gateway, adaptadores e domínio 32/32; `test-revant-admin` OK; Chrome interceptado `pix-checkout` 9/9 e `financial-admin` 3/3; todas as migrations carregadas do zero localmente. O agendador em si não roda no Postgres local (sem as extensões): conferir após aplicar.
 - Autorização de Max para implementar e publicar. Retorno em `docs/rollback-conciliacao-revant.md`. Situação da implantação: tratar diretamente com Max.
+
+### Conciliação Revant Pay — PUBLICADA (#66) (2027-01-02)
+- Autorização expressa de Max para migrations, merge e deploy. Repositório mantido público e Pix mantido ligado, por decisão de Max. Registros neste repositório são públicos: não descrever falhas ainda abertas.
+- Supabase: `20270102070000`, `20270102080000` e `20270102090000` aplicadas. As 11 funções conferem com o repositório (comparação sem comentários e espaços). Permissões conferidas: processamento e reserva só para `service_role`.
+- PR #82 integrado (`241cbc3`). Railway no mesmo SHA: API `b2c8eaef` e site `ee27f90c`, ambos SUCCESS. Os deploys automáticos ficaram em NEEDS_APPROVAL; publicados pelo conector com o SHA exato.
+- **Validação em produção, sem cobrança**: site idêntico ao merge nos dois endereços; origens permitidas 200 e demais 403; rotas de pagamento sem login 401; webhook sem assinatura ou com assinatura falsa 401; RPCs internas negadas à chave pública.
+- **Benefícios**: transação sintética desfeita por completo confirmou carteira, assinatura, repetição, pagamento após expiração, estorno antecipado, checkout abandonado e Destaque sem perfil (marcado para revisão). Nenhum resíduo.
+- **Agendador**: 4 tarefas ativas; manutenção e varredura executando por minuto com sucesso; chamada do banco a `/health` com 200.
+- Revant Pay: só `charge` ligada. `query` aguarda equipe com MFA em Provedores. `refund`, `split` e `transfer` desligadas.
+- **Limites**: nenhum Pix real pago. A consulta real ao provedor só pode ser observada com `query` ligada e uma cobrança pendente. Painel autenticado testado com rede interceptada, não com sessão real.
+
+## Finalização integral do financeiro — implementação (#66) (2027-01-02)
+- Ordem de Max para implementar e publicar o que a Revant Pay suporta. Tudo novo nasce desligado; cada função tem chave própria em Provedores (equipe com MFA), sem mudar código.
+- **`20270102100000`**: estorno total, saque pelo provedor (reserva única, devolução única à carteira, decisão manual com justificativa), desfecho de chargeback e filas para a equipe. **`20270102110000`**: meio travado por compra, boleto, cartão na página hospedada, taxas por pagamento. **`20270102120000`**: relatório contábil, lançamentos, alertas e avisos de renovação de 3 e 1 dia.
+- **API**: `method` em `/charges` e `/featured`; `/v1/payments/admin/{refund,payout,balance}`. Estorno e saque nunca são reenviados sozinhos: resposta perdida é conferida no provedor. Evento de pagamento guardado sem dados do pagador.
+- **Painel**: chaves individuais, fila de saques, estornos, contestações, relatório com CSV, saldo do provedor, suspensão de emergência, comissão e termos de saque em produção. Checkout com escolha do meio. Acompanhante cadastra chave Pix e solicita saque.
+- **Cartão**: número e CVV nunca passam pelo site nem pela API.
+- **Não existe na API da Revant Pay**: split, estorno parcial, disputa de chargeback, cartão recorrente, sandbox. Recorrência: renovação paga pelo titular, com avisos.
+- **Testes, sem dinheiro real**: conciliação e operações 41/41; cliente 18/18; domínio, gateway e adaptadores OK; `test-revant-admin` OK; Chrome com rede interceptada: checkout 11/11 e painel 3/3; 103 migrations do zero sem falha.
+- **Depende da Revant Pay**: liberação de cartão e boleto para a conta e a atividade; `allow_withdrawals` na chave; `external_id` nas cobranças da página hospedada e valor informado em compra parcelada; formato das respostas de saque, saldo e extrato.

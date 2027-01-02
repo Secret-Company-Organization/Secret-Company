@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const skip = !process.env.SC_TEST_PG_PORT, SECRET = 'segredo-sintetico';
 const charges = new Map(), byKey = new Map();
-const provider = { gets: 0, posts: 0, delay: 0, status: 200 };
+const provider = { gets: 0, posts: 0, extra: 0, delay: 0, status: 200 };
 let pool, fake, mock, api, base, log = '';
 const json = (res, status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
 const read = async req => { let s = ''; for await (const c of req) s += c; return s ? JSON.parse(s) : {}; };
@@ -23,11 +23,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Mínimo de PostgREST: papel e JWT por requisição, para valerem os mesmos GRANTs e RLS da produção.
 async function postgrest(req, res) {
  const url = new URL(req.url, 'http://x'), token = (req.headers.authorization || '').replace('Bearer ', '');
- const role = token === 'service' ? 'service_role' : token.startsWith('user:') ? 'authenticated' : 'anon';
+ const role = token === 'service' ? 'service_role' : /^(user|team):/.test(token) ? 'authenticated' : 'anon';
  const client = await pool.connect();
  try {
   await client.query('begin'); await client.query(`set local role ${role}`);
-  await client.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: token.slice(5) || undefined, role })]);
+  await client.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: token.slice(5) || undefined, role, aal: token.startsWith('team:') ? 'aal2' : 'aal1' })]);
   const name = url.pathname.split('/').pop(); assert.match(name, /^sc_[a-z_]+$/);
   let out;
   if (url.pathname.includes('/rpc/')) {
@@ -42,11 +42,15 @@ async function postgrest(req, res) {
   await client.query('commit'); json(res, 200, out);
  } catch (e) { await client.query('rollback'); json(res, 400, { code: e.code, message: e.message }); } finally { client.release(); }
 }
+const sessions = new Map(), payouts = new Map();
 async function revant(req, res) {
+ const path = req.url.split('?')[0], last = path.split('/').pop();
+ if (path.startsWith('/payouts') || path.endsWith('/refund') || path.startsWith('/checkout-sessions') || path.startsWith('/balance')) return revantExtra(req, res, path, last);
  if (req.method === 'POST') {
   provider.posts++;
   const key = req.headers['idempotency-key'], b = await read(req);
   if (!byKey.has(key)) { const id = crypto.randomUUID(); byKey.set(key, id); charges.set(id, { charge_id: id, external_id: b.external_id, status: 'pending', amount: b.amount }); }
+  if (path === '/charges/boleto') return json(res, 201, { ...charges.get(byKey.get(key)), method: 'boleto', boleto: { boleto_url: 'https://boleto.invalid/a.pdf', barcode: '34191', due_at: new Date(Date.now() + 2592e5).toISOString() } });
   return json(res, 201, { ...charges.get(byKey.get(key)), pix: { qr_code: 'sintetico', expires_at: new Date(Date.now() + 18e5).toISOString() } });
  }
  provider.gets++;
@@ -54,18 +58,34 @@ async function revant(req, res) {
  if (provider.status !== 200) return json(res, provider.status, { error: 'simulado' });
  json(res, 200, charges.get(req.url.split('/').pop()));
 }
+// op: 'ok' | 'timeout' (o provedor executa, mas a resposta se perde) | 'refuse' (4xx, nada executado)
+async function revantExtra(req, res, path, last) {
+ const b = req.method === 'POST' ? await read(req) : null;
+ if (path === '/balance') return json(res, 200, { available: 120.5, pending: 10, documento: 'segredo' });
+ if (path === '/balance/statement') return json(res, 200, { data: [{ id: 'm1', type: 'credit', amount: 9.9, created_at: '2027-01-02T00:00:00Z', description: 'Fulano CPF' }] });
+ if (b) provider.extra++;
+ if (b && provider.op === 'refuse') return json(res, 403, { error: 'sem permissao' });
+ const lost = () => json(res, 504, { error: 'sem resposta' });
+ if (path === '/checkout-sessions') { const id = crypto.randomUUID(); sessions.set(id, { session_id: id, external_id: b.external_id, amount: b.amount, methods: b.allowed_methods, status: 'open' }); return json(res, 201, { checkout_url: 'https://revantpay.com/c/' + id }); }
+ if (path.startsWith('/checkout-sessions/')) return json(res, 200, sessions.get(last));
+ if (path.endsWith('/refund')) { const c = charges.get(path.split('/')[2]); if (provider.op !== 'timeout-nothing') c.status = 'refunded'; return provider.op?.startsWith('timeout') ? lost() : json(res, 200, { charge_id: c.charge_id, status: 'approved' }); }
+ if (b) { const id = crypto.randomUUID(); if (provider.op !== 'timeout-nothing') payouts.set(id, { id, external_id: b.external_id, amount: b.amount, pix_key: b.pix_key, status: 'processing' }); return provider.op?.startsWith('timeout') ? lost() : json(res, 201, payouts.get(id)); }
+ return json(res, 200, last === 'payouts' ? { data: [...payouts.values()] } : payouts.get(last));
+}
 before(async () => {
  if (skip) return;
  const { Pool } = createRequire(import.meta.url)('pg');
  pool = new Pool({ host: '127.0.0.1', port: +process.env.SC_TEST_PG_PORT, user: 'postgres', database: process.env.SC_TEST_PG_DB || 'postgres', max: 30, connectionTimeoutMillis: 4000 });
  await q("update sc_financial_system_config set operating_mode='production', suspended=false");
  await q("update sc_payment_provider_features set enabled=(feature in ('charge','query')) where provider_id='revant_pay'");
+ await q("insert into sc_payment_provider_methods(provider_id,method,enabled) values ('revant_pay','pix',true),('revant_pay','boleto',false),('revant_pay','card',false) on conflict(provider_id,method) do update set enabled=excluded.enabled");
+ await q("update sc_payment_providers set is_default=false where is_default and id<>'revant_pay'"); await q("update sc_payment_providers set is_default=true,active=true,mode='live' where id='revant_pay'");
  fake = http.createServer(postgrest); mock = http.createServer(revant);
  const [fp, mp] = [await listen(fake), await listen(mock)];
  const guard = `const f=globalThis.fetch;globalThis.fetch=(u,o)=>{u=String(u?.url??u).replace('https://api.revantpay.com/v1','http://127.0.0.1:${mp}');if(!u.startsWith('http://127.0.0.1:'))throw Error('saida externa bloqueada');return f(u,o)}`;
  const port = 18600 + Math.floor(Math.random() * 300); base = `http://127.0.0.1:${port}`;
  api = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(guard), fileURLToPath(new URL('../apps/api/server.js', import.meta.url))], { env: {
-  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, PORT: String(port), CORS_ORIGIN: 'http://localhost', SUPABASE_URL: `http://127.0.0.1:${fp}`,
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, PORT: String(port), HEALTH_SWEEP_MS: '300', CORS_ORIGIN: 'http://localhost', SUPABASE_URL: `http://127.0.0.1:${fp}`,
   SUPABASE_SERVICE_ROLE_KEY: 'service', SUPABASE_PUBLISHABLE_KEY: 'anon', REVANT_PAY_API_KEY: 'falsa', REVANT_PAY_WEBHOOK_SECRET: SECRET } });
  api.stderr.on('data', d => { log += d; });
  for (let i = 0; i < 60; i++) { try { await fetch(base + '/health'); return; } catch { await sleep(100); } }
@@ -292,6 +312,150 @@ test('agendador: só há trabalho com pendência vencida, e /health dispara a va
  charges.get(c.ref).status = 'approved';
  for (let i = 0; i < 24 && await state(c) !== 'succeeded'; i++) { await fetch(base + '/health'); await sleep(500); }
  assert.equal(await state(c), 'succeeded'); assert.equal(await benefit('carteira', u, c), 1); assert.equal(await pending(), false);
+});
+// --- Ordem de finalização: meios, estorno, saque, chargeback e relatórios ---
+const team = async (method, path, body) => { const r = await fetch(base + path, { method, headers: { authorization: 'Bearer team:' + staffId, 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); return { http: r.status, ...(await r.json()) }; };
+let staffId;
+const feature = (name, on) => staff(`select sc_admin_set_payment_provider_feature('revant_pay','${name}',${on})`);
+const method = (name, on) => staff(`select sc_admin_set_payment_provider_method('revant_pay','${name}',${on})`);
+const sweep = async done => { for (let i = 0; i < 26 && !await done(); i++) { await fetch(base + '/health'); await sleep(500); } assert.ok(await done(), 'varredura não concluiu: ' + log.slice(-600)); };
+const order = (u, extra) => call(u, 'POST', '/v1/payments/charges/revant_pay', { ...PRODUCTS.carteira, idempotencyKey: crypto.randomUUID(), customerName: 'Teste', customerEmail: 't@teste.invalid', customerCpf: '00000000000', ...extra });
+const balance = async u => Number(await one('select coalesce(sum(balance_cents),0) from sc_wallet where user_id=$1', [u]));
+const quiet = () => q("update sc_payment_intents set status='failed' where status='pending'");
+
+test('meios: cada um com a própria chave; desligado é recusado no servidor', { skip }, async () => {
+ staffId = await user(); await q("insert into sc_staff(user_id,role) select $1, role from sc_staff limit 1", [staffId]);
+ const u = await user();
+ for (const m of ['boleto', 'card']) { const n = provider.posts; assert.equal((await order(u, { method: m })).http, 503); assert.equal(provider.posts, n); }
+ assert.equal((await order(u, { method: 'crypto' })).http, 400);
+ await method('pix', false); assert.equal((await order(u, {})).http, 503); await method('pix', true);
+ await feature('query', false); await method('card', true);
+ assert.equal((await q("select * from sc_public_payment_methods() where method='card'")).length, 0, 'cartão exige a consulta');
+ await feature('query', true); assert.equal((await q("select * from sc_public_payment_methods() where method='card'")).length, 1);
+ await method('boleto', true);
+});
+test('boleto: emite, não repete, não troca de meio e credita uma vez com a taxa registrada', { skip }, async () => {
+ const u = await user(), idempotencyKey = crypto.randomUUID(), r = await order(u, { method: 'boleto', idempotencyKey });
+ assert.equal(r.http, 201, JSON.stringify(r)); assert.equal(r.boletoBarcode, '34191'); assert.equal(r.boletoUrl, 'https://boleto.invalid/a.pdf');
+ const n = provider.posts; assert.equal((await order(u, { method: 'boleto', idempotencyKey })).boletoBarcode, '34191'); assert.equal(provider.posts, n);
+ assert.equal((await order(u, { method: 'pix', idempotencyKey })).http, 400);
+ const c = { id: r.intentId, cents: 2500, ref: await one('select provider_reference from sc_payment_intents where id=$1', [r.intentId]) };
+ assert.equal(await hook('charge.paid', c, { fee: 3.99, net_amount: 21.01, method: 'boleto', payer_name: 'Fulano', payer_document: 'DOC-X' }), 200);
+ assert.equal(await hook('charge.paid', c), 200); assert.equal(await benefit('carteira', u, c), 1);
+ assert.deepEqual(await q('select fee_cents,net_cents from sc_private.sc_payment_fees where intent_id=$1', [c.id]), [{ fee_cents: 399, net_cents: 2101 }]);
+ assert.equal(await one("select payload::text ~ 'Fulano|DOC-X' from sc_webhook_events where provider_event_id=$1", ['charge.paid:' + c.ref]), false, 'dado do pagador não é guardado');
+});
+test('cartão: página oficial, tentativa recusada não encerra, pagamento confirma uma vez', { skip }, async () => {
+ const u = await user(), idempotencyKey = crypto.randomUUID(), r = await order(u, { method: 'card', idempotencyKey });
+ assert.equal(r.http, 201, JSON.stringify(r)); assert.match(r.checkoutUrl, /^https:\/\/revantpay\.com\/c\//);
+ const n = provider.extra; assert.equal((await order(u, { method: 'card', idempotencyKey })).checkoutUrl, r.checkoutUrl); assert.equal(provider.extra, n);
+ const sid = r.checkoutUrl.split('/').pop(), c = { id: r.intentId, cents: 2500 }; assert.deepEqual(sessions.get(sid).methods, ['card']);
+ const bad = crypto.randomUUID(); charges.set(bad, { charge_id: bad, external_id: c.id, status: 'failed', amount: 25 });
+ assert.equal(await hook('charge.failed', { ref: bad, cents: 2500 }), 200); assert.equal(await state(c), 'pending');
+ assert.equal(await one('select provider_reference from sc_payment_intents where id=$1', [c.id]), null);
+ c.ref = crypto.randomUUID(); charges.set(c.ref, { charge_id: c.ref, external_id: c.id, status: 'approved', amount: 25, fee: 2, net_amount: 23 });
+ await Promise.all([hook('charge.paid', c), hook('charge.paid', c)]); assert.equal(await hook('charge.paid', c), 200);
+ assert.equal(await state(c), 'succeeded'); assert.equal(await benefit('carteira', u, c), 1);
+});
+test('cartão: sem webhook nem external_id, a sessão identifica a cobrança; valor diferente não libera', { skip }, async () => {
+ await quiet();
+ for (const [amount, final] of [[25, 'succeeded'], [27.5, 'pending']]) {
+  const u = await user(), r = await order(u, { method: 'card' }), c = { id: r.intentId };
+  assert.equal(r.http, 201, JSON.stringify(r)); await poll(u, c); assert.equal(await state(c), 'pending');
+  const id = crypto.randomUUID(); charges.set(id, { charge_id: id, status: 'approved', amount }); sessions.get(r.checkoutUrl.split('/').pop()).charge_id = id;
+  await due(c); await poll(u, c); assert.equal(await state(c), final); assert.equal(await benefit('carteira', u, c), final === 'succeeded' ? 1 : 0);
+ }
+ const u = await user(), r = await order(u, { method: 'card' });
+ await q("update sc_payment_intents set metadata=metadata||jsonb_build_object('checkout_expires_at',now()-interval '31 minutes') where id=$1", [r.intentId]);
+ await q('select sc_private.sc_payment_housekeeping()'); assert.equal(await state({ id: r.intentId }), 'failed');
+});
+async function paid(u = null) { u ??= await user(); const c = await buy('carteira', u); charges.get(c.ref).status = 'approved'; assert.equal(await hook('charge.paid', c), 200); return [u, c]; }
+test('estorno: desligado, sem MFA ou de terceiro não sai; aceito só vale na confirmação; não duplica', { skip }, async () => {
+ await quiet(); const [u, c] = await paid(), ask = () => team('POST', '/v1/payments/admin/refund', { intentId: c.id, reason: 'Pedido do cliente' });
+ let n = provider.extra; assert.equal((await ask()).http, 409); await feature('refund', true);
+ assert.equal((await call(staffId, 'POST', '/v1/payments/admin/refund', { intentId: c.id, reason: 'sem mfa' })).http, 403);
+ assert.equal((await call(u, 'POST', '/v1/payments/admin/refund', { intentId: c.id, reason: 'cliente' })).http, 403); assert.equal(provider.extra, n);
+ const r = await Promise.all([ask(), ask(), ask()]); assert.deepEqual(r.map(x => x.http).sort(), [200, 409, 409]); assert.equal(provider.extra, n + 1);
+ assert.equal(await state(c), 'succeeded'); assert.equal(await balance(u), 2500, 'só a confirmação retira o crédito');
+ assert.equal(await hook('charge.refunded', c), 200); assert.equal(await hook('charge.refunded', c), 200);
+ assert.equal(await state(c), 'refunded'); assert.equal(await balance(u), 0);
+});
+test('estorno: recusa libera novo pedido; resposta perdida é resolvida pela consulta', { skip }, async () => {
+ await quiet(); const ask = c => team('POST', '/v1/payments/admin/refund', { intentId: c.id, reason: 'Pedido do cliente' });
+ const [u, c] = await paid(); provider.op = 'refuse'; assert.equal((await ask(c)).status, 'rejected');
+ provider.op = 'timeout'; assert.equal((await ask(c)).status, 'uncertain'); assert.equal((await ask(c)).http, 409, 'não repete às cegas');
+ await q("update sc_private.sc_refund_requests set requested_at=now()-interval '1 minute' where intent_id=$1", [c.id]);
+ await sweep(async () => await state(c) === 'refunded'); assert.equal(await balance(u), 0);
+ const [, d] = await paid(); provider.op = 'timeout-nothing'; assert.equal((await ask(d)).status, 'uncertain');
+ await q("update sc_private.sc_refund_requests set requested_at=now()-interval '11 minutes' where intent_id=$1", [d.id]);
+ await sweep(async () => await one('select status from sc_private.sc_refund_requests where intent_id=$1', [d.id]) === 'rejected');
+ assert.equal(await state(d), 'succeeded'); provider.op = 'ok'; assert.equal((await ask(d)).status, 'submitted');
+});
+async function payout({ approve = true } = {}) {
+ const u = await user();
+ await q("insert into sc_payout_destinations(user_id,pix_key_type,pix_key,holder_name,status) values ($1,'email','t@teste.invalid','Teste','verified')", [u]);
+ await q("select sc_private.sc_wallet_apply_entry($1,60000,'contribution_received','teste',$2)", [u, crypto.randomUUID()]);
+ const id = await one('select sc_private.teste_saque($1)', [u]);
+ if (approve) await staff(`select sc_admin_approve_payout('${id}')`);
+ return [u, id];
+}
+const send = id => team('POST', '/v1/payments/admin/payout', { payoutId: id }), pstate = id => one('select status from sc_payouts where id=$1', [id]);
+const tstate = id => one('select status from sc_private.sc_payout_transfers where payout_id=$1', [id]);
+const checkNow = id => q("update sc_private.sc_payout_transfers set next_check_at=now()-interval '1 second' where payout_id=$1", [id]);
+test('saque: desligado não solicita nem envia; aprovado sai uma vez e só vira pago com confirmação', { skip }, async () => {
+ await q(`create or replace function sc_private.teste_saque(u uuid) returns uuid language plpgsql as $$ begin perform set_config('request.jwt.claims', json_build_object('sub',u,'role','authenticated')::text, true); return public.sc_my_request_payout(30000); end $$`);
+ provider.op = 'ok'; await feature('transfer', false); await assert.rejects(payout(), /withdrawals are disabled/); await feature('transfer', true);
+ const [u, id] = await payout({ approve: false }); let n = provider.extra; assert.equal(await balance(u), 30000);
+ assert.equal((await send(id)).http, 409, 'sem aprovação'); await staff(`select sc_admin_approve_payout('${id}')`);
+ assert.equal((await call(staffId, 'POST', '/v1/payments/admin/payout', { payoutId: id })).http, 403);
+ await feature('transfer', false); assert.equal((await send(id)).http, 409); await feature('transfer', true);
+ await q("update sc_payout_destinations set status='pending' where user_id=$1", [u]); assert.equal((await send(id)).http, 409); await q("update sc_payout_destinations set status='verified' where user_id=$1", [u]);
+ assert.equal(provider.extra, n);
+ const r = await Promise.all([send(id), send(id), send(id)]); assert.deepEqual(r.map(x => x.http).sort(), [200, 409, 409]); assert.equal(provider.extra, n + 1);
+ assert.equal(await pstate(id), 'pending'); await assert.rejects(staff(`select sc_admin_mark_payout_paid('${id}')`), /in progress/);
+ const p = [...payouts.values()].find(x => x.external_id === id); assert.equal(p.amount, 300); assert.equal(p.pix_key, 't@teste.invalid');
+ await feature('transfer', false); p.status = 'completed'; await checkNow(id); await sweep(async () => await pstate(id) === 'paid'); await feature('transfer', true);
+ assert.equal(await balance(u), 30000); assert.equal((await send(id)).http, 409);
+});
+test('saque: falha devolve uma vez; resposta perdida é localizada pelo identificador; divergência não encerra', { skip }, async () => {
+ const [u, id] = await payout(); await send(id); const p = [...payouts.values()].find(x => x.external_id === id);
+ p.amount = 299; p.status = 'completed'; await checkNow(id); await sweep(async () => /divergente/.test(await one('select message from sc_private.sc_payout_transfers where payout_id=$1', [id]) || '')); assert.equal(await pstate(id), 'pending');
+ p.amount = 300; p.status = 'failed'; await checkNow(id); await sweep(async () => await pstate(id) === 'failed'); assert.equal(await balance(u), 60000);
+ await q("select sc_settle_payout_transfer($1,'failed')", [id]); assert.equal(await balance(u), 60000);
+ const [, lost] = await payout(); provider.op = 'timeout'; assert.equal((await send(lost)).status, 'uncertain'); assert.equal((await send(lost)).http, 409);
+ [...payouts.values()].find(x => x.external_id === lost).status = 'paid'; await checkNow(lost); await sweep(async () => await pstate(lost) === 'paid');
+ const [w, none] = await payout(); provider.op = 'timeout-nothing'; assert.equal((await send(none)).status, 'uncertain');
+ await q("update sc_private.sc_payout_transfers set requested_at=now()-interval '20 minutes' where payout_id=$1", [none]); assert.ok((await alerts()).includes('payout_transfer_unconfirmed'));
+ await staff(`select sc_admin_resolve_payout('${none}','retry','Conferido no painel')`); provider.op = 'refuse'; assert.equal((await send(none)).status, 'rejected'); assert.equal(await pstate(none), 'pending');
+ await staff(`select sc_admin_resolve_payout('${none}','returned','Sem permissão na chave')`); assert.equal(await balance(w), 60000); assert.equal(await tstate(none), 'failed');
+ await assert.rejects(staff(`select sc_admin_resolve_payout('${none}','returned','de novo')`)); assert.equal(await balance(w), 60000); provider.op = 'ok';
+});
+test('chargeback: aberto gera alerta; vencido devolve o crédito uma vez; perdido não devolve', { skip }, async () => {
+ for (const won of [true, false]) {
+  const [u, c] = await paid(); assert.equal(await hook('charge.charged_back', c), 200); assert.equal(await balance(u), 0); assert.ok((await alerts()).includes('chargeback_open'));
+  const id = await one('select id from sc_chargebacks where payment_intent_id=$1', [c.id]), close = () => staff(`select sc_admin_resolve_chargeback('${id}',${won},'Decisão do banco')`);
+  await close(); await assert.rejects(close()); assert.equal(await balance(u), won ? 2500 : 0); assert.equal(await state(c), won ? 'succeeded' : 'chargeback');
+ }
+});
+test('relatório contábil fecha com os lançamentos; saldo do provedor só para equipe com MFA', { skip }, async () => {
+ const period = "now()-interval '1 day', now()+interval '1 minute'";
+ const lines = Object.fromEntries((await staff(`select * from sc_admin_accounting_report(${period})`)).map(r => [r.line, Number(r.amount_cents)]));
+ const rows = (await staff(`select * from sc_admin_accounting_entries(${period},5000)`)), sum = k => rows.filter(r => r.entry === k).reduce((t, r) => t + Number(r.amount_cents), 0);
+ for (const [line, entry] of [['gross_received', 'payment'], ['refunds_total', 'refund'], ['chargebacks_total', 'chargeback'], ['chargebacks_won', 'chargeback_won'], ['payouts_paid', 'payout']]) { assert.equal(lines[line], sum(entry), line); assert.notEqual(lines[line], 0, line); }
+ assert.equal(lines.received_net, lines.gross_received + lines.provider_fees); assert.ok(lines.provider_fees < 0);
+ assert.equal((await call(staffId, 'GET', '/v1/payments/admin/balance')).http, 403); assert.equal((await fetch(base + '/v1/payments/admin/balance')).status, 401);
+ const r = await team('GET', '/v1/payments/admin/balance'); assert.deepEqual(r.balance, { availableCents: 12050, pendingCents: 1000, blockedCents: null }); assert.equal(r.statement[0].amountCents, 990); assert.doesNotMatch(JSON.stringify(r), /Fulano|segredo/);
+});
+test('novas funções: cliente e chave pública não executam as internas; as da equipe exigem MFA', { skip }, async () => {
+ for (const fn of ['sc_claim_checkout_method(uuid,text)', 'sc_attach_checkout_session(uuid,text,text,timestamptz)', 'sc_record_payment_fee(text,int,int,text)', 'sc_record_refund_result(uuid,text,text)', 'sc_refund_still_approved(uuid)', 'sc_settle_payout_transfer(uuid,text,text,text,text)', 'sc_claim_payout_checks(int)', 'sc_claim_payment_reconciliation(uuid,int)'])
+  for (const [role, ok] of [['anon', false], ['authenticated', false], ['service_role', true]]) assert.equal(await one('select has_function_privilege($1,$2,$3)', [role, 'public.' + fn, 'execute']), ok, role + fn);
+ const id = crypto.randomUUID();
+ for (const sql of [`sc_admin_request_refund('${id}','abc')`, `sc_admin_begin_payout_transfer('${id}')`, `sc_admin_resolve_payout('${id}','paid','abc')`, `sc_admin_resolve_chargeback('${id}',true,'abc')`, 'sc_admin_payout_queue()', 'sc_admin_payout_destinations()', 'sc_admin_refund_requests()', 'sc_admin_accounting_report(now()-interval \'1 day\')', 'sc_admin_accounting_entries(now()-interval \'1 day\')']) {
+  const c = await pool.connect();
+  try { await c.query('begin'); await c.query('set local role authenticated'); await c.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: staffId, role: 'authenticated', aal: 'aal1' })]); await assert.rejects(c.query('select * from ' + sql), /not authorized/, sql); } finally { await c.query('rollback'); c.release(); }
+  assert.equal(await one('select has_function_privilege($1,$2,$3)', ['anon', (await one('select oid::regprocedure::text from pg_proc where proname=$1', [sql.split('(')[0]])), 'execute']), false, sql);
+ }
+ await q('drop function sc_private.teste_saque(uuid)'); for (const f of ['refund', 'transfer']) await feature(f, false); for (const m of ['boleto', 'card']) await method(m, false);
 });
 // Por último: a pausa de 60 s vale para todo o processo da API.
 test('429 do provedor pausa todas as consultas; webhook continua', { skip }, async () => {

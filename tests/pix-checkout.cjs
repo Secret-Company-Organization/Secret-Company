@@ -5,7 +5,7 @@ const id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 async function run(){
   const browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chrome'})
   try{
-    for(const scenario of ['retry','plan','expired','mismatch','logout','suspended','featured','placed','unpersisted']){
+    for(const scenario of ['boleto','card','retry','plan','expired','mismatch','logout','suspended','featured','placed','unpersisted']){
       const featured=['featured','placed','unpersisted'].includes(scenario)
       const plan=scenario==='plan'||featured
       const page=await browser.newPage({serviceWorkers:'block'})
@@ -24,6 +24,8 @@ async function run(){
         if(req.method()==='POST'){
           posts.push(req.postDataJSON())
           if(scenario==='retry'&&posts.length===1)return r.abort()
+          if(scenario==='card')return r.fulfill({json:{intentId:id,status:'pending',checkoutUrl:'https://revantpay.com/c/abc',expiresAt:new Date(Date.now()+60000).toISOString()}})
+          if(scenario==='boleto')return r.fulfill({json:{intentId:id,status:'pending',boletoUrl:'https://boleto.invalid/a.pdf',boletoBarcode:'34191',expiresAt:new Date(Date.now()+2592e5).toISOString()}})
           return r.fulfill({json:{intentId:id,status:'pending',qrCode:'synthetic',qrCodeImageDataUri:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
             expiresAt:new Date(Date.now()+(scenario==='expired'?-1000:60000)).toISOString()}})
         }
@@ -38,7 +40,7 @@ async function run(){
           sc_my_campaign_status:[{state:'inactive'}],
           sc_public_featured_periods:[{days:30}],
           sc_my_featured_quote:[{state_code:'BA',available:true,level:6,period_days:30,currency:'BRL',list_cents:800,final_cents:800}],
-          sc_public_payment_methods:[{provider_id:'revant_pay',method:'pix'}],
+          sc_public_payment_methods:(['boleto','card'].includes(scenario)?['pix','card','boleto']:['pix']).map(method=>({provider_id:'revant_pay',method})),
           sc_public_credit_packages:[{slug:'teste',label:'Teste'}],
           sc_public_pricing:[{tier:'premium',period_days:30,price_cents:800}],
           sc_my_checkout_quote:[{currency:'BRL',final_cents:800,list_cents:800,discount_cents:0,credit_cents:800}]}
@@ -70,9 +72,24 @@ async function run(){
           await page.getByText(/vitrine de BA não é garantida/).waitFor()
           assert.equal(posts.length,0)
         }else{
-          await page.getByText(plan?'Assinar com Pix':'Recarregar com Pix').click()
+          await page.getByText(['boleto','card'].includes(scenario)?'Recarregar':plan?'Assinar com Pix':'Recarregar com Pix',{exact:true}).click()
           await page.locator('select:visible').selectOption(plan?'0':'teste')
           await click('Consultar cotação')
+        }
+        if(['boleto','card'].includes(scenario)){
+          await click('Pix');await click(scenario==='card'?'Cartão':'Boleto')
+          await page.fill('[name=customerName]','Teste');await page.fill('[name=customerEmail]','teste@example.invalid')
+          if(scenario==='boleto')await page.fill('[name=customerCpf]','00000000000')
+          assert.equal(await page.locator('input[name*=card i]').count(),0)
+          await click(scenario==='card'?'Continuar com cartão':'Gerar boleto')
+          const link=page.getByRole('link',{name:scenario==='card'?'Abrir página segura de pagamento':'Abrir boleto'})
+          await link.waitFor();assert.equal(await link.getAttribute('href'),scenario==='card'?'https://revantpay.com/c/abc':'https://boleto.invalid/a.pdf')
+          if(scenario==='boleto')assert.equal(await page.locator('input[readonly]').inputValue(),'34191')
+          assert.equal(posts.length,1);assert.equal(posts[0].method,scenario);assert(await page.getByRole('button',{name:'Pix',exact:true}).isDisabled())
+          for(const width of [320,390,1366]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))}
+          paid=true;await click('Consultar pagamento')
+          await page.waitForFunction(()=>calls.filter(n=>n==='sc_wallet_breakdown').length===2,{timeout:12000})
+          assert.deepEqual(errors,[]);console.log(scenario,'OK');await page.close();continue
         }
         await page.fill('[name=customerName]','Teste')
         await page.fill('[name=customerEmail]','teste@example.invalid')

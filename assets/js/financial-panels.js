@@ -1,5 +1,5 @@
 import {balanceBreakdown,campaign,featured} from './commercial-views.js?v=38-31'
-import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-37'
+import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-38'
 
 const methods={sandbox:'Simulação',pix:'Pix',card:'Cartão',boleto:'Boleto'}
 const tiers={basico:'Básico',premium:'Premium',destaque:'Destaque'}
@@ -53,6 +53,17 @@ Object.assign(labels,{
   list_cents:'Preço de lista',discount_cents:'Desconto',final_cents:'Total',credit_cents:'Crédito',
   home_featured_position:'Posição na vitrine',home_featured_until:'Destaque até'
 })
+Object.assign(labels,{
+  holder_name:'Titular',pix_key:'Chave Pix',method:'Meio',entry:'Lançamento',line:'Indicador',transfer_status:'Transferência',provider_status:'Situação no provedor',
+  approved_at:'Aprovado em',provider_reference:'Referência no provedor',chargeback:'ID da contestação',won:'Contestação vencida',until:'Até o dia',
+  availableCents:'Disponível',pendingCents:'Pendente',blockedCents:'Bloqueado',amountCents:'Valor',createdAt:'Data',type:'Tipo',barcode:'Código de barras'
+})
+Object.assign(names,{
+  pix:'Pix',boleto:'Boleto',card:'Cartão',sending:'Enviando',submitted:'Aceito pelo provedor',uncertain:'Sem resposta',won:'Vencida',lost:'Perdida',returned:'Devolvido à carteira',
+  payment:'Pagamento',chargeback_won:'Contestação vencida',gross_received:'Recebido bruto',provider_fees:'Taxas da Revant Pay',received_net:'Recebido líquido',
+  missing_fee:'Pagamentos sem taxa informada',refunds_total:'Estornos',chargebacks_total:'Contestações',chargebacks_won:'Contestações vencidas',payouts_paid:'Repasses pagos',
+  payouts_open:'Repasses em aberto',wallet_liability:'Saldo devido em carteiras',cpf:'CPF',cnpj:'CNPJ',email:'E-mail',phone:'Telefone',random:'Aleatória'
+})
 const overview=Object.keys(labels).slice(0,11).join(' ')
 const statement='created_at kind amount_cents balance_after_cents reference_type reference_id'
 const payments='created_at id purpose amount_cents status provider'
@@ -64,9 +75,9 @@ function display(k,v,row){
   if(v==null||v==='')return k==='price_cents'?'Não configurado':'Não informado'
   if(typeof v==='boolean')return v?'Sim':'Não'
   if(k==='commission_bps'||k==='fee_bps')return (v/10000).toLocaleString('pt-BR',{style:'percent',maximumFractionDigits:2})
-  if(k.endsWith('_cents')||k==='rate_cents_per_minute')return Number.isSafeInteger(Number(v))?
+  if(k.endsWith('_cents')||k.endsWith('Cents')||k==='rate_cents_per_minute')return Number.isSafeInteger(Number(v))?
     (Number(v)/100).toLocaleString('pt-BR',{style:'currency',currency:row.currency||'BRL'}):'Valor indisponível'
-  if(k.endsWith('_at')||['valid_from','valid_until'].includes(k))return new Date(v).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
+  if(k.endsWith('_at')||k==='createdAt'||['valid_from','valid_until'].includes(k))return new Date(v).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
   return Object.hasOwn(names,v)?names[v]:String(v)
 }
 function el(parent,tag,text,cls){
@@ -145,11 +156,27 @@ function form(parent,title,fields,run,disabled=false){
   return box
 }
 
+// Planilha com ponto e vírgula e vírgula decimal (Excel em português). Texto nunca vira fórmula.
+function exportCsv(rows,columns,name){
+  const cell=(k,v)=>{
+    if(v==null)return ''
+    if(k.endsWith('_cents'))return (Number(v)/100).toFixed(2).replace('.',',')
+    const text=String(display(k,v,{})).replace(/^[=+\-@\t\r]/,"'$&")
+    return '"'+text.replace(/"/g,'""')+'"'
+  }
+  const lines=[columns.map(k=>'"'+(labels[k]||k)+'"'),...rows.map(r=>columns.map(k=>cell(k,r[k])))]
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.map(l=>l.join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
+  a.download=name
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+
 export async function mount(host,client,role,section,refreshAccess){
   const recovery=role==='regularizacao'
   const admin=role==='admin', advertiser=role==='anunciante'
   const lab=local(client)&&['127.0.0.1','[::1]'].includes(location.hostname)
-  const {call,mine,revantAdmin,operate}=createFinancialClient(client,{isolatedSimulator:lab})
+  const {call,mine,revantAdmin,operate,provider}=createFinancialClient(client,{isolatedSimulator:lab})
   const read=(key,args)=>call('sc_admin_'+key,args)
   host.replaceChildren()
   const banner=el(host,'div',null,'fin-banner')
@@ -213,17 +240,26 @@ export async function mount(host,client,role,section,refreshAccess){
       },blocked)
     }
     // Operação real: exige produção, HTTPS e confirmação. Staff e MFA são conferidos no servidor.
+    const live=!lab&&!local(client)&&location.protocol==='https:'
     const produce=(label,fn,fields,ask,prepare=x=>x)=>{
-      if(lab||local(client)||location.protocol!=='https:'||operating!=='production')return
+      if(!live||(admin&&operating!=='production'))return
       const box=el(page,'details')
       el(box,'summary',label)
       form(box,label,fields,async args=>{
         if(!confirm(ask))return
-        await operate(fn,prepare(args),owner)
-        if(page.isConnected)await open(title)
-        return 'Concluído.'
+        const text=typeof fn==='function'?await fn(prepare(args)):await operate(fn,prepare(args),owner)
+        if(!page.isConnected)return
+        await open(title)
+        const receipt=el(main,'p',text||'Concluído.')
+        receipt.role='status'
+        main.prepend(receipt)
       })
+      return box
     }
+    // No laboratório, a versão simulada; em produção, a real com confirmação.
+    const both=(label,fn,fields,ask,prepare=x=>x)=>live?produce(label,fn,fields,ask,prepare):action(label,fn,fields,prepare)
+    const sent={submitted:'Pedido aceito pelo provedor. Aguardando a confirmação.',rejected:'Recusado pelo provedor. Nada foi movimentado.',uncertain:'Sem resposta do provedor. Não repita: o sistema vai conferir e avisar nos alertas.',paid:'Transferência confirmada.',failed:'Transferência recusada. O valor voltou para a carteira.'}
+    const viaProvider=route=>async args=>sent[(await provider(route,args,owner)).status]||sent.uncertain
     const report=async (label,load,keys,empty,metrics)=>{
       heading(label)
       const box=el(page,'div','Carregando…')
@@ -255,15 +291,17 @@ export async function mount(host,client,role,section,refreshAccess){
       if(!page.isConnected)return null
       if(lab)return !locked&&catalog.some(r=>r.provider_id==='simulator'&&r.method==='sandbox')?'sandbox':null
       if(!['subscription','wallet_topup','featured'].includes(purpose)||local(client)||location.protocol!=='https:')return null
-      return catalog.some(r=>r.provider_id==='revant_pay'&&r.method==='pix')?'pix':null
+      const real=['pix','card','boleto'].filter(m=>catalog.some(r=>r.provider_id==='revant_pay'&&r.method===m))
+      return real.length?real:null
     }
     async function checkout(plans){
       const packages=plans?[]:await call('sc_public_credit_packages')
       if(!plans)cards(page,packages,'label price_cents credit_cents','Nenhum pacote disponível.')
       const method=await checkoutMethod(plans?'subscription':'wallet_topup')
       if(!method)return
-      const pix=method==='pix'
-      if(pix)banner.querySelector('strong').textContent='Pix • Benefícios após confirmação do pagamento'
+      const pix=method!=='sandbox'
+      const only=pix&&method.length===1?methods[method[0]]:null
+      if(pix)banner.querySelector('strong').textContent=(only||'Pagamento online')+' • Benefícios após confirmação do pagamento'
       const options=plans?.filter(p=>['basico','premium'].includes(p.tier)&&p.period_days>=30&&p.active!==false&&p.price_cents!=null)
       const choices=Object.create(null)
       if(plans){
@@ -274,7 +312,7 @@ export async function mount(host,client,role,section,refreshAccess){
       }
       if(!Object.keys(choices).length)return note(plans?'Nenhuma assinatura configurada.':'Nenhum pacote disponível.')
       const box=el(page,'details')
-      el(box,'summary',pix?(plans?'Assinar com Pix':'Recarregar com Pix'):plans?'Simular assinatura':'Simular pacote de créditos')
+      el(box,'summary',pix?(plans?'Assinar':'Recarregar')+(only?' com '+only:''):plans?'Simular assinatura':'Simular pacote de créditos')
       const fields=plans?{option:choices,discount_code:'text?'}:{package_slug:choices}
       let revision=0
       const entry=form(box,'Consultar cotação',fields,async({option,...values})=>{
@@ -294,9 +332,9 @@ export async function mount(host,client,role,section,refreshAccess){
         cards(review,[quote],keys.join(' '))
         if(values.discount_code&&!quote.discount_id)el(review,'p','Código sem desconto aplicável a este item.')
         if(pix){
-          const {renderPix}=await import('./pix-checkout.js?v=35')
+          const {renderCheckout}=await import('./pix-checkout.js?v=36')
           if(current!==revision||!page.isConnected)return
-          renderPix({review,entry,client,owner,args,quote,el,button,form,
+          renderCheckout({methods:method,review,entry,client,owner,args,quote,el,button,form,
             refresh:()=>recovery&&refreshAccess?refreshAccess():open(plans?'Meu plano':'Carteira')})
           return
         }
@@ -363,11 +401,11 @@ export async function mount(host,client,role,section,refreshAccess){
         cards(review,[q],'level period_days list_cents final_cents')
         const method=await checkoutMethod('featured')
         if(current!==revision||!page.isConnected)return
-        if(method==='pix'){
-          const {renderPix}=await import('./pix-checkout.js?v=35')
+        if(Array.isArray(method)){
+          const {renderCheckout}=await import('./pix-checkout.js?v=36')
           if(current!==revision||!page.isConnected)return
-          el(review,'p','A posição na vitrine de '+q.state_code+' não é garantida. Se as vagas acabarem antes da confirmação do Pix, o contrato será registrado e o posicionamento ficará pendente.')
-          renderPix({review,entry,client,owner,args:{purpose:'featured',...item},quote:q,el,button,form,
+          el(review,'p','A posição na vitrine de '+q.state_code+' não é garantida. Se as vagas acabarem antes da confirmação do pagamento, o contrato será registrado e o posicionamento ficará pendente.')
+          renderCheckout({methods:method,review,entry,client,owner,args:{purpose:'featured',...item},quote:q,el,button,form,
             refresh:()=>open('Meu plano',true)})
           return
         }
@@ -512,6 +550,7 @@ export async function mount(host,client,role,section,refreshAccess){
           }))
           action('Salvar feriado','sc_admin_set_business_holiday',{day:'date',name:'text',source:'text',active:'checkbox'})
           action('Definir termos de saque','sc_admin_set_withdrawal_terms',{min_cents:'number',provider_fee_cents:'number',sla_business_days:'number',active:'checkbox'},a=>({...a,fee_bps:0}))
+          produce('Alterar termos de saque em produção','sc_admin_set_withdrawal_terms',{min_cents:'number',provider_fee_cents:'number',sla_business_days:'number',active:'checkbox'},'Alterar o mínimo, o custo e o prazo dos próximos saques?',a=>({...a,fee_bps:0}))
           note('Sem tarifa adicional da plataforma. Eventuais custos externos devem ser confirmados antes do saque.')
           heading('Histórico comercial unificado')
           await report('Alterações recentes',()=>read('commercial_config_history',{limit:100}),'config_key old_value new_value changed_by changed_at','Sem alterações registradas.')
@@ -562,6 +601,7 @@ export async function mount(host,client,role,section,refreshAccess){
             return 'Plataforma '+display('platform_cents',row.platform_cents,row)+' • Acompanhante '+display('companion_cents',row.companion_cents,row)
           })
           action('Simular comissão','sc_admin_set_commission_rule',{scope:{gift:'Presentes anteriores',live_minute:'Transmissões',contribution:'Contribuições'},commission_bps:'number',active:'checkbox'})
+          produce('Alterar comissão em produção','sc_admin_set_commission_rule',{scope:{gift:'Presentes anteriores',live_minute:'Transmissões',contribution:'Contribuições'},commission_bps:'number',active:'checkbox'},'Alterar a comissão das próximas operações? 1.000 pontos-base = 10%.')
           heading('Secret Life privado')
           action('Ajustar tarifa vigente','sc_admin_set_live_modality_rate',{modality:{public_room:'Pública',private_individual:'Privada individual'},rate_cents:'number'},a=>({...a,active:true}))
           await rate()
@@ -585,28 +625,39 @@ export async function mount(host,client,role,section,refreshAccess){
             if(terms.provider_name||terms.provider_fee_cents>0)cards(page,[terms],'provider_name provider_fee_cents')
             else note('Provedor de saque ainda não configurado.')
             note('Prazo em dias úteis a partir da aprovação, considerando os feriados cadastrados.')
-            note('Pix de titularidade verificada. Alterações exigem nova aprovação. Use somente dados fictícios no simulador.')
-            action('Cadastrar Pix de teste','sc_my_set_payout_destination',{pix_key_type:{cpf:'CPF',cnpj:'CNPJ',email:'E-mail',phone:'Telefone',random:'Aleatória'},pix_key:'text',holder_name:'text'})
-            const reasons={verified_pix_required:'Pix verificado necessário.',blocked_by_dispute:'Saque bloqueado por contestação.',payout_pending:'Já existe uma solicitação pendente.',below_minimum:'Saldo elegível abaixo do mínimo para saque.'}
+            note('Pix de titularidade verificada. Alterações exigem nova aprovação.'+(live?'':' Use somente dados fictícios no simulador.'))
+            if(live)note('A chave precisa ser sua. A equipe confere a titularidade antes do primeiro saque.')
+            both(live?'Cadastrar chave Pix':'Cadastrar Pix de teste','sc_my_set_payout_destination',{pix_key_type:{cpf:'CPF',cnpj:'CNPJ',email:'E-mail',phone:'Telefone',random:'Aleatória'},pix_key:'text',holder_name:'text'},'Salvar esta chave para receber os saques? Uma nova conferência será necessária.')
+            const reasons={withdrawals_disabled:'Saques ainda não estão disponíveis.',verified_pix_required:'Pix verificado necessário.',blocked_by_dispute:'Saque bloqueado por contestação.',payout_pending:'Já existe uma solicitação pendente.',below_minimum:'Saldo elegível abaixo do mínimo para saque.'}
             const inconsistent=channel&&(['eligible_cents','held_cents','min_cents','destination_status','sla_business_days'].some(k=>terms[k]!==channel[k])||
               channel.pending_payout!==false||channel.blocked!==false)
             const blocked=inconsistent||terms.rules_active!==true||terms.can_request!==true||terms.blocked!==false||
               terms.destination_status!=='verified'||terms.fee_bps!==0||!Number.isSafeInteger(terms.provider_fee_cents)||
               terms.provider_fee_cents<0||!(terms.min_cents>0&&terms.eligible_cents>=terms.min_cents)
             if(blocked)note(reasons[terms.reason]||'Saque indisponível.')
-            const request=action('Solicitar repasse','sc_my_request_payout',{amount_cents:'number'},a=>a,locked||blocked)
-            request.elements.amount_cents.min=terms.min_cents
-            request.elements.amount_cents.max=terms.eligible_cents
+            const request=live?!blocked&&produce('Solicitar saque','sc_my_request_payout',{amount_cents:'number'},'Solicitar este saque? O valor sai da carteira agora e é enviado após a aprovação.')?.querySelector('form'):
+              action('Solicitar repasse','sc_my_request_payout',{amount_cents:'number'},a=>a,locked||blocked)
+            if(request){
+              request.elements.amount_cents.min=terms.min_cents
+              request.elements.amount_cents.max=terms.eligible_cents
+            }
             if(channel){
               heading('Comprovantes de saque')
               cards(page,channel.receipts||[],'id requested_at gross_cents fee_cents net_cents status expected_pay_by paid_at','Nenhum saque registrado.')
             }else await report('Acompanhamento de repasses',()=>call('sc_my_payouts',{limit:200}),payouts+' expected_pay_by')
             break
           }
-          action('Verificar Pix','sc_admin_verify_payout_destination',{user_id:'text',approve:'checkbox'})
-          action('Reservar valores','sc_admin_hold_payout',{user_id:'text',amount_cents:'number',reason:'text',blocks_all:'checkbox'})
-          action('Liberar reserva','sc_admin_release_payout_hold',{hold:'text'})
-          action('Aprovar saque','sc_admin_approve_payout',{payout:'text'})
+          if(live&&operating==='production'){
+            await report('Chaves Pix aguardando conferência',()=>read('payout_destinations'),'user_id holder_name pix_key_type pix_key updated_at','Nenhuma chave aguardando.')
+            await report('Fila de saques',()=>read('payout_queue'),'id advertiser_id created_at net_cents status approved_at expected_pay_by destination_status holder_name pix_key_type pix_key transfer_status provider_status message','Nenhum saque.')
+            note('Ordem: conferir a chave, aprovar e enviar. O envio pela Revant Pay exige a função Saques ligada em Provedores e a permissão allow_withdrawals na chave da API.')
+          }
+          both('Verificar Pix','sc_admin_verify_payout_destination',{user_id:'text',approve:'checkbox'},'Registrar a conferência desta chave? Com Aprovar desmarcado, ela é recusada.')
+          both('Reservar valores','sc_admin_hold_payout',{user_id:'text',amount_cents:'number',reason:'text',blocks_all:'checkbox'},'Reservar este valor? Ele deixa de poder ser sacado.')
+          both('Liberar reserva','sc_admin_release_payout_hold',{hold:'text'},'Liberar esta reserva?')
+          both('Aprovar saque','sc_admin_approve_payout',{payout:'text'},'Aprovar este saque? O envio é um passo separado.')
+          produce('Enviar saque pela Revant Pay',viaProvider('payout'),{payout:'text'},'ENVIAR DINHEIRO REAL para a chave Pix verificada deste saque?')
+          produce('Encerrar saque manualmente','sc_admin_resolve_payout',{payout:'text',outcome:{returned:'Devolver à carteira',paid:'Já foi pago fora do sistema',retry:'Não chegou ao provedor: liberar reenvio'},note:'text'},'Confirma que conferiu a situação no painel da Revant Pay? A justificativa fica registrada.')
           const list=el(page,'div')
           const refresh=async({status})=>{
             const rows=await read('payouts_list',status?{status}:{})
@@ -614,6 +665,7 @@ export async function mount(host,client,role,section,refreshAccess){
             cards(list,rows,'id advertiser_id '+payouts)
           }
           list.before(form(page,'Filtrar',{status:{'':'Todos',pending:'Pendentes',paid:'Pagos',failed:'Falhos'}},refresh))
+          if(live){await refresh({});break}
           const simulator=(await read('payment_providers_list')).find(p=>p.id==='simulator')
           const transfers=simulator?.features?.transfer===true&&simulator.health_status!=='down'
           if(!transfers)note('O simulador não habilitou transferências. A criação de repasses está bloqueada.')
@@ -640,10 +692,46 @@ export async function mount(host,client,role,section,refreshAccess){
           heading('Estornos e chargebacks')
           const rows=await read('refunds_and_chargebacks',{since})
           note('Valor solicitado e montante efetivamente recuperado da carteira.')
-          cards(page,rows,'occurred_at kind user_id amount_cents clawed_back_cents status')
+          cards(page,rows,'occurred_at kind id payment_intent_id user_id amount_cents clawed_back_cents status')
+          if(live&&operating==='production'){
+            await report('Pagamentos confirmados no período',async()=>(await read('accounting_entries',{since,limit:200})).filter(r=>r.entry==='payment'),'occurred_at intent_id purpose method user_id amount_cents status','Nenhum pagamento no período.')
+            await report('Pedidos de estorno',()=>read('refund_requests'),'requested_at intent_id user_id amount_cents status reason message','Nenhum pedido.')
+            note('A Revant Pay estorna apenas o valor total. Crédito já gasto pelo cliente não volta para a plataforma e aparece como divergência.')
+            produce('Estornar pagamento',viaProvider('refund'),{intent_id:'text',reason:'text'},'DEVOLVER DINHEIRO REAL ao cliente, no valor total deste pagamento?')
+            note('A defesa de uma contestação é feita no painel da Revant Pay. Registre aqui o resultado.')
+            produce('Registrar resultado de contestação','sc_admin_resolve_chargeback',{chargeback:'text',won:'checkbox',note:'text'},'Registrar o resultado? Contestação vencida devolve ao cliente o crédito recuperado.')
+          }
           break
         }
         case 'Conciliação':
+          if(live&&operating==='production'){
+            await report('Relatório contábil do período',()=>read('accounting_report',{since}),'line item_count amount_cents')
+            note('Recebimentos pela data de confirmação. Líquido considera só as taxas já informadas pelo provedor.')
+            button(page,'Baixar lançamentos (CSV)',async e=>{
+              const b=e.currentTarget
+              b.disabled=true
+              try{
+                const rows=await read('accounting_entries',{since,limit:5000})
+                exportCsv(rows,'occurred_at entry purpose method amount_cents fee_cents net_cents status intent_id reference_id user_id'.split(' '),'secret-company-financeiro-'+since.slice(0,10)+'.csv')
+                b.textContent=rows.length===5000?'Limite de 5.000 linhas: reduza o período':'Baixar lançamentos (CSV)'
+              }catch(e){b.textContent=message(e)}
+              b.disabled=false
+            })
+            const account=el(page,'div')
+            button(page,'Consultar saldo na Revant Pay',async e=>{
+              const b=e.currentTarget
+              b.disabled=true
+              account.replaceChildren()
+              try{
+                const result=await provider('balance',{},owner)
+                if(result.balance)cards(account,[result.balance],'availableCents pendingCents blockedCents')
+                else el(account,'p','Saldo indisponível no provedor.')
+                if(result.statement)cards(account,result.statement,'createdAt type status amountCents','Sem movimentos informados.')
+                else el(account,'p','Extrato indisponível no provedor.')
+              }catch(e){el(account,'p',message(e))}
+              b.disabled=false
+            })
+          }
           await report('Eventos de pagamento recusados',()=>read('payment_incidents',{open:true}),'id kind event_status message provider_reference occurrences last_seen_at','Nenhum evento recusado em aberto.')
           produce('Encerrar evento recusado','sc_admin_resolve_payment_incident',{incident:'text',note:'text'},'Encerrar este evento? A justificativa fica registrada.')
           await report('Divergências atuais',()=>read('financial_reconciliation'),'check_type detail reference_id amount_cents','Sem divergências.')
@@ -652,8 +740,9 @@ export async function mount(host,client,role,section,refreshAccess){
         case 'Emergência':
           if(status){
             cards(page,[status],'suspended reason updated_by updated_at')
-            action(status.suspended?'Retomar operações':'Suspender operações','sc_admin_set_financial_suspension',
-              {reason:'text'},a=>({...a,suspended:!status.suspended}),!lab)
+            const label=status.suspended?'Retomar operações':'Suspender operações',prepare=a=>({...a,suspended:!status.suspended})
+            if(live)produce(label,'sc_admin_set_financial_suspension',{reason:'text'},status.suspended?'Retomar todas as operações financeiras?':'SUSPENDER todas as operações financeiras, inclusive o Pix?',prepare)
+            else action(label,'sc_admin_set_financial_suspension',{reason:'text'},prepare,!lab)
           }
           break
         case 'Provedores': {
@@ -668,7 +757,7 @@ export async function mount(host,client,role,section,refreshAccess){
             const available=operating==='production'&&revant.active===true&&revant.is_default===true&&
               revant.mode==='live'&&charged&&revant.methods?.pix===true&&status?.suspended===false
             note(available?'Pix real habilitado no catálogo.':'Pix real não confirmado como habilitado.')
-            note('A entrada em produção é irreversível. A operação exige staff com MFA e ledger limpo. O controle habilita exclusivamente cobranças Pix da Revant Pay; confirmações pelo webhook permanecem independentes. A consulta direta ao provedor continua sob controle separado.')
+            note('A entrada em produção é irreversível. A operação exige staff com MFA e ledger limpo. Este controle habilita só o Pix; as demais funções têm chave própria abaixo.')
             const controls=el(page,'details')
             el(controls,'summary',available?'Controles de produção':'Ativar Pix real')
             if(!available && status?.suspended===false && ['simulation','production'].includes(operating)){
@@ -695,9 +784,24 @@ export async function mount(host,client,role,section,refreshAccess){
 
           if(revant){
             const querying=revant.features?.query===true
+            heading('Funções da Revant Pay')
             produce(querying?'Desligar consulta de contingência':'Ligar consulta de contingência','sc_admin_set_payment_provider_feature',{},
               querying?'Desligar a consulta? Um webhook perdido deixará o pagamento pendente.':'Ligar a consulta? Ela só lê cobranças pendentes e confirma pagamentos já feitos.',
               ()=>({provider_id:'revant_pay',feature:'query',enabled:!querying}))
+            const toggles=[
+              ['method','boleto','Boleto','Emite boletos a partir de R$ 5,00. Compensação em 1 a 3 dias úteis.'],
+              ['method','card','Cartão','Página segura da Revant Pay, com parcelas e antifraude deles. Exige a consulta de contingência ligada e a liberação de cartão na sua conta.'],
+              ['feature','refund','Estornos','Permite à equipe devolver o valor total de um pagamento.'],
+              ['feature','transfer','Saques','Permite solicitar saques e enviá-los por Pix. Exige allow_withdrawals na chave da API.'],
+              ['feature','charge','Novas cobranças (chave geral)','Vale para Pix, boleto e cartão ao mesmo tempo.']]
+            for(const [kind,key,name,about] of toggles){
+              const on=(kind==='method'?revant.methods:revant.features)?.[key]===true
+              note(name+' • '+(on?'Ligado':'Desligado')+' • '+about)
+              if(key==='card'&&on&&!querying)el(page,'p','Cartão oculto no site enquanto a consulta de contingência estiver desligada.','warning')
+              produce((on?'Desligar ':'Ligar ')+name,'sc_admin_set_payment_provider_'+kind,{},(on?'Desligar ':'Ligar ')+name+'?',
+                ()=>({provider_id:'revant_pay',[kind]:key,enabled:!on}))
+            }
+            note('A Revant Pay não oferece estorno parcial, divisão automática (split) nem recorrência no cartão. A comissão é separada no extrato interno e a renovação é lembrada por avisos.')
             note('A indicação Webhook é informativa. A confirmação assinada é sempre processada, mesmo com a indicação desligada.')
           }
           for(const p of rows){
@@ -821,7 +925,7 @@ export async function mount(host,client,role,section,refreshAccess){
           if(featuredPaid)note('Pagamento do Destaque confirmado. Confira a posição na vitrine em Meus contratos de Destaque. Sem posição atribuída, a exibição continua pendente.')
           if(advertiser){
             await report('Assinatura atual',()=>call('sc_my_plan'),'effective_tier '+plan,'Sem assinatura.')
-            action('Cancelar renovação','sc_cancel_my_plan')
+            both('Cancelar renovação','sc_cancel_my_plan',{},'Cancelar a renovação? O plano continua até o vencimento.')
             const [access]=await call('sc_my_access_status',{},owner)
             if(access?.entitlement_source==='featured')note('Destaque vigente com benefícios Premium incluídos e quotas próprias.')
             try{
@@ -836,7 +940,7 @@ export async function mount(host,client,role,section,refreshAccess){
             await pricing()
           }else{
             await report('Assinatura atual',()=>call('sc_my_plan'),'effective_tier '+plan,'Sem assinatura.')
-            action('Cancelar renovação','sc_cancel_my_plan')
+            both('Cancelar renovação','sc_cancel_my_plan',{},'Cancelar a renovação? O plano continua até o vencimento.')
             await pricing()
             history('Histórico de pagamentos e assinaturas','payments',payments)
           }
@@ -851,6 +955,19 @@ export async function mount(host,client,role,section,refreshAccess){
           history('Histórico de presentes anteriores','sent','created_at price_cents')
           break
         case 'Pagamentos':
+          try{
+            const open=(await mine('charges')).filter(r=>r.status==='pending'&&r.barcode)
+            if(open.length){
+              heading('Boletos em aberto')
+              cards(page,open,'created_at purpose amount_cents barcode')
+              for(const r of open)if(/^https:\/\//.test(r.boleto_url||'')){
+                const a=el(page,'a','Abrir boleto de '+display('amount_cents',r.amount_cents,r),'sc-v4-action')
+                a.href=r.boleto_url
+                a.target='_blank'
+                a.rel='noopener noreferrer'
+              }
+            }
+          }catch{}
           history('Histórico de pagamentos e estornos','payments',payments)
           note('O valor corresponde ao pagamento original. Consulte o extrato para créditos e débitos de estorno.')
           break
