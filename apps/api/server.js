@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { routePayments } from './payments-gateway.mjs';
 import * as revantPay from './providers/revant_pay.mjs';
+import { createEmailNotices } from './email-notices.mjs';
 import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource, TwirpError } from 'livekit-server-sdk';
 
 // Independent service. Do not deploy without HTTPS, rate limits, and provider review.
@@ -1011,6 +1012,8 @@ async function superviseRoom(room){
  const results=await Promise.allSettled(viewers.map(item=>billViewer(room,item.identity)));
  for(const result of results)if(result.status==='rejected')console.error('Secret Live billing enforcement failure',result.reason?.code||result.reason?.status||result.reason?.name);
 }
+const dispatchEmails=createEmailNotices({db,apiKey:process.env.EMAIL_API_KEY,from:process.env.EMAIL_FROM,siteUrl:process.env.SITE_URL||'https://secretcompany.site'});
+if(dispatchEmails)setInterval(()=>dispatchEmails().catch(error=>console.error('email notices',error.code||error.name)),60000).unref();
 let supervising=false;
 async function superviseRooms(){
  if(supervising)return;

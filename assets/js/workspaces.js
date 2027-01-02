@@ -17,12 +17,12 @@ specs.admin.sections.push(['auditoria','Auditoria operacional']);
 const notes={
  favoritos:'Suas listas privadas de perfis favoritos ficarão disponíveis aqui após a integração de dados.',
  busca:'Explore anúncios publicados e verificados no catálogo público.',
- mensagens:'Mensagens privadas serão habilitadas após a implementação do serviço de comunicação e bloqueios.',
+ mensagens:'Suas conversas com acompanhantes.',
  live:'Acesso às salas públicas e solicitações privadas, sujeito à verificação de idade e às permissões.',
  avisos:'Central de notificações e preferências de recebimento.',
  privacidade:'Gerencie sua senha, sessões e preferências de privacidade.',
  suporte:'Canal de suporte e acompanhamento de solicitações.',
- contatos:'Caixa de entrada e preferências de contato. Recurso em preparação.',
+ contatos:'Conversas recebidas dos assinantes.',
  estatisticas:'Indicadores de visualizações e contatos serão exibidos quando houver dados reais.',
  revisoes:'Acompanhe o resultado das revisões e solicitações do seu anúncio.',
  relatorios:'Relatórios operacionais serão exibidos após a integração dos indicadores reais.',
@@ -126,6 +126,42 @@ function select(role,id){
  }
  if(slot&&!slot.hasChildNodes()){const text=document.createElement('p');text.textContent=notes[id]||'Esta seção está preparada para integração com dados e operações reais.';slot.append(text)}
 }
+// Contador ao lado do nome da seção, no menu lateral e no seletor do celular.
+function badge(role,id,count){
+ const root=document.getElementById('scPanel-'+role),label=specs[role].sections.find(section=>section[0]===id)?.[1];
+ if(!root||!label)return;
+ const text=count>0?label+' ('+(count>99?'99+':count)+')':label;
+ const button=root.querySelector('.sc-v4-sidebar button[data-section="'+id+'"]');
+ const option=[...root.querySelector('.sc-section-picker').options].find(item=>item.value===id);
+ if(button)button.textContent=text;
+ if(option)option.textContent=text;
+}
+window.scV4Badge=badge;
+const chatSection=role=>role==='anunciante'?'contatos':'mensagens';
+async function refreshUnread(client,role){
+ const [notices,conversations]=await Promise.all([client.rpc('sc_unread_notification_count'),client.rpc('sc_my_conversations')]);
+ if(document.getElementById('scPanel-'+role)?.classList.contains('auth-hidden'))return;
+ if(!notices.error)badge(role,'avisos',Number(notices.data)||0);
+ if(conversations.error)return;
+ badge(role,chatSection(role),conversations.data.reduce((sum,row)=>sum+Number(row.unread),0));
+ const host=document.querySelector('#scPanel-'+role+' [data-slot="'+chatSection(role)+'"]');
+ let unknown=false;
+ for(const row of conversations.data){
+  const title=host?.querySelector('details[data-conversation="'+row.id+'"] > summary');
+  if(title)threadTitle(title,row);else unknown=true;
+ }
+ return unknown;
+}
+function threadTitle(title,row){
+ const unread=Number(row.unread);
+ title.textContent=title.dataset.name+(row.last_message_at?' · '+new Date(row.last_message_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'')+(unread?' · '+unread+(unread===1?' nova':' novas'):'');
+ title.style.fontWeight=unread?'700':'';
+}
+async function readConversation(client,id,host){
+ const {error}=await client.rpc('sc_mark_conversation_read',{p_conversation_id:id});
+ const role=host.closest('.sc-v4-panel')?.id.replace('scPanel-','');
+ if(!error&&role)await refreshUnread(client,role);
+}
 function move(id,role,section){
  const el=document.getElementById(id),slot=document.querySelector('#scPanel-'+role+' [data-slot="'+section+'"]');
  if(el&&slot)slot.append(el);
@@ -189,7 +225,9 @@ async function loadNotifications(client,user,pref){
  if(!pref.isConnected)return;
  const run=Symbol();pref.noticeRun=run;
  const loading=pref.querySelector('[data-notifications-loading]')||line(pref,'Carregando notificações…');
- const labels={private_gallery_request:'Novo pedido de galeria privada',private_gallery_decision:'Pedido de galeria privada atualizado',message:'Nova mensagem',application_decision:'Cadastro analisado',media_decision:'Mídia analisada',identity_decision:'Verificação analisada',moderation_case_resolution:'Moderação concluída',appeal_decision:'Recurso analisado',support_reply:'Resposta do suporte',live_request_decision:'Solicitação de sala atualizada',listing_status_change:'Anúncio atualizado',report_resolved:'Denúncia analisada'};
+ const role=pref.closest('.sc-v4-panel').id.replace('scPanel-','');
+ const labels={live_request_new:'Novo pedido de sala privada',contribution_received:'Contribuição recebida',campaign_ending:'Seu acesso promocional está terminando',subscription_expiring:'Sua assinatura está perto de vencer',subscription_expired:'Sua assinatura venceu',private_gallery_request:'Novo pedido de galeria privada',private_gallery_decision:'Pedido de galeria privada atualizado',message:'Nova mensagem',application_decision:'Cadastro analisado',media_decision:'Mídia analisada',identity_decision:'Verificação analisada',moderation_case_resolution:'Moderação concluída',appeal_decision:'Recurso analisado',support_reply:'Resposta do suporte',live_request_decision:'Solicitação de sala atualizada',listing_status_change:'Anúncio atualizado',report_resolved:'Denúncia analisada'};
+ const target={message:chatSection(role),live_request_new:'live',live_request_decision:'live',private_gallery_request:'galeria',support_reply:'suporte',contribution_received:'financeiro',campaign_ending:'financeiro',subscription_expiring:'financeiro',subscription_expired:'financeiro',application_decision:'revisoes',media_decision:'galeria',listing_status_change:'revisoes',moderation_case_resolution:'revisoes',appeal_decision:'revisoes',identity_decision:'verificacao'};
  const response=await client.rpc('sc_my_notifications',{p_limit:40,p_offset:0,p_unread_only:false});
  const modern=!response.error&&Array.isArray(response.data)&&response.data.every(item=>item.id&&typeof item.kind==='string');
  const notifications=modern?response:await client.from('sc_subscriber_notifications').select('id,title,body,read_at,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40);
@@ -199,32 +237,56 @@ async function loadNotifications(client,user,pref){
  const list=node(pref,'div');list.dataset.noticeList='';
  if(notifications.error)line(list,'Não foi possível carregar notificações.');
  else if(!notifications.data?.length)line(list,'Nenhuma notificação recebida.');
- else for(const item of notifications.data){
+ else{
+ if(modern&&notifications.data.some(item=>!item.read_at))action(list,'Marcar todas como lidas',async event=>{
+  const button=event.currentTarget;button.disabled=true;
+  const {error}=await client.rpc('sc_mark_all_notifications_read');
+  if(error){button.disabled=false;line(list,'Não foi possível marcar as notificações.').setAttribute('role','alert');return}
+  await Promise.all([loadNotifications(client,user,pref),refreshUnread(client,role)]);
+ });
+ for(const item of notifications.data){
   const card=node(list,'div',null,'sc-v4-listing'),info=node(card,'div');
   node(info,'strong',modern?labels[item.kind]||'Atualização da conta':item.title);
   if(!modern)line(info,item.body);
   if(modern&&item.kind==='private_gallery_request')line(info,'Consulte as solicitações na Galeria.');
   if(modern&&item.kind==='private_gallery_decision')line(info,({accept:'Acesso autorizado',decline:'Pedido recusado',revoke:'Acesso revogado'})[item.payload?.action]||'Consulte a galeria do perfil.');
+  if(modern&&item.payload?.ends_at)line(info,(item.kind==='subscription_expired'?'Venceu em ':'Vence em ')+new Date(item.payload.ends_at).toLocaleDateString('pt-BR'));
   if(item.created_at)line(info,new Date(item.created_at).toLocaleString('pt-BR'));
+  const section=modern&&target[item.kind];
+  if(section&&specs[role].sections.some(entry=>entry[0]===section))action(card,'Abrir',()=>{
+   if(!item.read_at)client.rpc('sc_mark_notification_read',{p_id:item.id}).then(()=>{refreshUnread(client,role);loadNotifications(client,user,pref)});
+   select(role,section);
+  });
   if(!item.read_at)action(card,'Marcar como lida',async event=>{
    const button=event.currentTarget;button.disabled=true;
    const {error}=modern?await client.rpc('sc_mark_notification_read',{p_id:item.id}):
     await client.from('sc_subscriber_notifications').update({read_at:new Date().toISOString()}).eq('id',item.id).eq('user_id',user.id);
-   if(!error)button.remove();
+   if(!error){button.remove();refreshUnread(client,role)}
    else{line(card,'Não foi possível marcar a notificação.');button.disabled=false}
   });
  }
- if(!subscriptions.has(pref))subscriptions.set(pref,subscribeRealtime(client,user,null,null,()=>loadNotifications(client,user,pref)));
+ }
+ if(!subscriptions.has(pref))subscriptions.set(pref,subscribeRealtime(client,user,null,null,async notice=>{
+  loadNotifications(client,user,pref);
+  const id=notice?.kind==='message'&&notice.payload?.conversation_id;
+  const host=document.querySelector('#scPanel-'+role+' [data-slot="'+chatSection(role)+'"]');
+  const open=host?.querySelector('details[open]');
+  if(id&&open?.dataset.conversation===id&&!host.closest('.sc-v4-section').hidden)return readConversation(client,id,open);
+  // Conversa nova: remonta a lista, sem interromper uma conversa aberta.
+  if(await refreshUnread(client,role)&&id&&!open)loadConversations(client,user,host.querySelector('[data-conversations]')||host,role==='anunciante'?'advertiser_id':'subscriber_id');
+ }));
 }
+let channelRun=0;
 function subscribeRealtime(client,user,conversationId,onMessage,onNotification){
  if(!client?.channel||!user)return ()=>{};
+ const run=++channelRun;
  const channels=[];
  if(conversationId){
-  const channel=client.channel('sc-v30-conversation-'+conversationId).on('postgres_changes',{event:'INSERT',schema:'public',table:'sc_conversation_messages',filter:'conversation_id=eq.'+conversationId},payload=>onMessage?.(payload.new));
+  const channel=client.channel('sc-v30-conversation-'+conversationId+'-'+run).on('postgres_changes',{event:'INSERT',schema:'public',table:'sc_conversation_messages',filter:'conversation_id=eq.'+conversationId},payload=>onMessage?.(payload.new));
   channel.subscribe();channels.push(channel);
  }
  if(onNotification){
-  const notice=client.channel('sc-v30-notifications-'+user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'sc_notifications',filter:'user_id=eq.'+user.id},payload=>onNotification?.(payload.new));
+  const notice=client.channel('sc-v30-notifications-'+user.id+'-'+run).on('postgres_changes',{event:'INSERT',schema:'public',table:'sc_notifications',filter:'user_id=eq.'+user.id},payload=>onNotification?.(payload.new));
   notice.subscribe();channels.push(notice);
  }
  return ()=>channels.forEach(channel=>client.removeChannel?.(channel));
@@ -278,10 +340,12 @@ async function loadConversations(client,user,host,ownerColumn){
  const companion=ownerColumn==='advertiser_id';
  const counterpart=companion?'subscriber_id':'advertiser_id';
  const role=companion?'Assinante':'Acompanhante';
- const conversations=await client.from('sc_conversations')
-  .select('id,listing_id,'+counterpart,{count:'exact'})
-  .eq(ownerColumn,user.id).order('created_at',{ascending:false}).limit(40);
+ const result=await client.rpc('sc_my_conversations');
+ const own=(result.data||[]).filter(row=>row[ownerColumn]===user.id);
+ const conversations={error:result.error,data:own,count:result.error?null:own.length};
  host.replaceChildren();
+ host.dataset.conversations='';
+ const requested=window.scOpenConversation;
  if(conversations.error)line(host,'Não foi possível carregar suas conversas.');
  else if(!conversations.data.length)line(host,companion?'Nenhuma conversa recebida.':'Nenhuma conversa iniciada. Abra um anúncio publicado para começar.');
  else{
@@ -291,7 +355,9 @@ async function loadConversations(client,user,host,ownerColumn){
    const thread=document.createElement('details');
    thread.className='sc-v4-thread';
    const title=document.createElement('summary');
-   title.textContent=names.get(conversation.listing_id)||role+' · '+conversation.id.slice(0,8);
+   thread.dataset.conversation=conversation.id;
+   title.dataset.name=names.get(conversation.listing_id)||role+' · '+conversation.id.slice(0,8);
+   threadTitle(title,conversation);
    thread.append(title);
    const body=document.createElement('div');
    thread.append(body);
@@ -300,6 +366,7 @@ async function loadConversations(client,user,host,ownerColumn){
     if(thread.open)loadConversation(client,user,conversation,counterpart,role,body);
     else stopSubscriptions(body);
    });
+   if(requested&&conversation.listing_id===requested&&!companion){window.scOpenConversation=null;thread.open=true}
   }
  }
  return conversations;
@@ -322,10 +389,12 @@ async function loadConversation(client,user,conversation,counterpart,role,host){
   action(host,'Tentar novamente',()=>loadConversation(client,user,conversation,counterpart,role,host));
   return;
  }
+ readConversation(client,conversation.id,host);
  status.textContent=block.data?'Você bloqueou esta conta.':history.data.length?'':'Nenhuma mensagem.';
  for(const msg of history.data.reverse()){
   const item=line(host,(msg.sender_id===user.id?'Você: ':role+': ')+msg.body);
   item.className='sc-v4-message';
+  item.title=new Date(msg.created_at).toLocaleString('pt-BR');
  }
  const feedback=line(host,'');
  feedback.setAttribute('role','status');
@@ -369,6 +438,55 @@ async function loadConversation(client,user,conversation,counterpart,role,host){
   if(reason.length<10){feedback.textContent='Informe pelo menos 10 caracteres para denunciar.';return}
   const {error}=await client.from('sc_conversation_reports').insert({conversation_id:conversation.id,reporter_id:user.id,reason:reason.slice(0,1000)});
   feedback.textContent=error?'Não foi possível registrar a denúncia.':'Denúncia registrada.';
+ });
+}
+// Ações de conta comuns ao assinante e ao acompanhante.
+function accountActions(privacy,client,user,companion){
+ const feedback=node(privacy,'p');feedback.setAttribute('role','status');
+ action(privacy,'Encerrar outras sessões',async()=>{
+  const {error}=await client.auth.signOut({scope:'others'});
+  feedback.textContent=error?'Não foi possível encerrar as outras sessões.':'As sessões em outros aparelhos foram encerradas.';
+ });
+ action(privacy,'Alterar e-mail',async()=>{
+  const email=prompt('Informe o novo e-mail. A troca só vale depois da confirmação pelo link enviado.')?.trim().toLowerCase();
+  if(!email)return;
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){feedback.textContent='Informe um e-mail válido.';return}
+  const {error}=await client.auth.updateUser({email},{emailRedirectTo:location.origin+location.pathname+(companion?'#/acompanhante':'#/assinante')});
+  feedback.textContent=error?'Não foi possível solicitar a troca de e-mail. Tente novamente mais tarde.':'Solicitação enviada. Confirme pelo link recebido por e-mail.';
+ });
+ action(privacy,'Exportar meus dados (JSON)',async event=>{
+  const button=event.currentTarget;button.disabled=true;feedback.textContent='Preparando arquivo…';
+  const owner=companion?'advertiser_id':'subscriber_id';
+  const tables=[['perfil','member_profiles','user_id'],['preferencias','sc_subscriber_preferences','user_id'],['chamados','sc_subscriber_tickets','user_id'],['notificacoes','sc_notifications','user_id'],['conversas','sc_conversations',owner],['mensagens','sc_conversation_messages',null],['solicitacoes_live','sc_live_private_requests',companion?'advertiser_id':'viewer_id'],
+   ...(companion?[['cadastro','advertiser_applications','user_id'],['rascunho','advertiser_drafts','user_id'],['anuncio','sc_public_listings','advertiser_id','id,stage_name,displayed_age,city,state_code,neighborhood,bio,body_type,published,published_at,created_at,updated_at']]:[['favoritos'],['buscas','sc_subscriber_saved_searches','user_id']])];
+  const archive={exported_at:new Date().toISOString(),account:{id:user.id,email:user.email},data:{}},errors=[];
+  for(const [key,table,field,columns='*'] of tables){
+   if(key==='favoritos'){
+    const result=await catalogFavorites(client,user.id);
+    if(result.error)errors.push(key);
+    else archive.data[key]=result.data.map(row=>({listing_id:row.listing_id,created_at:row.favorited_at||row.created_at}));
+    continue;
+   }
+   let query=client.from(table).select(columns);
+   if(field)query=query.eq(field,user.id);
+   else{
+    const ids=(archive.data.conversas||[]).map(row=>row.id);
+    if(!ids.length){archive.data[key]=[];continue}
+    query=query.in('conversation_id',ids);
+   }
+   const {data,error}=await query.limit(1000);
+   if(error)errors.push(key);else archive.data[key]=data||[];
+  }
+  button.disabled=false;
+  if(errors.length){feedback.textContent='Exportação incompleta. Não foi possível carregar: '+errors.join(', ')+'.';return}
+  feedback.textContent='Arquivo gerado.';
+  const url=URL.createObjectURL(new Blob([JSON.stringify(archive,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='secret-company-meus-dados.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ });
+ action(privacy,'Solicitar exclusão da conta',async()=>{
+  if(!confirm('Deseja registrar um pedido de exclusão? A exclusão não é imediata; a equipe avaliará retenções legais e segurança.'))return;
+  const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:'Solicitação de exclusão de conta e dados',message:'Solicito a exclusão da minha conta e dos meus dados pessoais, observadas as obrigações legais de retenção.',source_role:companion?'advertiser':'subscriber'});
+  feedback.textContent=error?'Não foi possível registrar o pedido.':'Pedido registrado. Acompanhe a resposta no suporte.';
  });
 }
 let subscriberLoading=false,subscriberReload=false;
@@ -421,7 +539,7 @@ async function loadSubscriberFeatures(){
  const input=document.createElement('input');input.type='search';input.placeholder='Buscar nome ou cidade';input.setAttribute('aria-label','Buscar anúncios');search.append(input);
  const results=document.createElement('div');search.append(results);
  const {data:published,error:publishedError}=await client.from('sc_public_listings').select('id,stage_name,city,bio,advertiser_id').eq('published',true).order('published_at',{ascending:false}).limit(100);
- const render=()=>{results.replaceChildren();if(publishedError){line(results,'Não foi possível consultar o catálogo.');return}const q=input.value.trim().toLocaleLowerCase('pt-BR');const rows=(published||[]).filter(x=>(x.stage_name+' '+x.city).toLocaleLowerCase('pt-BR').includes(q));if(!rows.length)line(results,'Nenhum anúncio encontrado.');for(const item of rows){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Mensagem',async()=>{const {data:existing,error:lookupError}=await client.from('sc_conversations').select('id').eq('subscriber_id',user.id).eq('listing_id',item.id).maybeSingle();if(lookupError){alert('Não foi possível abrir conversa.');return}if(!existing){const {error}=await client.from('sc_conversations').insert({subscriber_id:user.id,advertiser_id:item.advertiser_id,listing_id:item.id});if(error){alert('Não foi possível iniciar conversa.');return}}await subscriberFeatures();window.scV4Select?.('assinante','mensagens')});favoriteAction(card,item.id,true);results.append(card)}};input.addEventListener('input',render);render();
+ const render=()=>{results.replaceChildren();if(publishedError){line(results,'Não foi possível consultar o catálogo.');return}const q=input.value.trim().toLocaleLowerCase('pt-BR');const rows=(published||[]).filter(x=>(x.stage_name+' '+x.city).toLocaleLowerCase('pt-BR').includes(q));if(!rows.length)line(results,'Nenhum anúncio encontrado.');for(const item of rows){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Mensagem',async()=>{const {data:existing,error:lookupError}=await client.from('sc_conversations').select('id').eq('subscriber_id',user.id).eq('listing_id',item.id).maybeSingle();if(lookupError){alert('Não foi possível abrir conversa.');return}if(!existing){const {error}=await client.from('sc_conversations').insert({subscriber_id:user.id,advertiser_id:item.advertiser_id,listing_id:item.id});if(error){alert('Não foi possível iniciar conversa.');return}}window.scOpenConversation=item.id;await subscriberFeatures();window.scV4Select?.('assinante','mensagens')});favoriteAction(card,item.id,true);results.append(card)}};input.addEventListener('input',render);render();
  const pref=slot('avisos');stopSubscriptions(pref);pref.replaceChildren();const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=!!preferences.data?.notifications_enabled;const label=document.createElement('label');label.append(checkbox,document.createTextNode(' Receber notificações quando disponíveis'));pref.append(label);const feedback=line(pref,'Preferência de notificações da sua conta.');
  feedback.setAttribute('role','status');
  if(preferences.error){
@@ -436,33 +554,8 @@ async function loadSubscriberFeatures(){
  action(search,'Salvar esta busca',async()=>{const query=input.value.trim();if(!query||query.length>120){alert('Digite uma busca de até 120 caracteres.');return}const {error}=await client.from('sc_subscriber_saved_searches').insert({user_id:user.id,query});if(error)alert('Não foi possível salvar.');else subscriberFeatures()});
  await Promise.all([loadNotifications(client,user,pref),loadSupport(client,user,slot('suporte'),'subscriber')]);
  const privacy=slot('privacidade');privacy.replaceChildren();line(privacy,'Sua sessão é protegida pelo sistema de autenticação.');action(privacy,'Alterar senha por e-mail',()=>{location.href='/recuperar-senha.html'});action(privacy,'Encerrar sessão',()=>window.logoutSecretCompany?.());
- action(privacy,'Exportar meus dados (JSON)',async()=>{
-  const tables=[['perfil','member_profiles','user_id'],['preferencias','sc_subscriber_preferences','user_id'],['favoritos','sc_subscriber_favorites','user_id'],['buscas','sc_subscriber_saved_searches','user_id'],['chamados','sc_subscriber_tickets','user_id'],['notificacoes','sc_subscriber_notifications','user_id'],['conversas','sc_conversations','subscriber_id'],['mensagens','sc_conversation_messages',null],['solicitacoes_live','sc_live_private_requests','viewer_id']];
-  const archive={exported_at:new Date().toISOString(),account:{id:user.id,email:user.email},data:{}};
-  const errors=[];
-  for(const [key,table,field] of tables){
-   if(key==='favoritos'){
-    const result=await catalogFavorites(client,user.id);
-    if(result.error)errors.push(key);
-    else archive.data[key]=result.data.map(row=>({listing_id:row.listing_id,created_at:row.favorited_at||row.created_at}));
-    continue;
-   }
-   let query=client.from(table).select('*');
-   if(field)query=query.eq(field,user.id);
-   else{const {data:conversations,error}=await client.from('sc_conversations').select('id').eq('subscriber_id',user.id);if(error){errors.push(key);continue}const ids=(conversations||[]).map(c=>c.id);if(!ids.length){archive.data[key]=[];continue}query=query.in('conversation_id',ids)}
-   const {data,error}=await query.limit(1000);
-   if(error)errors.push(key);else archive.data[key]=data||[];
-  }
-  if(errors.length){alert('Exportação incompleta. Não foi possível carregar: '+errors.join(', '));return}
-  const blob=new Blob([JSON.stringify(archive,null,2)],{type:'application/json'});
-  const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='secret-company-meus-dados.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
- });
- action(privacy,'Solicitar exclusão da conta',async()=>{
-  if(!confirm('Deseja registrar um pedido de exclusão? A exclusão não é imediata; a equipe avaliará retenções legais e segurança.'))return;
-  const {error}=await client.from('sc_subscriber_tickets').insert({user_id:user.id,subject:'Solicitação de exclusão de conta e dados',message:'Solicito a exclusão da minha conta e dos meus dados pessoais, observadas as obrigações legais de retenção.'});
-  alert(error?'Não foi possível registrar o pedido.':'Pedido registrado na Central de Ajuda.');
- });
- const live=slot('live');live.replaceChildren();line(live,'Consulte as transmissões públicas e privadas disponíveis.');action(live,'Abrir Secret Life',()=>{location.hash='#ao-vivo'});const requestList=await client.from('sc_live_private_requests').select('id,status,created_at,requested_minutes').eq('viewer_id',user.id).order('created_at',{ascending:false}).limit(40);if(requestList.error)line(live,'Não foi possível carregar solicitações.');else if(!requestList.data?.length)line(live,'Nenhuma solicitação registrada.');else for(const request of requestList.data)line(live,new Date(request.created_at).toLocaleString('pt-BR')+' · '+request.requested_minutes+' min · '+({pending:'Pendente',accepted:'Aceita',rejected:'Recusada',cancelled:'Cancelada',completed:'Concluída'}[request.status]||request.status));
+ accountActions(privacy,client,user,false);
+ const live=slot('live');live.replaceChildren();line(live,'Consulte as transmissões públicas e privadas disponíveis.');action(live,'Abrir Secret Life',()=>{location.hash='#ao-vivo'});const requestList=await client.from('sc_live_private_requests').select('id,status,created_at,requested_minutes').eq('viewer_id',user.id).order('created_at',{ascending:false}).limit(40);if(requestList.error)line(live,'Não foi possível carregar solicitações.');else if(!requestList.data?.length)line(live,'Nenhuma solicitação registrada.');else for(const request of requestList.data)line(live,new Date(request.created_at).toLocaleString('pt-BR')+' · '+request.requested_minutes+' min · '+({requested:'Aguardando resposta',accepted:'Aceita',declined:'Recusada',cancelled:'Cancelada',completed:'Concluída',expired:'Expirada'}[request.status]||request.status));
  const access=await client.rpc('sc_my_access_status')
  const canChat=access.data?.[0]?.can_use_internal_chat===true
  if(!canChat)slot('mensagens').textContent='Chat interno indisponível.'
@@ -470,6 +563,7 @@ async function loadSubscriberFeatures(){
  const conversationCount=cards.children[1]?.querySelector('strong');
  if(convs.count===0&&!convs.error)cards.children[1].querySelector('small').textContent='Nenhuma conversa aberta';
  if(conversationCount)conversationCount.textContent=convs.error?'—':String(convs.count??0);
+ await refreshUnread(client,'assinante');
 }
 window.scSubscriberRefresh=subscriberFeatures;
 const reviewLabels={draft:'Perfil salvo',submitted:'Enviado para análise',under_review:'Em análise',approved:'Aprovado',rejected:'Rejeitado'};
@@ -537,12 +631,15 @@ async function refreshCompanionOverview(includeOperations=false){
    loadNotifications(client,user,notices),
    loadSupport(client,user,support,'advertiser')
   ]);
+  refreshUnread(client,'anunciante');
+  const privacy=slot('privacidade');
+  if(privacy&&!privacy.querySelector('[data-account]')){const box=node(privacy,'div');box.dataset.account='';accountActions(box,client,user,true)}
   slot('perfil').querySelector('.sc-v30-plan-status')?.remove();
   const planBox=node(slot('perfil'),'div',null,'sc-v30-plan-status');
   const [plan,quota]=await Promise.all([client.rpc('sc_my_plan'),client.rpc('sc_my_media_quota_status')]);
   if(!plan.error){const row=Array.isArray(plan.data)?plan.data[0]:plan.data;if(row)line(planBox,'Plano atual · '+(row.effective_tier||row.tier||'indisponível'));}
   if(!quota.error&&Array.isArray(quota.data))for(const item of quota.data)line(planBox,(item.media_type==='video'?'Vídeos':'Imagens')+' · '+item.used+' de '+(item.max_allowed??'sem limite'));
-  if(!planBox.childElementCount)planBox.textContent='Plano e quota ainda não disponíveis nesta instalação.';
+  if(!planBox.childElementCount)planBox.textContent='Plano e limites de mídia indisponíveis no momento.';
 }
 }
 
@@ -555,6 +652,7 @@ function operationHost(slot,reload){
  slot.append(host);
  return host;
 }
+const auditLabels={published:'Anúncio publicado',unpublished:'Anúncio retirado',room_draft_created:'Sala criada',media_prepared:'Transmissão preparada',media_live:'Transmissão iniciada',room_ended:'Sala encerrada',room_reported:'Sala denunciada',host_absent:'Encerrada por ausência do anfitrião',private_request_accepted:'Sala privada aceita',billing_stopped_insufficient_balance:'Saída por saldo insuficiente'};
 async function loadAdminAudit(){
  const root=document.getElementById('scPanel-admin'),slot=root?.querySelector('[data-slot="auditoria"]'),client=window.scClient;
  if(!slot||!client||root.classList.contains('auth-hidden')||root.querySelector('.sc-v4-layout').classList.contains('auth-hidden'))return;
@@ -565,9 +663,17 @@ async function loadAdminAudit(){
  const [listings,live]=await Promise.all([client.rpc('sc_admin_listing_audit',{p_limit:100}),client.rpc('sc_admin_live_audit_events',{p_limit:100})]);
  if(!loading.isConnected)return;
  slot.replaceChildren();
- if(listings.error&&live.error){line(slot,'Auditoria V30 ainda não disponível nesta instalação.');return}
- if(!listings.error){line(slot,'Auditoria de listagens');for(const item of listings.data||[])line(slot,JSON.stringify(item));}
- if(!live.error){line(slot,'Auditoria Secret Life');for(const item of live.data||[])line(slot,JSON.stringify(item));}
+ if(listings.error&&live.error){line(slot,'Auditoria indisponível no momento. Tente novamente.');return}
+ const ref=id=>id?String(id).slice(0,8):'sistema';
+ const table=(title,result,row)=>{
+  node(slot,'h3',title);
+  if(result.error){line(slot,'Registros indisponíveis no momento.');return}
+  if(!result.data?.length)line(slot,'Nenhum registro.');
+  for(const item of result.data||[])line(slot,row(item));
+ };
+ const when=value=>new Date(value).toLocaleString('pt-BR');
+ table('Anúncios',listings,item=>when(item.created_at)+' · '+(auditLabels[item.action]||item.action)+' · Perfil '+ref(item.advertiser_id)+' · Por '+ref(item.actor_id));
+ table('Secret Life',live,item=>when(item.occurred_at)+' · '+(auditLabels[item.event_type]||item.event_type)+' · Sala '+ref(item.room_id)+' · Por '+ref(item.actor_id));
 }
 
 window.addEventListener('sc:companion-status-changed',()=>refreshCompanionOverview().catch(console.error));
@@ -677,6 +783,7 @@ function show(role){
    if(old)old.replaceWith(old.cloneNode(false));
   }
   root?.querySelector('[data-requests]')?.remove();
+  root?.querySelector('[data-account]')?.remove();
   root?.querySelector('[data-review-summary]')?.remove();
   root?.querySelector('.sc-v30-plan-status')?.remove();
  }
