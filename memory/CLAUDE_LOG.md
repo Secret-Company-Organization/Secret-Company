@@ -2300,3 +2300,7 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Testes**: `tests/custom-domain.test.mjs` 7/7; suítes de pagamento existentes; `pix-checkout.cjs` 9/9 cenários (rede interceptada); Chrome com o Worker em processo (navegação, CORS, SDK LiveKit, recuperação de senha); `wrangler deploy --dry-run`. `checkout-disabled.cjs` falha neste checkout Windows porque o link simbólico `financial-client.js` vira texto; com o arquivo resolvido, passa (frontend idêntico ao publicado, e o Railway serve o arquivo certo).
 - **Não testado**: login, ProntoID, transmissão LiveKit e Pix reais. Revant Pay está em `production` com `charge` ligado desde 02/01: nenhuma chamada de cobrança foi feita.
 - Status: PRONTO PARA REVISÃO DE MAX — nenhum deploy, variável, DNS, Worker, Auth ou dado remoto alterado.
+
+### PR #81 aberto; publicação aguardando (2027-01-02)
+- **Correção da ordem acima**: no passo 1, somar apenas as Redirect URLs (`https://secretcompany.site/**` e, explicitamente, `https://secret-company-web-preview-1b8fc3ac.up.railway.app/**`). A Site URL só muda depois do Worker validado: a raiz ainda responde 404, e a origem Railway pode estar sendo aceita apenas por coincidir com a Site URL atual.
+- Sonda após abrir o PR: Supabase ainda recusa `secretcompany.site`. Sem merge, deploy ou alteração remota. Bloqueios: ajuste do Supabase, revisão do PR e acesso ao Cloudflare.
