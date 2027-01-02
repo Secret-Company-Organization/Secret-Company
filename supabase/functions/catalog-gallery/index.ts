@@ -13,9 +13,13 @@ const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const db = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
  auth: { persistSession: false, autoRefreshToken: false }
 });
-// Only the site's own origin may read this JSON over fetch(); media bytes (img/video src)
+// Only the site's own origins may read this JSON over fetch(); media bytes (img/video src)
 // render cross-origin regardless, same as catalog-cover today, so they need no CORS header.
-const allowedOrigins = new Set(['https://secret-company-web-preview-1b8fc3ac.up.railway.app']);
+const allowedOrigins = new Set([
+ 'https://secretcompany.site',
+ 'https://www.secretcompany.site',
+ 'https://secret-company-web-preview-1b8fc3ac.up.railway.app'
+]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const maxBytes = (mediaType: string) => (mediaType === 'video' ? 100 * 1024 * 1024 : 5 * 1024 * 1024);
 
