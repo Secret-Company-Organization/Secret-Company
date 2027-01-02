@@ -2325,3 +2325,11 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Limites**: sem Pix real. A varredura depende de tráfego na API. Durante suspensão o webhook responde 500 e depende de reentrega ou da consulta. Destaque sem vaga exige ação da equipe. `checkout-disabled.cjs` não rodado (link simbólico no Windows).
 - **Ordem proposta**: (1) aplicar `20270102070000`; (2) PR e deploy da API; (3) ligar `query` no painel (staff + MFA). `refund`, `split` e `transfer` seguem desligadas.
 - Status: AGUARDA MAX. Commit local; push e comentário na issue pendentes.
+
+### Finalização financeira — monitoramento, agendador e painel (2027-01-02)
+- **`20270102080000`**: incidentes de evento recusado (`sc_log_payment_incident`, leitura e encerramento por equipe com MFA), alertas de pagamento sem entrega, Destaque sem posição, assinatura estornada ativa e contingência desligada; corrige prejuízo falso em estorno de assinatura/Destaque; manutenção que expira checkout sem cobrança após 24 h e tenta posicionar Destaque pago.
+- **`20270102090000`**: `pg_cron`/`pg_net`. Manutenção por minuto, GET em `/health` da API só com consulta vencida, avisos de vencimento por hora (a API só os envia com a mídia ligada) e retenção de 7 dias do log do cron.
+- **API**: registra incidentes; `/health` dispara varredura, no máximo a cada 10 s por processo.
+- **Painel** (`financial-panels.js`, `financial-client.mjs`, versão 38-37): ligar/desligar `query`, encerrar incidente e cancelar plano em produção. Antes não havia botão para `query` da Revant Pay.
+- **Testes**: conciliação 30/30 em três rodadas; cliente, gateway, adaptadores e domínio 32/32; `test-revant-admin` OK; Chrome interceptado `pix-checkout` 9/9 e `financial-admin` 3/3; todas as migrations carregadas do zero localmente. O agendador em si não roda no Postgres local (sem as extensões): conferir após aplicar.
+- Autorização de Max para implementar e publicar. Retorno em `docs/rollback-conciliacao-revant.md`. Situação da implantação: tratar diretamente com Max.
