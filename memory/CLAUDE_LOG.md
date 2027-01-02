@@ -2353,3 +2353,19 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Não existe na API da Revant Pay**: split, estorno parcial, disputa de chargeback, cartão recorrente, sandbox. Recorrência: renovação paga pelo titular, com avisos.
 - **Testes, sem dinheiro real**: conciliação e operações 41/41; cliente 18/18; domínio, gateway e adaptadores OK; `test-revant-admin` OK; Chrome com rede interceptada: checkout 11/11 e painel 3/3; 103 migrations do zero sem falha.
 - **Depende da Revant Pay**: liberação de cartão e boleto para a conta e a atividade; `allow_withdrawals` na chave; `external_id` nas cobranças da página hospedada e valor informado em compra parcelada; formato das respostas de saque, saldo e extrato.
+
+### Finalização integral do financeiro — PUBLICADA (#66) (2027-01-02)
+- Supabase: `20270102100000`, `20270102110000` e `20270102120000` aplicadas; 30 funções conferem com o repositório. PR #83 integrado (`261416d`). Railway no mesmo SHA: API `23013990` e site `458e7a3a`, ambos SUCCESS.
+- **Validação em produção, sem cobrança**: `/health` 200; `index.html` e cinco scripts do financeiro idênticos ao merge nos dois endereços; CORS só para as origens permitidas; rotas de cobrança, estorno, saque e saldo sem login 401; webhook sem assinatura ou com assinatura falsa 401; funções internas negadas à chave pública e a usuários comuns; manutenção, varredura e avisos do agendador com sucesso.
+- **Chaves da Revant Pay**: `charge` e `query` ligadas (a consulta foi ligada no painel); `refund`, `transfer`, `split` e `webhook` desligadas. Catálogo público: só Pix. Nenhum estorno, saque ou taxa registrado.
+- **Não testado**: pagamento, estorno e saque reais; respostas reais de saque, saldo e página de cartão; painel com sessão real da equipe.
+- Não rodados: `checkout-disabled.cjs`, `financial-postgres.test.mjs`, `financial-browser.cjs`, `commercial-browser.cjs`, `order26-browser.cjs`.
+- Próximo passo: confirmação da Revant Pay sobre cartão, boleto e saques; depois, ativação de cada chave pela equipe com MFA.
+
+## Secret Live — cobrança automática por minuto e supervisão das salas (#66) (2027-01-02)
+- Ordem de Max para finalizar, publicar e ativar o que for validado. LiveKit é externo ao Railway; `mediaEnabled=true`.
+- **`20270102130000`**: preço congelado na sala (coletiva R$ 3/min, privada R$ 5/min, de `sc_live_modality_rates`), sessão por espectador, `sc_live_bill_viewer` (só `service_role`), fechamento automático ao encerrar e `sc_my_live_billing`. Comissão de `sc_commission_rules` (20%).
+- **Cobrança**: minuto pago adiantado, só com espectador conectado e anfitriã com câmera ou microfone aberto, conforme o servidor de mídia. Repetição, concorrência e reinício da API não cobram duas vezes; intervalo sem API não é cobrado.
+- **API**: aceite do preço exato e saldo para entrar; sem saldo, sai da coletiva ou encerra a privada; anfitriã ausente por 60 s encerra; suspensão financeira encerra salas pagas; identidade e maioridade reconferidas a cada passagem; sala recriada após o fim é removida. Corrigida a falha intermitente ao iniciar a câmera.
+- **Site**: botão de sala coletiva paga, confirmação do preço, consumo e saldo; tarifa e ativação em Comissões e contribuições (equipe com MFA). `live.js` v30, financeiro 38-39.
+- **Testes**: `tests/live-billing-e2e.mjs` 30/30 em 127.0.0.1, com LiveKit real, migrations, API e Chrome com câmera e microfone simulados. Conciliação 41/41; cliente, domínio e gateway 32/32; adaptadores 50/50; `financial-admin` e `pix-checkout` OK.

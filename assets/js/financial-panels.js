@@ -1,11 +1,11 @@
 import {balanceBreakdown,campaign,featured} from './commercial-views.js?v=38-31'
-import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-38'
+import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-39'
 
 const methods={sandbox:'Simulação',pix:'Pix',card:'Cartão',boleto:'Boleto'}
 const tiers={basico:'Básico',premium:'Premium',destaque:'Destaque'}
 const outcomes={succeeded:'Confirmado',failed:'Falhou',refunded:'Estornado',chargeback:'Chargeback'}
 const health={up:'Disponível',down:'Indisponível',unknown:'Sem verificação',degraded:'Instável'}
-const names={open:'Em análise',cancelled:'Contrato cancelado',dismissed:'Contrato mantido',lapsed:'Vencida',public_room:'Pública',private_individual:'Privada individual',public:"Pública",private:"Privada",verified:"Verificado",rejected:"Recusado",simulated:'Simulado',real:'Real',payment_intents_succeeded:'Pagamentos confirmados',
+const names={open:'Em análise',cancelled:'Contrato cancelado',dismissed:'Contrato mantido',lapsed:'Vencida',public_room:'Pública',collective_paid:'Coletiva paga',private_individual:'Privada individual',public:"Pública",private:"Privada",verified:"Verificado",rejected:"Recusado",simulated:'Simulado',real:'Real',payment_intents_succeeded:'Pagamentos confirmados',
   refunds:'Estornos',payouts_net:'Repasses líquidos',...tiers,...outcomes,...health,gratuito:'Gratuito',active:'Ativo',pending:'Pendente',paid:'Pago',
   canceled:'Cancelado',expired:'Vencido',partially_refunded:'Estorno parcial',subscription:'Assinatura',
   topup:'Recarga',wallet_topup:'Recarga',private_call_charge:'Secret Life privado',private_call_payout:'Receita de transmissão',
@@ -435,7 +435,7 @@ export async function mount(host,client,role,section,refreshAccess){
     }
     const rate=()=>report('Tarifas disponíveis por minuto',async()=>{
       const rows=await call('sc_public_live_modality_rates')
-      return rows.filter(r=>r.active&&['public_room','private_individual'].includes(r.modality))
+      return rows.filter(r=>r.active)
     },'modality rate_cents_per_minute')
     const pricing=async()=>{
       heading('Comparar planos')
@@ -602,10 +602,11 @@ export async function mount(host,client,role,section,refreshAccess){
           })
           action('Simular comissão','sc_admin_set_commission_rule',{scope:{gift:'Presentes anteriores',live_minute:'Transmissões',contribution:'Contribuições'},commission_bps:'number',active:'checkbox'})
           produce('Alterar comissão em produção','sc_admin_set_commission_rule',{scope:{gift:'Presentes anteriores',live_minute:'Transmissões',contribution:'Contribuições'},commission_bps:'number',active:'checkbox'},'Alterar a comissão das próximas operações? 1.000 pontos-base = 10%.')
-          heading('Secret Life privado')
-          action('Ajustar tarifa vigente','sc_admin_set_live_modality_rate',{modality:{public_room:'Pública',private_individual:'Privada individual'},rate_cents:'number'},a=>({...a,active:true}))
+          heading('Secret Life por minuto')
+          action('Ajustar tarifa vigente','sc_admin_set_live_modality_rate',{modality:{public_room:'Pública',collective_paid:'Coletiva paga',private_individual:'Privada individual'},rate_cents:'number'},a=>({...a,active:true}))
+          produce('Tarifa e ativação em produção','sc_admin_set_live_modality_rate',{modality:{collective_paid:'Coletiva paga',private_individual:'Privada individual'},rate_cents:'number',active:'checkbox'},'Alterar a cobrança das próximas salas? Salas já abertas mantêm o preço.')
           await rate()
-          note('Somente modalidades já disponíveis. Nenhuma operação real.')
+          note('Aparecem só as modalidades ligadas. Desligar impede novas salas pagas; as abertas seguem até o fim.')
           break
         case 'Canal financeiro':
         case 'Repasses': {

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { routePayments } from './payments-gateway.mjs';
 import * as revantPay from './providers/revant_pay.mjs';
-import { AccessToken, RoomServiceClient, TrackSource, TwirpError } from 'livekit-server-sdk';
+import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource, TwirpError } from 'livekit-server-sdk';
 
 // Independent service. Do not deploy without HTTPS, rate limits, and provider review.
 // Media runs only with a configured LiveKit project.
@@ -729,7 +729,7 @@ async function handleAdminBalance(res, token) {
 }
 const adminFail = (res, error) => send(res, { 42501: 403, 55000: 409, 22023: 400, 23514: 409 }[error.code] ?? 500, { error: error.message, code: error.code });
 // --- end Revant Pay checkout --------------------------------------------------------------------
-const roomFields='id,advertiser_id,mode,status,provider_room_name,media_expires_at';
+const roomFields='id,advertiser_id,mode,status,provider_room_name,media_expires_at,rate_cents_per_minute';
 const activeRoomStates=['draft','scheduled','live'];
 const withMediaRoom=async(id)=>{
  const {data,error}=await db.from('sc_live_rooms').select(roomFields).eq('id',id).maybeSingle();
@@ -802,8 +802,28 @@ async function endRoom(room,actor){
  return true;
 }
 
+// Tarifas vigentes das salas pagas; 0 = modalidade desligada.
+async function liveRates(){
+ const {data,error}=await db.from('sc_live_modality_rates').select('modality,rate_cents_per_minute,active');
+ if(error)throw error;
+ const rate=modality=>{const row=data.find(item=>item.modality===modality);return row?.active?row.rate_cents_per_minute:0};
+ return {collective:rate('collective_paid'),private:rate('private_individual')};
+}
+const reais=cents=>'R$ '+(cents/100).toFixed(2).replace('.',',');
+// Sala paga: exige o aceite do preço exato e saldo para o primeiro minuto. Não cobra: a cobrança só
+// começa quando o servidor de mídia confirma a conexão (superviseRooms).
+async function paidEntryProblem(room,userId,input){
+ if(!room.rate_cents_per_minute)return null;
+ if(input.acceptRateCents!==room.rate_cents_per_minute)return [409,'Esta sala custa '+reais(room.rate_cents_per_minute)+' por minuto. Atualize a página e confirme o valor para entrar.'];
+ const [{data:session,error:sessionError},{data:wallet,error:walletError}]=await Promise.all([
+  db.from('sc_live_billing_sessions').select('paid_until').eq('room_id',room.id).eq('viewer_id',userId).maybeSingle(),
+  db.from('sc_wallet').select('balance_cents').eq('user_id',userId).maybeSingle()]);
+ if(sessionError||walletError)throw sessionError||walletError;
+ if(Date.parse(session?.paid_until)>Date.now()||(wallet?.balance_cents??0)>=room.rate_cents_per_minute)return null;
+ return [402,'Saldo insuficiente. Esta sala custa '+reais(room.rate_cents_per_minute)+' por minuto. Adicione créditos à carteira.'];
+}
 async function publicLiveRooms(){
-  const {data,error}=await db.from('sc_live_rooms').select('id,advertiser_id').eq('mode','public').eq('status','live')
+  const {data,error}=await db.from('sc_live_rooms').select('id,advertiser_id,rate_cents_per_minute').eq('mode','public').eq('status','live')
    .gt('media_expires_at',new Date().toISOString()).order('started_at',{ascending:false}).limit(30);
   if(error)throw error;
   return enrichPublicRooms(data);
@@ -815,7 +835,7 @@ async function enrichPublicRooms(data){
   const byOwner=new Map(listings.data.map(row=>[row.advertiser_id,row]));
   return data.flatMap(row=>{
    const listing=byOwner.get(row.advertiser_id);
-   return listing?[{id:row.id,listingId:listing.id,advertiserId:row.advertiser_id,name:listing.stage_name,city:listing.city,endedAt:row.ended_at??null}]:[];
+   return listing?[{id:row.id,listingId:listing.id,advertiserId:row.advertiser_id,name:listing.stage_name,city:listing.city,endedAt:row.ended_at??null,rateCents:row.rate_cents_per_minute??0}]:[];
   });
 }
 async function publicLiveDirectory(){
@@ -832,7 +852,7 @@ async function publicLiveDirectory(){
   recent.push(room);
   if(recent.length===12)break;
  }
- const publicFields=({listingId,name,city,endedAt})=>({listingId,name,city,endedAt});
+ const publicFields=({listingId,name,city,endedAt,rateCents})=>({listingId,name,city,endedAt,rateCents});
  return {active:active.map(publicFields),recent:recent.map(publicFields)};
 }
 async function handleMedia(req,res,user){
@@ -843,7 +863,7 @@ async function handleMedia(req,res,user){
  }
  if(req.method!=='POST'||!['/v1/live/media/start','/v1/live/media/activate','/v1/live/media/join'].includes(req.url))return fail(res,404,'Not found');
  if(!mediaEnabled)return fail(res,503,'Provedor de transmissão ainda não configurado.');
- const {roomId}=await body(req);
+ const input=await body(req),{roomId}=input;
  if(!uuid(roomId))return fail(res,400,'Invalid room');
  const room=await withMediaRoom(roomId);
  if(!room||!activeRoomStates.includes(room.status))return fail(res,404,'Room unavailable');
@@ -861,7 +881,9 @@ async function handleMedia(req,res,user){
    if(error)throw error;
    if(!data)return fail(res,404,'Room unavailable');
   }
-  return send(res,200,await mintAndTrack(room,user.id,false));
+  const problem=await paidEntryProblem(room,user.id,input);
+  if(problem)return fail(res,...problem);
+  return send(res,200,{...await mintAndTrack(room,user.id,false),rateCents:room.rate_cents_per_minute});
  }
  if(!host)return fail(res,403,'Only the host may publish media');
  if(room.mode==='private'&&!(await verified(privateRequest.viewer_id)))return fail(res,403,'Viewer not eligible');
@@ -873,8 +895,11 @@ async function handleMedia(req,res,user){
  if(req.url==='/v1/live/media/activate'){
   if(!room.provider_room_name||Date.parse(room.media_expires_at)<=Date.now())return fail(res,409,'Room expired');
   if(onAir(room))return send(res,200,{status:'live'});
-  const participants=await provider.listParticipants(room.provider_room_name);
-  if(!participants.some(participant=>participant.identity===user.id&&participant.tracks.some(track=>track.source===TrackSource.CAMERA)))return fail(res,409,'Publish camera before going live');
+  // O servidor de mídia leva um instante para listar a câmera recém-publicada.
+  const cameraPublished=async()=>(await listRoomParticipants(room.provider_room_name)).some(participant=>participant.identity===user.id&&participant.tracks.some(track=>track.source===TrackSource.CAMERA));
+  let published=await cameraPublished();
+  for(let attempt=0;!published&&attempt<8;attempt++){await new Promise(resolve=>setTimeout(resolve,400));published=await cameraPublished()}
+  if(!published)return fail(res,409,'Publish camera before going live');
   const now=Date.now(),minutes=privateRequest?.requested_minutes??60;
   const {data,error}=await db.from('sc_live_rooms').update({status:'live',started_at:new Date(now).toISOString(),media_expires_at:new Date(now+minutes*60000).toISOString()})
    .eq('id',room.id).eq('status',room.status).eq('provider_room_name',room.provider_room_name)
@@ -939,6 +964,81 @@ async function endLapsedHostRooms(){
   }catch(error){console.error('Secret Live lapsed-host end failure',error.code||error.status||error.name)}
  }
 }
+// Supervisão das salas no ar, a partir de quem o servidor de mídia diz estar conectado (nunca do navegador):
+// cobra o minuto de cada espectador, retira quem ficou sem saldo e encerra a sala sem anfitriã.
+const numberFromEnv=(name,fallback)=>Number(process.env[name])||fallback;
+const LIVE_TICK_MS=numberFromEnv('LIVE_TICK_MS',5000),HOST_GRACE_MS=numberFromEnv('LIVE_HOST_GRACE_MS',60000),BILLING_GRACE_MS=numberFromEnv('LIVE_BILLING_GRACE_MS',60000);
+const hostAbsentSince=new Map(),billingFailedSince=new Map();
+const overdue=(map,key,grace)=>{if(!map.has(key))map.set(key,Date.now());return Date.now()-map.get(key)>=grace};
+async function listRoomParticipants(name){
+ try{return await provider.listParticipants(name)}
+ catch(error){if(error instanceof TwirpError&&error.status===404)return [];throw error}
+}
+async function removeViewer(room,identity){
+ try{await provider.removeParticipant(room.provider_room_name,identity)}
+ catch(error){if(!(error instanceof TwirpError&&error.status===404))throw error}
+}
+async function billViewer(room,viewerId){
+ const key=room.id+':'+viewerId;
+ const {data,error}=await db.rpc('sc_live_bill_viewer',{p_room:room.id,p_viewer:viewerId});
+ const status=error?'error':data?.[0]?.status;
+ if(status==='charged'||status==='paid'||status==='free'){billingFailedSince.delete(key);return}
+ if(status==='error'){
+  // Falha passageira não derruba ninguém; persistente encerra, para não transmitir sem cobrar.
+  console.error('Secret Live billing failure',error.code);
+  if(!overdue(billingFailedSince,key,BILLING_GRACE_MS))return;
+ }
+ billingFailedSince.delete(key);
+ if(status==='closed')return;
+ await audit(room.id,viewerId,'billing_stopped_'+status);
+ if(room.mode==='private'||status==='suspended')await endRoom(room,room.advertiser_id);
+ else await removeViewer(room,viewerId);
+}
+async function superviseRoom(room){
+ const participants=(await listRoomParticipants(room.provider_room_name)).filter(item=>item.state!==ParticipantInfo_State.DISCONNECTED);
+ const host=participants.find(item=>item.identity===room.advertiser_id);
+ if(!host){
+  if(overdue(hostAbsentSince,room.id,HOST_GRACE_MS)){
+   hostAbsentSince.delete(room.id);
+   if(await endRoom(room,room.advertiser_id))await audit(room.id,room.advertiser_id,'host_absent');
+  }
+  return;
+ }
+ hostAbsentSince.delete(room.id);
+ // Sem câmera nem microfone abertos não há transmissão a cobrar.
+ if(!room.rate_cents_per_minute||!host.tracks.some(track=>!track.muted))return;
+ const viewers=participants.filter(item=>item.identity!==room.advertiser_id&&item.state===ParticipantInfo_State.ACTIVE&&uuid(item.identity));
+ const results=await Promise.allSettled(viewers.map(item=>billViewer(room,item.identity)));
+ for(const result of results)if(result.status==='rejected')console.error('Secret Live billing enforcement failure',result.reason?.code||result.reason?.status||result.reason?.name);
+}
+let supervising=false;
+async function superviseRooms(){
+ if(supervising)return;
+ supervising=true;
+ try{
+  const {data,error}=await db.from('sc_live_rooms').select(roomFields).eq('status','live').not('provider_room_name','is',null)
+   .gt('media_expires_at',new Date().toISOString()).limit(200);
+  if(error)throw error;
+  const open=new Set(data.map(room=>room.id));
+  for(const key of hostAbsentSince.keys())if(!open.has(key))hostAbsentSince.delete(key);
+  for(const key of billingFailedSince.keys())if(!open.has(key.slice(0,36)))billingFailedSince.delete(key);
+  const results=await Promise.allSettled(data.map(superviseRoom));
+  for(const result of results)if(result.status==='rejected')console.error('Secret Live supervision failure',result.reason?.code||result.reason?.status||result.reason?.name);
+ }finally{supervising=false}
+}
+// Um acesso ainda válido pode recriar no servidor de mídia uma sala já encerrada aqui: ela é removida.
+let mediaServerSeen=false;
+async function removeEndedProviderRooms(){
+ const rooms=await provider.listRooms();
+ if(!mediaServerSeen){mediaServerSeen=true;console.log('Secret Live media server reachable')}
+ const ids=rooms.map(room=>room.name).filter(name=>name.startsWith('sc-')&&uuid(name.slice(3))).map(name=>name.slice(3));
+ if(!ids.length)return;
+ const {data,error}=await db.from('sc_live_rooms').select('id').in('id',ids).in('status',['ended','blocked']);
+ if(error)throw error;
+ for(const room of data)await deleteProviderRoom('sc-'+room.id);
+}
+if(mediaEnabled)setInterval(()=>superviseRooms().catch(error=>console.error('Secret Live supervision',error.code||error.name)),LIVE_TICK_MS).unref();
+if(mediaEnabled)setInterval(()=>removeEndedProviderRooms().catch(error=>console.error('Secret Live ended rooms',error.code||error.status||error.name)),15000).unref();
 if(mediaEnabled)setInterval(()=>endLapsedHostRooms().catch(error=>console.error('Secret Live lapsed sweep',error.code||error.name)),15000).unref();
 if(mediaEnabled)setInterval(()=>db.rpc('sc_dispatch_subscription_notices').then(({error})=>{if(error)console.error('notice dispatch',error.code)}),3600000).unref();
 if(mediaEnabled)setInterval(()=>expireMediaRooms().catch(error=>console.error('Secret Live expiration',error.code||error.name)),15000).unref();
@@ -1002,7 +1102,7 @@ http.createServer(async (req,res) => {
   if(req.url.startsWith('/v1/live/media/'))return await handleMedia(req,res,user);
   if(req.url.startsWith('/v1/verification/prontoid/'))return await handleProntoid(req,res,user);
   if (req.url === '/v1/live/eligibility' && req.method === 'GET') {
-   return send(res,200,{identityVerified:await verified(user.id),canHost:await advertiserEligible(user.id),mediaEnabled});
+   return send(res,200,{identityVerified:await verified(user.id),canHost:await advertiserEligible(user.id),mediaEnabled,rates:await liveRates()});
   }
   if (req.url === '/v1/live/private-requests' && req.method === 'POST') {
    if (!(await verified(user.id))) return fail(res,403,'Adult identity verification required');
@@ -1016,25 +1116,35 @@ http.createServer(async (req,res) => {
    if(!listing)return fail(res,404,'Este anúncio não está mais publicado. Abra novamente o perfil pela vitrine.');
    if(listing.advertiser_id===user.id)return fail(res,409,'Use outra conta verificada para solicitar uma sala privada neste perfil.');
    if (!(await advertiserEligible(listing.advertiser_id))) return fail(res,403,'Advertiser not eligible');
-   const {data,error} = await db.from('sc_live_private_requests').insert({advertiser_id:listing.advertiser_id,viewer_id:user.id,requested_minutes:minutes}).select('id,status,created_at').single();
+   const {private:rate}=await liveRates();
+   if(rate&&input.acceptRateCents!==rate)return fail(res,409,'A sala privada custa '+reais(rate)+' por minuto. Atualize a página e confirme o valor para solicitar.');
+   if(rate){
+    const {data:wallet,error:walletError}=await db.from('sc_wallet').select('balance_cents').eq('user_id',user.id).maybeSingle();
+    if(walletError)throw walletError;
+    if((wallet?.balance_cents??0)<rate)return fail(res,402,'Saldo insuficiente. A sala privada custa '+reais(rate)+' por minuto. Adicione créditos à carteira.');
+   }
+   const {data,error} = await db.from('sc_live_private_requests').insert({advertiser_id:listing.advertiser_id,viewer_id:user.id,requested_minutes:minutes,rate_cents_per_minute:rate}).select('id,status,created_at').single();
    if(error) throw error;
    return send(res,201,data);
   }
   if (req.url === '/v1/live/rooms/public' && req.method === 'POST') {
    if (!(await advertiserEligible(user.id))) return fail(res,403,'Advertiser not eligible');
-   const {data,error} = await db.from('sc_live_rooms').insert({advertiser_id:user.id,mode:'public',status:'draft'}).select('id,mode,status').single();
+   const {paid}=await body(req);
+   // O banco define o preço da coletiva; sem tarifa ligada, a criação é recusada (55000).
+   const {data,error} = await db.from('sc_live_rooms').insert({advertiser_id:user.id,mode:'public',status:'draft',billing_modality:paid===true?'collective_paid':'free'}).select('id,mode,status,rate_cents_per_minute').single();
+   if(error?.code === '55000') return fail(res,409,'A sala coletiva paga está desativada no momento.');
    if(error?.code === '23505') return fail(res,409,'Existing open room');
    if(error) throw error;
    await db.from('sc_live_audit_events').insert({room_id:data.id,actor_id:user.id,event_type:'room_draft_created'});
    return send(res,201,{...data,mediaEnabled});
   }
   if (req.url === '/v1/live/private-requests/inbox' && req.method === 'GET') {
-   const {data,error}=await db.from('sc_live_private_requests').select('id,viewer_id,status,requested_minutes,created_at,room_id').eq('advertiser_id',user.id).order('created_at',{ascending:false}).limit(30);
+   const {data,error}=await db.from('sc_live_private_requests').select('id,viewer_id,status,requested_minutes,created_at,room_id,rate_cents_per_minute').eq('advertiser_id',user.id).order('created_at',{ascending:false}).limit(30);
    if(error) throw error;
    return send(res,200,{requests:data});
   }
   if (req.url === '/v1/live/private-requests/mine' && req.method === 'GET') {
-   const {data,error}=await db.from('sc_live_private_requests').select('id,advertiser_id,status,requested_minutes,created_at,room_id').eq('viewer_id',user.id).order('created_at',{ascending:false}).limit(30);
+   const {data,error}=await db.from('sc_live_private_requests').select('id,advertiser_id,status,requested_minutes,created_at,room_id,rate_cents_per_minute').eq('viewer_id',user.id).order('created_at',{ascending:false}).limit(30);
    if(error) throw error;
    const ids=data.filter(request=>request.status==='accepted'&&request.room_id).map(request=>request.room_id);
    const liveIds=new Set();
@@ -1060,7 +1170,7 @@ http.createServer(async (req,res) => {
    return send(res,200,{requestId:result.request_id,status:result.request_status,roomId:result.room_id,mediaEnabled});
   }
   if (req.url === '/v1/live/rooms/mine' && req.method === 'GET') {
-   const {data,error}=await db.from('sc_live_rooms').select('id,mode,status,created_at,started_at,ended_at,media_expires_at').eq('advertiser_id',user.id).order('created_at',{ascending:false}).limit(30);
+   const {data,error}=await db.from('sc_live_rooms').select('id,mode,status,created_at,started_at,ended_at,media_expires_at,rate_cents_per_minute').eq('advertiser_id',user.id).order('created_at',{ascending:false}).limit(30);
    if(error) throw error;
    return send(res,200,{rooms:data});
   }
