@@ -287,3 +287,16 @@
  border-color:var(--sc-home-secondary-border);
  filter:brightness(1.12);
 }
+
+/* #88 — identidade visual: selo verificado azul-marinho, sem alterar os destaques. */
+body .sc-card-verified,
+:is(#home,#scPublicListings,#scLiveExplorer) .sc-card-verified {
+ background:#002366;color:#fff;border-color:#002366;
+}
+:is(#home,#scPublicListings,#scLiveExplorer) .sc-card-verified::after {
+ border-color:#fff;
+}
+body .sc-profile-verified,
+body .sc-profile-trust .sc-profile-verified {
+ background-color:#002366;color:#fff;
+}
