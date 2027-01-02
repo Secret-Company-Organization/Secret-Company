@@ -222,13 +222,13 @@ export function buildTransferRequest({ amountCents, pixKey, pixKeyType, external
 // do cliente indefinidamente se a Revant Pay não responder. Corpo de erro não-OK é repassado no
 // campo providerError do Error lançado, para quem chamar decidir o código HTTP a devolver, sem
 // nunca vazar a apiKey (ela nunca entra no corpo/():s log — só no header enviado).
-async function request(apiKey, { method, path, headers = {}, body }) {
+async function request(apiKey, { method, path, headers = {}, body, timeoutMs = 15000 }) {
   if (!apiKey) throw new Error(`revant_pay: apiKey not provided (required for a real ${method} ${path} call)`);
   const res = await fetch(`${baseUrl}${path}`, {
     method,
     headers: { ...headers, 'x-api-key': apiKey },
     body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await res.text();
   let json = null;
@@ -254,9 +254,9 @@ export async function createCharge(apiKey, params) {
 }
 
 // GET /v1/charges/{id} — consulta o status real de uma cobrança já criada.
-export async function getChargeStatus(apiKey, providerReference) {
+export async function getChargeStatus(apiKey, providerReference, { timeoutMs } = {}) {
   const { method, path } = buildStatusRequest(providerReference);
-  const json = await request(apiKey, { method, path });
+  const json = await request(apiKey, { method, path, timeoutMs });
   return parseChargeResponse(json);
 }
 

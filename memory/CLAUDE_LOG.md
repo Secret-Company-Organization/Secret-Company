@@ -2312,3 +2312,16 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - Validação em produção: três origens 200 e demais 403; rotas Pix/ProntoID/Live sem login 401; webhook sem assinatura 401; galeria sem login 401; gateway `api.` 200; site Railway 200. Nenhuma chamada de cobrança autenticada.
 - **Bloqueio**: Cloudflare sem acesso (conector ausente, wrangler sem login). Raiz segue 404 e `www` 403. Como a Site URL já é a raiz, um link de e-mail com destino fora da lista cai nesse 404 até o Worker ser publicado.
 - Próximo passo: login no Cloudflare; conferir o que atende a raiz e as rotas do gateway; publicar `apps/web-edge`.
+
+### Domínio no ar (2027-01-02)
+- Conferido: raiz 200, `www` 308 para a raiz, `api.` 200. O bloqueio do Cloudflare acima está encerrado.
+
+## Conciliação financeira da Revant Pay — revisão e consulta de contingência: PREPARADO, sem publicação (#66) (2027-01-02)
+- **Permissão corrigida em produção** (autorização expressa de Max, só para este item): `20270102060000` restringe `sc_process_payment_webhook_event` ao service_role (versão remota `20270102053530`). Zero intenções, eventos e ledger na conferência.
+- **Flag `webhook`**: nenhum código a lê. Freios reais: assinatura HMAC, suspensão financeira e modo de operação. Recomendação: mantê-la informativa.
+- **`20270102070000` (NÃO aplicada)**: pagamento após expiração, estorno antes da confirmação, referência não gravada, sinalização de Destaque pago sem vaga/contrato (`metadata.fulfillment_review`) e `sc_claim_payment_reconciliation` (20 s por cobrança, 5 min após 30 tentativas, 1 h após 60; 40/min no total; exige `query` ligada, modo production e sem suspensão).
+- **API**: timeout de 8 s, pausa de 60 s em 429/5xx, varredura de até 3 pendências por vez.
+- **Testes, sem dinheiro real**: `tests/revant-reconciliation.test.mjs` 25/25 em três rodadas seguidas; suítes de domínio, gateway, adaptadores e cliente financeiro 31/31; `pix-checkout.cjs` 9/9; simulador conferido para carteira, assinatura e Destaque.
+- **Limites**: sem Pix real. A varredura depende de tráfego na API. Durante suspensão o webhook responde 500 e depende de reentrega ou da consulta. Destaque sem vaga exige ação da equipe. `checkout-disabled.cjs` não rodado (link simbólico no Windows).
+- **Ordem proposta**: (1) aplicar `20270102070000`; (2) PR e deploy da API; (3) ligar `query` no painel (staff + MFA). `refund`, `split` e `transfer` seguem desligadas.
+- Status: AGUARDA MAX. Commit local; push e comentário na issue pendentes.
