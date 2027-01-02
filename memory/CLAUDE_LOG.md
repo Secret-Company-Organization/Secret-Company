@@ -2400,3 +2400,9 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - Servidor web: `nginx.conf` com cabeçalhos de segurança; páginas HTML deixam de ficar 4 h em cache.
 - Testes: ponta a ponta local 48/48 (inclui `reconnect` e `legal`); unidade 37/37; regras da migration; `financial-admin`, `pix-checkout`, `checkout-disabled`, `commercial-browser`, `order26-browser`. `financial-browser.cjs` já falhava antes: os dados simulados não cobrem as consultas atuais; `financial-admin.cjs` cobre o painel. No Windows, os testes de navegador que leem `financial-client.js` precisam do link simbólico real (rodar a partir de `git archive`).
 - Pendências externas: razão social, CNPJ e encarregado de dados; revisão jurídica; provedor de e-mail; teste real com duas contas verificadas.
+
+### Preparação para lançamento — PUBLICADA (#66) (2027-01-02)
+- Migration `20270102150000` aplicada; oito funções e políticas conferem com o teste local. PR #86 integrado (`c39d171`); API `08ee7c7c` e site `07646d39`, ambos SUCCESS. Arquivos idênticos nos dois endereços; canal público e filas recusam uso indevido; páginas sem erro nem estouro em 390 e 1280 px.
+- Em seguida: ícone do site e rótulo do cadastro.
+- Cloudflare ainda entrega as páginas com cache de 4 h no navegador (Browser Cache TTL da zona): mudar para "Respect Existing Headers".
+- Destaque gratuito de Mjunior (#40) e perfis demonstrativos devem ser revistos na abertura. Site com `noindex` até lá.
