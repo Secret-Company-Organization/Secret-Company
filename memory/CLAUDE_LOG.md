@@ -2383,3 +2383,9 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Secret Live**: na sala privada, o convidado pode ligar câmera e microfone (começam desligados); espectador pode denunciar; situações em português.
 - **E-mails**: `apps/api/email-notices.mjs`, desligado até existirem `EMAIL_API_KEY` e `EMAIL_FROM`. Textos neutros. Os e-mails de cadastro e senha continuam no Supabase Auth.
 - **Testes**, só em 127.0.0.1: `live-billing-e2e.mjs` por cenário 39/39 (novo cenário `community`; o trecho final de suspensão financeira não foi repetido); permissões da migration OK; unidade 36/36; `financial-admin` e `pix-checkout` OK.
+
+### Finalização das pendências — PUBLICADA (#66) (2027-01-02)
+- Migration `20270102140000` aplicada; 12 funções conferem com o repositório. PR #85 integrado (`1c5940f`). Railway: API `02d737f0` e site `8806cf32`, ambos SUCCESS no mesmo SHA.
+- Produção: site idêntico ao merge nos dois endereços; quatro páginas públicas abertas no Chrome em 390 e 1280 px, sem erro; rotas de live e denúncia sem login 401.
+- Não testado em produção: painéis com sessão real, tempo real entre duas contas, sala privada com câmeras reais e envio de e-mails.
+- Depende de Max ou Roxane: provedor de e-mail (`EMAIL_API_KEY`, `EMAIL_FROM` e SMTP do Supabase Auth); tarifas pagas da live com MFA; Revant Pay para cartão, boleto e saques; proteção de senha vazada no Supabase; rodapé que ainda diz "versão de demonstração".
