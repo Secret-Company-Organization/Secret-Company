@@ -100,3 +100,7 @@
 .sc-live-guest video{width:min(100%,260px);border-radius:12px;background:#000}
 .sc-live-stage .sc-live-self{position:absolute;z-index:1;right:10px;top:10px;width:clamp(84px,24%,140px);border-radius:10px;background:#000;transform:scaleX(-1)}
 .sc-live-stage .sc-live-self[hidden]{display:none}
+
+.sc-legal-links{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px}
+.sc-legal-links a{display:inline-flex;align-items:center;min-height:32px;text-decoration:underline;text-underline-offset:.2em}
+#authTermsLabel a{color:#e9c98b}

@@ -2383,3 +2383,20 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Secret Live**: na sala privada, o convidado pode ligar câmera e microfone (começam desligados); espectador pode denunciar; situações em português.
 - **E-mails**: `apps/api/email-notices.mjs`, desligado até existirem `EMAIL_API_KEY` e `EMAIL_FROM`. Textos neutros. Os e-mails de cadastro e senha continuam no Supabase Auth.
 - **Testes**, só em 127.0.0.1: `live-billing-e2e.mjs` por cenário 39/39 (novo cenário `community`; o trecho final de suspensão financeira não foi repetido); permissões da migration OK; unidade 36/36; `financial-admin` e `pix-checkout` OK.
+
+### Finalização das pendências — PUBLICADA (#66) (2027-01-02)
+- Migration `20270102140000` aplicada; 12 funções conferem com o repositório. PR #85 integrado (`1c5940f`). Railway: API `02d737f0` e site `8806cf32`, ambos SUCCESS no mesmo SHA.
+- Produção: site idêntico ao merge nos dois endereços; quatro páginas públicas abertas no Chrome em 390 e 1280 px, sem erro; rotas de live e denúncia sem login 401.
+- Não testado em produção: painéis com sessão real, tempo real entre duas contas, sala privada com câmeras reais e envio de e-mails.
+- Depende de Max ou Roxane: provedor de e-mail (`EMAIL_API_KEY`, `EMAIL_FROM` e SMTP do Supabase Auth); tarifas pagas da live com MFA; Revant Pay para cartão, boleto e saques; proteção de senha vazada no Supabase; rodapé que ainda diz "versão de demonstração".
+
+## 2027-01-02 — Preparação para lançamento (#66)
+- Status: PRONTO PARA INTEGRAÇÃO. Branch `dev/claude-backend`.
+- Site: `termos.html`, `privacidade.html`, `denuncia.html` (formulário sem conta, com protocolo), rodapé definitivo, aviso de perfis demonstrativos também nos cartões da vitrine e da busca. Cadastro exige aceite dos termos; contas antigas aceitam pelo painel.
+- Painéis: fila "Denúncias e pedidos pelo site" com alerta; preferência de e-mail também para acompanhantes; aceites na exportação de dados.
+- Live: aviso de queda e de retomada da conexão para anfitrião e espectador.
+- E-mail: `EMAIL_PROVIDER` aceita resend, brevo ou sendgrid; passo a passo em `docs/email-setup.md`. Continua desligado até haver chave.
+- Banco: migration `20270102150000` (aceites, canal público com limite por origem, visualizações anônimas limitadas, dez funções fechadas a visitantes, políticas repetidas, índices).
+- Servidor web: `nginx.conf` com cabeçalhos de segurança; páginas HTML deixam de ficar 4 h em cache.
+- Testes: ponta a ponta local 48/48 (inclui `reconnect` e `legal`); unidade 37/37; regras da migration; `financial-admin`, `pix-checkout`, `checkout-disabled`, `commercial-browser`, `order26-browser`. `financial-browser.cjs` já falhava antes: os dados simulados não cobrem as consultas atuais; `financial-admin.cjs` cobre o painel. No Windows, os testes de navegador que leem `financial-client.js` precisam do link simbólico real (rodar a partir de `git archive`).
+- Pendências externas: razão social, CNPJ e encarregado de dados; revisão jurídica; provedor de e-mail; teste real com duas contas verificadas.

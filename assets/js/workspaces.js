@@ -441,6 +441,40 @@ async function loadConversation(client,user,conversation,counterpart,role,host){
  });
 }
 // Ações de conta comuns ao assinante e ao acompanhante.
+// Quem criou a conta antes dos termos em vigor aceita pelo painel; o uso não é interrompido.
+async function termsNotice(client,user,home){
+ const version=window.scTermsVersion;
+ const {data,error}=await client.from('sc_terms_acceptances').select('version').eq('user_id',user.id).eq('version',version).maybeSingle();
+ if(error||data||!home.isConnected)return;
+ home.querySelector('[data-terms]')?.remove();
+ const box=document.createElement('div');box.dataset.terms='';box.className='sc-overview-box';
+ const text=node(box,'p','Leia e aceite os ');
+ const link=(href,label)=>{const a=node(text,'a',label);a.href=href;a.target='_blank';a.rel='noopener'};
+ link('/termos.html','Termos de Uso');text.append(' e a ');link('/privacidade.html','Política de Privacidade');text.append('.');
+ action(box,'Li e aceito',async event=>{
+  const button=event.currentTarget;button.disabled=true;
+  const {error}=await client.rpc('sc_accept_terms',{p_version:version});
+  if(error){button.disabled=false;line(box,'Não foi possível registrar o aceite. Tente novamente.').setAttribute('role','alert');return}
+  box.replaceChildren();line(box,'Aceite registrado.').setAttribute('role','status');
+ });
+ home.prepend(box);
+}
+// Mesma preferência do assinante: vale para os avisos opcionais por e-mail.
+async function noticePreference(client,user,box){
+ const {data,error}=await client.from('sc_subscriber_preferences').select('notifications_enabled').eq('user_id',user.id).maybeSingle();
+ const label=node(box,'label'),checkbox=node(label,'input');checkbox.type='checkbox';
+ // Sem linha gravada, os avisos opcionais são enviados.
+ checkbox.checked=data?.notifications_enabled!==false;checkbox.disabled=!!error;
+ label.append(' Receber avisos opcionais por e-mail');
+ const feedback=line(box,error?'Não foi possível carregar a preferência.':'Avisos sobre o plano e sobre análises da conta são sempre enviados.');feedback.setAttribute('role','status');
+ checkbox.onchange=async()=>{
+  checkbox.disabled=true;
+  const {error}=await client.from('sc_subscriber_preferences').upsert({user_id:user.id,notifications_enabled:checkbox.checked,updated_at:new Date().toISOString()},{onConflict:'user_id'});
+  checkbox.disabled=false;
+  if(error)checkbox.checked=!checkbox.checked;
+  feedback.textContent=error?'Não foi possível salvar.':'Preferência salva.';
+ };
+}
 function accountActions(privacy,client,user,companion){
  const feedback=node(privacy,'p');feedback.setAttribute('role','status');
  action(privacy,'Encerrar outras sessões',async()=>{
@@ -457,7 +491,7 @@ function accountActions(privacy,client,user,companion){
  action(privacy,'Exportar meus dados (JSON)',async event=>{
   const button=event.currentTarget;button.disabled=true;feedback.textContent='Preparando arquivo…';
   const owner=companion?'advertiser_id':'subscriber_id';
-  const tables=[['perfil','member_profiles','user_id'],['preferencias','sc_subscriber_preferences','user_id'],['chamados','sc_subscriber_tickets','user_id'],['notificacoes','sc_notifications','user_id'],['conversas','sc_conversations',owner],['mensagens','sc_conversation_messages',null],['solicitacoes_live','sc_live_private_requests',companion?'advertiser_id':'viewer_id'],
+  const tables=[['perfil','member_profiles','user_id'],['preferencias','sc_subscriber_preferences','user_id'],['chamados','sc_subscriber_tickets','user_id'],['notificacoes','sc_notifications','user_id'],['aceites_dos_termos','sc_terms_acceptances','user_id'],['conversas','sc_conversations',owner],['mensagens','sc_conversation_messages',null],['solicitacoes_live','sc_live_private_requests',companion?'advertiser_id':'viewer_id'],
    ...(companion?[['cadastro','advertiser_applications','user_id'],['rascunho','advertiser_drafts','user_id'],['anuncio','sc_public_listings','advertiser_id','id,stage_name,displayed_age,city,state_code,neighborhood,bio,body_type,published,published_at,created_at,updated_at']]:[['favoritos'],['buscas','sc_subscriber_saved_searches','user_id']])];
   const archive={exported_at:new Date().toISOString(),account:{id:user.id,email:user.email},data:{}},errors=[];
   for(const [key,table,field,columns='*'] of tables){
@@ -524,6 +558,7 @@ async function loadSubscriberFeatures(){
   ['Solicitações',requests.error?'—':requests.data.length,'Secret Life']
  ]);
  action(home,'Atualizar',subscriberFeatures).classList.add('sc-refresh-panel');
+ termsNotice(client,user,home);
  const fav=slot('favoritos');fav.replaceChildren();
  if(favorites.error)line(fav,'Não foi possível carregar favoritos.');
  else if(!favorites.data?.length)line(fav,'Você ainda não salvou perfis favoritos.');
@@ -540,7 +575,7 @@ async function loadSubscriberFeatures(){
  const results=document.createElement('div');search.append(results);
  const {data:published,error:publishedError}=await client.from('sc_public_listings').select('id,stage_name,city,bio,advertiser_id').eq('published',true).order('published_at',{ascending:false}).limit(100);
  const render=()=>{results.replaceChildren();if(publishedError){line(results,'Não foi possível consultar o catálogo.');return}const q=input.value.trim().toLocaleLowerCase('pt-BR');const rows=(published||[]).filter(x=>(x.stage_name+' '+x.city).toLocaleLowerCase('pt-BR').includes(q));if(!rows.length)line(results,'Nenhum anúncio encontrado.');for(const item of rows){const card=document.createElement('div');card.className='sc-v4-listing';const a=document.createElement('a');a.href='#/perfil/'+item.id;a.textContent=item.stage_name+' · '+(item.city||'');card.append(a);action(card,'Mensagem',async()=>{const {data:existing,error:lookupError}=await client.from('sc_conversations').select('id').eq('subscriber_id',user.id).eq('listing_id',item.id).maybeSingle();if(lookupError){alert('Não foi possível abrir conversa.');return}if(!existing){const {error}=await client.from('sc_conversations').insert({subscriber_id:user.id,advertiser_id:item.advertiser_id,listing_id:item.id});if(error){alert('Não foi possível iniciar conversa.');return}}window.scOpenConversation=item.id;await subscriberFeatures();window.scV4Select?.('assinante','mensagens')});favoriteAction(card,item.id,true);results.append(card)}};input.addEventListener('input',render);render();
- const pref=slot('avisos');stopSubscriptions(pref);pref.replaceChildren();const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=!!preferences.data?.notifications_enabled;const label=document.createElement('label');label.append(checkbox,document.createTextNode(' Receber notificações quando disponíveis'));pref.append(label);const feedback=line(pref,'Preferência de notificações da sua conta.');
+ const pref=slot('avisos');stopSubscriptions(pref);pref.replaceChildren();const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=preferences.data?.notifications_enabled!==false;const label=document.createElement('label');label.append(checkbox,document.createTextNode(' Receber notificações quando disponíveis'));pref.append(label);const feedback=line(pref,'Preferência de notificações da sua conta.');
  feedback.setAttribute('role','status');
  if(preferences.error){
   checkbox.disabled=true;
@@ -596,6 +631,7 @@ async function refreshCompanionOverview(includeOperations=false){
   ['Cadastro',enrollment,'Cadastro do profissional'],['Perfil',profile,'Seu anúncio'],
   ['Identidade',verification,'Verificação'],['Vitrine',listing,'Visibilidade do anúncio']
  ]);
+ termsNotice(client,user,home);
  const review=slot('revisoes');
  review.querySelector('[data-review-summary]')?.remove();
  const summary=document.createElement('div');
@@ -633,7 +669,7 @@ async function refreshCompanionOverview(includeOperations=false){
   ]);
   refreshUnread(client,'anunciante');
   const privacy=slot('privacidade');
-  if(privacy&&!privacy.querySelector('[data-account]')){const box=node(privacy,'div');box.dataset.account='';accountActions(box,client,user,true)}
+  if(privacy&&!privacy.querySelector('[data-account]')){const box=node(privacy,'div');box.dataset.account='';accountActions(box,client,user,true);noticePreference(client,user,box)}
   slot('perfil').querySelector('.sc-v30-plan-status')?.remove();
   const planBox=node(slot('perfil'),'div',null,'sc-v30-plan-status');
   const [plan,quota]=await Promise.all([client.rpc('sc_my_plan'),client.rpc('sc_my_media_quota_status')]);

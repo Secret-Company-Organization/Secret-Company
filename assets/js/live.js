@@ -107,6 +107,10 @@ async function connectMedia(endpoint,roomId,output,message,{host=false,rate=0}={
   const node=nodes.get(track);
   if(node){track.detach(node);node.remove();nodes.delete(track)}
  });
+ // Queda curta de rede: o LiveKit refaz a conexão sozinho; a cobrança segue as regras do servidor.
+ const report=text=>{if(connectedRoom===room)for(const target of new Set([message,host?stageFeedback:viewerStatus]))target.textContent=text};
+ for(const event of [sdk.RoomEvent.SignalReconnecting,sdk.RoomEvent.Reconnecting])room.on(event,()=>report('Conexão instável. Reconectando…'));
+ room.on(sdk.RoomEvent.Reconnected,()=>report('Conexão restabelecida.'));
  room.on(sdk.RoomEvent.Disconnected,()=>{
   for(const [track,node] of nodes){track.detach(node);node.remove()}
   nodes.clear();

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Denúncias e dados pessoais | Secret Company</title>
+<link rel="stylesheet" href="/assets/css/navigation-actions.css?v=3"><link rel="stylesheet" href="/assets/css/brand.css?v=1"><link rel="stylesheet" href="/assets/css/legal.css?v=1"></head>
+<body><main class="legal"><img class="sc-brand-logo" src="/assets/images/secret-company-logo.webp" width="1200" height="375" alt="Secret Company">
+<a class="sc-nav-action" href="/">Voltar</a>
+<h1>Denúncias e dados pessoais</h1>
+<p>Use este formulário para denunciar um conteúdo ou exercer direitos sobre seus dados. Não é preciso ter conta. O e-mail é opcional nas denúncias e obrigatório nos pedidos sobre dados pessoais.</p>
+<p class="legal-note"><strong>Há risco imediato?</strong> Ligue 190 (Polícia Militar). Para violência ou exploração de crianças e adolescentes, ligue 100. Para violência contra a mulher, ligue 180.</p>
+<form id="reportForm">
+<label for="kind">Assunto</label>
+<select id="kind" required>
+<option value="">Selecione</option>
+<option value="minor_safety">Suspeita de menor de idade</option>
+<option value="exploitation">Exploração, coação ou tráfico de pessoas</option>
+<option value="non_consensual">Minha imagem foi usada sem autorização</option>
+<option value="impersonation">Perfil falso ou golpe</option>
+<option value="data_protection">Direitos sobre meus dados pessoais (LGPD)</option>
+<option value="copyright">Direitos autorais</option>
+<option value="other">Outro assunto</option>
+</select>
+<label for="target">Endereço ou nome do perfil (opcional)</label>
+<input id="target" maxlength="300" autocomplete="off">
+<label for="description">O que aconteceu?</label>
+<textarea id="description" minlength="20" maxlength="3000" required aria-describedby="descriptionHint"></textarea>
+<small id="descriptionHint">De 20 a 3.000 caracteres. Não envie senhas, documentos ou imagens íntimas.</small>
+<label for="email" id="emailLabel">Seu e-mail para resposta (opcional)</label>
+<input id="email" type="email" maxlength="254" autocomplete="email">
+<button id="send" type="submit">Enviar</button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<p><small>Usamos estes dados só para apurar o caso e responder. Veja a <a href="/privacidade.html">Política de Privacidade</a>.</small></p>
+<nav aria-label="Páginas legais"><a href="/">Página inicial</a><a href="/termos.html">Termos de Uso</a><a href="/privacidade.html">Política de Privacidade</a></nav></main><script src="/assets/js/public-report.js?v=1"></script></body></html>
