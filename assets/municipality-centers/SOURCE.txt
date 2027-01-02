@@ -1,0 +1,1 @@
+Municipal reference coordinates from https://github.com/kelvins/municipios-brasileiros (csv/municipios.csv). Coordinates represent each municipality's reference point. No profile or subscriber coordinates are stored in these files.

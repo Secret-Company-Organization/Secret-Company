@@ -1,0 +1,11 @@
+# Worker do frontend. Nome próprio: nunca publicar sobre o gateway da API/webhooks.
+name = "secret-company-frontend"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+routes = [
+ { pattern = "secretcompany.site", custom_domain = true },
+ { pattern = "www.secretcompany.site", custom_domain = true }
+]
