@@ -2282,3 +2282,11 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Nada foi ativado além das migrations em si**: nenhuma credencial real lida/pedida/armazenada; nenhum preço/comissão/LiveKit/ProntoID/saque/layout tocado; nenhum merge/deploy feito por este agente.
 - **Codex liberado**: confirmação publicada na issue #66 (e referenciada no PR #78) de que as 5 migrations estão em produção, as travas financeiras seguem intactas, e o Codex está livre para concluir o merge conjunto e o deploy no Railway — conforme runbook, Fase 1 (integração/smoke test) e a decisão de merge/deploy continuam exclusivas do Codex/Max, fora do escopo deste agente.
 - Status: CONCLUÍDO — implantação das 5 migrations pendentes da Ordem 35 em produção, travas financeiras confirmadas intactas, Codex liberado para merge/deploy. Nenhuma nova ordem de desenvolvimento aberta.
+
+## Domínio secretcompany.site → frontend Railway — BLOQUEADO, nada alterado em remoto (2027-01-02)
+- Pedido de Max: vincular `secretcompany.site` e `www` ao serviço `secret-company-web` via Cloudflare, sem contratar serviços e preservando Workers, API, webhooks e Revant Pay.
+- **Railway**: tentativa de cadastrar os dois domínios (porta 80, ambiente `preview`) recusada: "You have reached the limit for custom domains per service on your plan". Os dois serviços têm zero domínios próprios. Nenhum upgrade feito.
+- **Cloudflare**: conector não autorizado nesta sessão; sem wrangler/token local. Nenhum registro DNS, Worker ou regra lido pelo painel ou alterado.
+- **Estado público**: NS já no Cloudflare. Raiz: HTTPS válido, 404 vazio. `www`: 403, erro Cloudflare 1034 (Edge IP Restricted). `api`: 200, `secret-company-gateway` ready. Frontend no endereço Railway: 200.
+- **Pendência de código para o novo domínio**: a API (`CORS_ORIGIN`, valor único) responde 403 às origens `secretcompany.site` e `www` (testado em `/health`); `catalog-gallery` só libera a origem Railway; `routes.js` restringe o painel de desenvolvimento à origem Railway. Lista de redirecionamento do Supabase Auth não verificada.
+- Status: BLOQUEADO — depende de Max (limite do Railway e acesso ao Cloudflare).
