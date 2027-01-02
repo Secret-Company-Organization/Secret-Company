@@ -2353,3 +2353,11 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Não existe na API da Revant Pay**: split, estorno parcial, disputa de chargeback, cartão recorrente, sandbox. Recorrência: renovação paga pelo titular, com avisos.
 - **Testes, sem dinheiro real**: conciliação e operações 41/41; cliente 18/18; domínio, gateway e adaptadores OK; `test-revant-admin` OK; Chrome com rede interceptada: checkout 11/11 e painel 3/3; 103 migrations do zero sem falha.
 - **Depende da Revant Pay**: liberação de cartão e boleto para a conta e a atividade; `allow_withdrawals` na chave; `external_id` nas cobranças da página hospedada e valor informado em compra parcelada; formato das respostas de saque, saldo e extrato.
+
+### Finalização integral do financeiro — PUBLICADA (#66) (2027-01-02)
+- Supabase: `20270102100000`, `20270102110000` e `20270102120000` aplicadas; 30 funções conferem com o repositório. PR #83 integrado (`261416d`). Railway no mesmo SHA: API `23013990` e site `458e7a3a`, ambos SUCCESS.
+- **Validação em produção, sem cobrança**: `/health` 200; `index.html` e cinco scripts do financeiro idênticos ao merge nos dois endereços; CORS só para as origens permitidas; rotas de cobrança, estorno, saque e saldo sem login 401; webhook sem assinatura ou com assinatura falsa 401; funções internas negadas à chave pública e a usuários comuns; manutenção, varredura e avisos do agendador com sucesso.
+- **Chaves da Revant Pay**: `charge` e `query` ligadas (a consulta foi ligada no painel); `refund`, `transfer`, `split` e `webhook` desligadas. Catálogo público: só Pix. Nenhum estorno, saque ou taxa registrado.
+- **Não testado**: pagamento, estorno e saque reais; respostas reais de saque, saldo e página de cartão; painel com sessão real da equipe.
+- Não rodados: `checkout-disabled.cjs`, `financial-postgres.test.mjs`, `financial-browser.cjs`, `commercial-browser.cjs`, `order26-browser.cjs`.
+- Próximo passo: confirmação da Revant Pay sobre cartão, boleto e saques; depois, ativação de cada chave pela equipe com MFA.
