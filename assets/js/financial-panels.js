@@ -1,5 +1,5 @@
 import {balanceBreakdown,campaign,featured} from './commercial-views.js?v=38-31'
-import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-36'
+import {createFinancialClient,FinancialError,local} from './financial-client.js?v=38-37'
 
 const methods={sandbox:'Simulação',pix:'Pix',card:'Cartão',boleto:'Boleto'}
 const tiers={basico:'Básico',premium:'Premium',destaque:'Destaque'}
@@ -34,6 +34,7 @@ const labels={
   outcome:'Resultado',expires_at:'Vigência até',immediate:'Imediato',since:'Desde',expired:'Assinaturas',gift_slug:'Presente'
 }
 Object.assign(labels,{
+  incident:'ID do incidente',message:'Motivo da recusa',occurrences:'Ocorrências',last_seen_at:'Última ocorrência',event_status:'Evento',
   review:'ID da conciliação',decision:'Decisão',account_state:'Assinatura',pending_payout:'Saque pendente',blocked:'Bloqueado',requested_at:'Solicitado em',
   provider_name:'Provedor do saque',fee_cents:'Custo',day:'Data',year:'Ano',source:'Fonte',contract_id:'Contrato',
   cumulative_cents:'Estorno acumulado',rules_active:'Regras ativas',rate_cents:'Tarifa por minuto',modality:'Modalidade',enabled:'Ativa',starts_at:'Início',ends_at:'Fim',capacity_per_uf:'Limite por UF',state:'UF',
@@ -148,7 +149,7 @@ export async function mount(host,client,role,section,refreshAccess){
   const recovery=role==='regularizacao'
   const admin=role==='admin', advertiser=role==='anunciante'
   const lab=local(client)&&['127.0.0.1','[::1]'].includes(location.hostname)
-  const {call,mine,revantAdmin}=createFinancialClient(client,{isolatedSimulator:lab})
+  const {call,mine,revantAdmin,operate}=createFinancialClient(client,{isolatedSimulator:lab})
   const read=(key,args)=>call('sc_admin_'+key,args)
   host.replaceChildren()
   const banner=el(host,'div',null,'fin-banner')
@@ -210,6 +211,18 @@ export async function mount(host,client,role,section,refreshAccess){
         receipt.role='status'
         main.prepend(receipt)
       },blocked)
+    }
+    // Operação real: exige produção, HTTPS e confirmação. Staff e MFA são conferidos no servidor.
+    const produce=(label,fn,fields,ask,prepare=x=>x)=>{
+      if(lab||local(client)||location.protocol!=='https:'||operating!=='production')return
+      const box=el(page,'details')
+      el(box,'summary',label)
+      form(box,label,fields,async args=>{
+        if(!confirm(ask))return
+        await operate(fn,prepare(args),owner)
+        if(page.isConnected)await open(title)
+        return 'Concluído.'
+      })
     }
     const report=async (label,load,keys,empty,metrics)=>{
       heading(label)
@@ -425,6 +438,7 @@ export async function mount(host,client,role,section,refreshAccess){
           action('Conceder ou alterar','sc_admin_set_advertiser_tier',{user_id:'text',tier:tiers,expires_at:'datetime-local',auto_renew:'checkbox'})
           action('Renovar','sc_admin_renew_advertiser_plan',{user_id:'text',period_days:'number'})
           action('Cancelar','sc_admin_cancel_advertiser_plan',{user_id:'text',immediate:'checkbox'})
+          produce('Cancelar plano em produção','sc_admin_cancel_advertiser_plan',{user_id:'text',immediate:'checkbox'},'Cancelar o plano deste titular? Com Imediato marcado, o acesso termina agora.')
           action('Simular preço e vigência','sc_admin_set_pricing',{tier:tiers,period_days:'number',price_cents:'number',currency:{BRL:'BRL'},active:'checkbox'})
           await refresh({})
           await pricing()
@@ -630,6 +644,8 @@ export async function mount(host,client,role,section,refreshAccess){
           break
         }
         case 'Conciliação':
+          await report('Eventos de pagamento recusados',()=>read('payment_incidents',{open:true}),'id kind event_status message provider_reference occurrences last_seen_at','Nenhum evento recusado em aberto.')
+          produce('Encerrar evento recusado','sc_admin_resolve_payment_incident',{incident:'text',note:'text'},'Encerrar este evento? A justificativa fica registrada.')
           await report('Divergências atuais',()=>read('financial_reconciliation'),'check_type detail reference_id amount_cents','Sem divergências.')
           await report('Auditoria do período',()=>read('financial_audit_log',{since}),'occurred_at actor action user_id amount_cents reference_type reference_id')
           break
@@ -677,6 +693,13 @@ export async function mount(host,client,role,section,refreshAccess){
             }
           }
 
+          if(revant){
+            const querying=revant.features?.query===true
+            produce(querying?'Desligar consulta de contingência':'Ligar consulta de contingência','sc_admin_set_payment_provider_feature',{},
+              querying?'Desligar a consulta? Um webhook perdido deixará o pagamento pendente.':'Ligar a consulta? Ela só lê cobranças pendentes e confirma pagamentos já feitos.',
+              ()=>({provider_id:'revant_pay',feature:'query',enabled:!querying}))
+            note('A indicação Webhook é informativa. A confirmação assinada é sempre processada, mesmo com a indicação desligada.')
+          }
           for(const p of rows){
             heading(p.label+(p.is_default?' • Principal':''))
             if(p.health_status==='down')el(page,'p','Indisponível • Novas cobranças bloqueadas.','critical')
