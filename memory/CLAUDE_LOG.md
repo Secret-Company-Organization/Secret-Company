@@ -2333,3 +2333,13 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Painel** (`financial-panels.js`, `financial-client.mjs`, versão 38-37): ligar/desligar `query`, encerrar incidente e cancelar plano em produção. Antes não havia botão para `query` da Revant Pay.
 - **Testes**: conciliação 30/30 em três rodadas; cliente, gateway, adaptadores e domínio 32/32; `test-revant-admin` OK; Chrome interceptado `pix-checkout` 9/9 e `financial-admin` 3/3; todas as migrations carregadas do zero localmente. O agendador em si não roda no Postgres local (sem as extensões): conferir após aplicar.
 - Autorização de Max para implementar e publicar. Retorno em `docs/rollback-conciliacao-revant.md`. Situação da implantação: tratar diretamente com Max.
+
+### Conciliação Revant Pay — PUBLICADA (#66) (2027-01-02)
+- Autorização expressa de Max para migrations, merge e deploy. Repositório mantido público e Pix mantido ligado, por decisão de Max. Registros neste repositório são públicos: não descrever falhas ainda abertas.
+- Supabase: `20270102070000`, `20270102080000` e `20270102090000` aplicadas. As 11 funções conferem com o repositório (comparação sem comentários e espaços). Permissões conferidas: processamento e reserva só para `service_role`.
+- PR #82 integrado (`241cbc3`). Railway no mesmo SHA: API `b2c8eaef` e site `ee27f90c`, ambos SUCCESS. Os deploys automáticos ficaram em NEEDS_APPROVAL; publicados pelo conector com o SHA exato.
+- **Validação em produção, sem cobrança**: site idêntico ao merge nos dois endereços; origens permitidas 200 e demais 403; rotas de pagamento sem login 401; webhook sem assinatura ou com assinatura falsa 401; RPCs internas negadas à chave pública.
+- **Benefícios**: transação sintética desfeita por completo confirmou carteira, assinatura, repetição, pagamento após expiração, estorno antecipado, checkout abandonado e Destaque sem perfil (marcado para revisão). Nenhum resíduo.
+- **Agendador**: 4 tarefas ativas; manutenção e varredura executando por minuto com sucesso; chamada do banco a `/health` com 200.
+- Revant Pay: só `charge` ligada. `query` aguarda equipe com MFA em Provedores. `refund`, `split` e `transfer` desligadas.
+- **Limites**: nenhum Pix real pago. A consulta real ao provedor só pode ser observada com `query` ligada e uma cobrança pendente. Painel autenticado testado com rede interceptada, não com sessão real.
