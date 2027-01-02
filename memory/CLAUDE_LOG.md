@@ -2343,3 +2343,13 @@ Autorização de Max recebida (condicionada a confirmar `preview` como produçã
 - **Agendador**: 4 tarefas ativas; manutenção e varredura executando por minuto com sucesso; chamada do banco a `/health` com 200.
 - Revant Pay: só `charge` ligada. `query` aguarda equipe com MFA em Provedores. `refund`, `split` e `transfer` desligadas.
 - **Limites**: nenhum Pix real pago. A consulta real ao provedor só pode ser observada com `query` ligada e uma cobrança pendente. Painel autenticado testado com rede interceptada, não com sessão real.
+
+## Finalização integral do financeiro — implementação (#66) (2027-01-02)
+- Ordem de Max para implementar e publicar o que a Revant Pay suporta. Tudo novo nasce desligado; cada função tem chave própria em Provedores (equipe com MFA), sem mudar código.
+- **`20270102100000`**: estorno total, saque pelo provedor (reserva única, devolução única à carteira, decisão manual com justificativa), desfecho de chargeback e filas para a equipe. **`20270102110000`**: meio travado por compra, boleto, cartão na página hospedada, taxas por pagamento. **`20270102120000`**: relatório contábil, lançamentos, alertas e avisos de renovação de 3 e 1 dia.
+- **API**: `method` em `/charges` e `/featured`; `/v1/payments/admin/{refund,payout,balance}`. Estorno e saque nunca são reenviados sozinhos: resposta perdida é conferida no provedor. Evento de pagamento guardado sem dados do pagador.
+- **Painel**: chaves individuais, fila de saques, estornos, contestações, relatório com CSV, saldo do provedor, suspensão de emergência, comissão e termos de saque em produção. Checkout com escolha do meio. Acompanhante cadastra chave Pix e solicita saque.
+- **Cartão**: número e CVV nunca passam pelo site nem pela API.
+- **Não existe na API da Revant Pay**: split, estorno parcial, disputa de chargeback, cartão recorrente, sandbox. Recorrência: renovação paga pelo titular, com avisos.
+- **Testes, sem dinheiro real**: conciliação e operações 41/41; cliente 18/18; domínio, gateway e adaptadores OK; `test-revant-admin` OK; Chrome com rede interceptada: checkout 11/11 e painel 3/3; 103 migrations do zero sem falha.
+- **Depende da Revant Pay**: liberação de cartão e boleto para a conta e a atividade; `allow_withdrawals` na chave; `external_id` nas cobranças da página hospedada e valor informado em compra parcelada; formato das respostas de saque, saldo e extrato.

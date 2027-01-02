@@ -207,7 +207,7 @@ test('Ordem 31 • checkout bloqueado informa indisponibilidade sem repetir a op
   assert.equal(s.calls.length,3)
 })
 
-test('operações de produção: só consulta da Revant Pay, incidentes e plano, com equipe, MFA e HTTPS',async()=>{
+test('operações de produção: só a lista permitida, com equipe, MFA e HTTPS',async()=>{
   const feature='sc_admin_set_payment_provider_feature', on={provider_id:'revant_pay',feature:'query',enabled:true}
   const make=(o={})=>{
     const state={level:'aal2',staff:true,url:'https://example.invalid',calls:[],...o}
@@ -223,9 +223,12 @@ test('operações de produção: só consulta da Revant Pay, incidentes e plano,
   const s=make()
   await s.operate(feature,on,id)
   assert.deepEqual(s.calls,[{name:feature,args:{p_provider_id:'revant_pay',p_feature:'query',p_enabled:true}}])
-  for(const blocked of ['charge','webhook','refund','split','transfer'])
+  for(const blocked of ['webhook','split'])
     await assert.rejects(s.operate(feature,{...on,feature:blocked},id),{code:'22023'})
   await assert.rejects(s.operate(feature,{...on,provider_id:'outro'},id),{code:'22023'})
+  for(const method of ['pix','sandbox'])await assert.rejects(s.operate('sc_admin_set_payment_provider_method',{provider_id:'revant_pay',method,enabled:true},id),{code:'22023'})
+  await assert.rejects(s.operate('sc_admin_resolve_payout',{payout:id,outcome:'succeeded',note:'abc'},id),{code:'22023'})
+  await assert.rejects(s.operate('sc_my_request_payout',{},id),{code:'22023'})
   for(const name of ['sc_admin_wallet_topup','sc_admin_create_payout','sc_admin_set_operating_mode'])
     await assert.rejects(s.operate(name,{},id),{code:'DISABLED'})
   await assert.rejects(s.operate(feature,on,'outro'),{code:'SESSION'})
@@ -233,5 +236,28 @@ test('operações de produção: só consulta da Revant Pay, incidentes e plano,
   for(const [o,code] of [[{level:'aal1'},'MFA'],[{staff:false},'42501'],[{url:'http://127.0.0.1:1'},'DISABLED']]){
     const x=make(o);await assert.rejects(x.operate(feature,on,id),{code});assert.equal(x.calls.length,0)
   }
+  const own=make({level:'aal1',staff:false});await own.operate('sc_my_request_payout',{amount_cents:15000},id)
+  assert.deepEqual(own.calls,[{name:'sc_my_request_payout',args:{p_amount_cents:15000}}])
   await assert.rejects(make({reply:{error:{code:'XX000'}}}).operate(feature,on,id),{code:'UNCERTAIN'})
+})
+
+test('estorno e saque: exigem MFA e sessão, não saem do laboratório e falha de rede é incerta',async()=>{
+  const original=globalThis.fetch,sent=[]
+  const make=(level='aal2',url='https://example.invalid')=>createFinancialClient({supabaseUrl:url,auth:{getUser:async()=>({data:{user:{id}}}),
+    getSession:async()=>({data:{session:{access_token:'t',user:{id}}}}),mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:level}})}},
+    rpc:async()=>({data:true})}).provider
+  try{
+    globalThis.fetch=async(url,o)=>{sent.push([url,JSON.parse(o.body)]);return {ok:true,json:async()=>({status:'submitted'})}}
+    assert.equal((await make()('refund',{intent_id:id,reason:'Pedido'},id)).status,'submitted')
+    assert.match(sent[0][0],/\/v1\/payments\/admin\/refund$/);assert.deepEqual(sent[0][1],{intentId:id,reason:'Pedido'})
+    await assert.rejects(make('aal1')('payout',{payout:id},id),{code:'MFA'})
+    await assert.rejects(make('aal2','http://127.0.0.1:1')('payout',{payout:id},id),{code:'DISABLED'})
+    await assert.rejects(make()('payout',{payout:'x'},id),{code:'22023'})
+    await assert.rejects(make()('outro',{},id),{code:'DISABLED'})
+    assert.equal(sent.length,1)
+    globalThis.fetch=async()=>{throw Error('rede')}
+    await assert.rejects(make()('payout',{payout:id},id),{code:'UNCERTAIN'})
+    globalThis.fetch=async()=>({ok:false,status:409,json:async()=>({code:'55000'})})
+    await assert.rejects(make()('payout',{payout:id},id),{code:'55000'})
+  }finally{globalThis.fetch=original}
 })

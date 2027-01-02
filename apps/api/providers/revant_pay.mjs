@@ -1,4 +1,4 @@
-import { callBlocked, hmacSha256Hex, constantTimeHexEqual, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from './contract.mjs';
+import { hmacSha256Hex, constantTimeHexEqual, WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from './contract.mjs';
 
 // Revant Pay (#66, Ordem 33/34) — Max escolheu este provedor e registrou REVANT_PAY_API_KEY no
 // Railway (secret-live-api, deploy SUCCESS). Documentação pública localizada e lida verbatim em
@@ -15,9 +15,8 @@ import { callBlocked, hmacSha256Hex, constantTimeHexEqual, WEBHOOK_TIMESTAMP_TOL
 // sc_private.sc_require_financial_system_active() (suspensão de emergência), operating_mode
 // (nasce 'simulation', só muda para 'production' com staff+MFA+confirmação+ledger limpo — Ordem
 // 22) e sc_payment_provider_features.charge (nasce false — Ordem 15). Sem os três ligados,
-// nenhuma rota de server.js chega a invocar estas funções. createTransfer (saque) continua
-// chamando callBlocked(): fora do escopo de "criação/consulta/confirmação de Pix" da Ordem 34, e
-// a Ordem 33 já havia decidido não habilitar saque real sem validar esse contrato à parte.
+// nenhuma rota de server.js chega a invocar estas funções. Estorno e saque seguem a
+// mesma regra, cada um com a própria feature ('refund', 'transfer'), também desligada por padrão.
 // Nenhuma credencial é lida por este arquivo: a API key é sempre recebida como argumento
 // explícito (apiKey), nunca de process.env — quem a lê do ambiente é server.js, no mesmo padrão
 // já usado para SUPABASE_SERVICE_ROLE_KEY — mantendo este adaptador puro e testável sem segredo
@@ -51,6 +50,8 @@ const reaisToCents = (reais) => Math.round(Number(reais) * 100);
 // mesmo campo — uma inconsistência interna da documentação do fornecedor entre duas seções.
 // Usamos o valor confirmado em dois lugares (3) em vez do valor isolado (5), e registramos a
 // divergência aqui em vez de escondê-la.
+const httpsUrl = (value) => { try { return new URL(value).protocol === 'https:' ? value : null; } catch { return null; } };
+
 const MIN_PIX_CENTS = 300;
 // Acima de R$ 1.000,00 o CPF do cliente é obrigatório (confirmado, llms-full.txt §3/§4).
 const CPF_REQUIRED_ABOVE_CENTS = 100_000;
@@ -107,7 +108,49 @@ export function parseChargeResponse(json) {
     qrCodeImageDataUri: json?.pix?.qr_code_url ?? null,
     qrCodeImageBase64: json?.pix?.qr_code_base64 ?? null,
     expiresAt: json?.pix?.expires_at ?? null,
+    method: json?.method ?? null,
+    boletoUrl: httpsUrl(json?.boleto?.boleto_url) ?? httpsUrl(json?.boleto?.invoice_url),
+    boletoBarcode: json?.boleto?.barcode ?? null,
+    boletoDueAt: json?.boleto?.due_at ?? null,
     raw: json,
+  };
+}
+
+// POST /v1/charges/boleto — confirmado. Nome, e-mail e CPF/CNPJ são obrigatórios; mínimo R$ 5,00.
+const MIN_BOLETO_CARD_CENTS = 500;
+export function buildBoletoRequest({ customerCpf, ...params }) {
+  if (!Number.isInteger(params.amountCents) || params.amountCents < MIN_BOLETO_CARD_CENTS) throw new Error('revant_pay: valor abaixo do mínimo de R$ 5,00 para boleto');
+  const document = String(customerCpf ?? '').replace(/\D/g, '');
+  if (!params.customerName || !params.customerEmail || ![11, 14].includes(document.length)) throw new Error('revant_pay: nome, e-mail e CPF/CNPJ são obrigatórios para boleto');
+  return { ...buildChargeRequest({ ...params, customerCpf: document }), path: '/charges/boleto' };
+}
+
+// POST /v1/checkout-sessions — página hospedada, usada só para cartão. Os dados do cartão são digitados na
+// Revant Pay e nunca passam por este backend nem pelo nosso site (fora do escopo PCI).
+export function buildCheckoutSessionRequest({ amountCents, productName, customerName, customerEmail, externalId, webhookUrl, returnUrl, expiresInMinutes, idempotencyKey }) {
+  if (!Number.isInteger(amountCents) || amountCents < MIN_BOLETO_CARD_CENTS) throw new Error('revant_pay: valor abaixo do mínimo de R$ 5,00 para cartão');
+  return {
+    method: 'POST', path: '/checkout-sessions',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    body: {
+      amount: centsToReais(amountCents), product_name: productName, customer_name: customerName, customer_email: customerEmail,
+      allowed_methods: ['card'], success_url: returnUrl, cancel_url: returnUrl, webhook_url: webhookUrl,
+      external_id: externalId, expires_in_minutes: expiresInMinutes,
+    },
+  };
+}
+// A documentação só fixa `checkout_url` = https://revantpay.com/c/<session_id>. O id sai do endereço quando não
+// vier em campo próprio, e qualquer outro domínio é recusado antes de chegar ao cliente.
+export function parseCheckoutSession(json) {
+  const data = json?.data ?? json;
+  let url = null;
+  try { url = new URL(data?.checkout_url); } catch { /* sem endereço */ }
+  const path = url?.protocol === 'https:' && ['revantpay.com', 'www.revantpay.com'].includes(url.hostname) ? /^\/c\/([\w-]+)\/?$/.exec(url.pathname) : null;
+  return {
+    sessionId: data?.session_id ?? data?.id ?? path?.[1] ?? null,
+    checkoutUrl: path ? url.href : null,
+    status: data?.status ?? null,
+    chargeId: data?.charge_id ?? data?.charge?.charge_id ?? data?.charge?.id ?? null,
   };
 }
 
@@ -189,6 +232,9 @@ export function parseWebhookEvent(json) {
     externalId: data.external_id ?? null,
     newStatus,
     amountCents: data.amount != null ? reaisToCents(data.amount) : null,
+    feeCents: data.fee != null ? reaisToCents(data.fee) : null,
+    netAmountCents: data.net_amount != null ? reaisToCents(data.net_amount) : null,
+    method: data.method ?? null,
     raw: json,
   };
 }
@@ -253,6 +299,16 @@ export async function createCharge(apiKey, params) {
   return parseChargeResponse(json);
 }
 
+export async function createBoleto(apiKey, params) {
+  return parseChargeResponse(await request(apiKey, buildBoletoRequest(params)));
+}
+export async function createCheckoutSession(apiKey, params) {
+  return parseCheckoutSession(await request(apiKey, buildCheckoutSessionRequest(params)));
+}
+export async function getCheckoutSession(apiKey, sessionId, { timeoutMs } = {}) {
+  return parseCheckoutSession(await request(apiKey, { method: 'GET', path: `/checkout-sessions/${encodeURIComponent(sessionId)}`, timeoutMs }));
+}
+
 // GET /v1/charges/{id} — consulta o status real de uma cobrança já criada.
 export async function getChargeStatus(apiKey, providerReference, { timeoutMs } = {}) {
   const { method, path } = buildStatusRequest(providerReference);
@@ -262,13 +318,56 @@ export async function getChargeStatus(apiKey, providerReference, { timeoutMs } =
 
 // POST /v1/charges/{id}/refund — estorna uma cobrança real já paga (sem campo de valor parcial,
 // como documentado — ver buildRefundRequest).
-export async function createRefund(apiKey, providerReference) {
+export async function createRefund(apiKey, providerReference, { idempotencyKey } = {}) {
   const { method, path } = buildRefundRequest(providerReference);
-  const json = await request(apiKey, { method, path });
+  const json = await request(apiKey, { method, path, headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {} });
   return parseChargeResponse(json);
 }
 
-// Saque (payout) continua fora do escopo da Ordem 34 ("criação, consulta e confirmação de
-// pagamentos Pix" — não saque) e a Ordem 33 já havia decidido não habilitar saque real sem
-// validar esse contrato à parte com a Revant Pay (allow_withdrawals, desligado por padrão).
-export async function createTransfer() { return callBlocked(code, 'createTransfer'); }
+// Saque. A resposta não está descrita na documentação: o id é aceito em payout_id ou id, e só as situações
+// inequívocas abaixo encerram um repasse. Qualquer outra fica em acompanhamento e vai para a equipe.
+const PAYOUT_STATUS = Object.freeze({ paid: 'paid', completed: 'paid', failed: 'failed', rejected: 'failed', cancelled: 'failed', canceled: 'failed' });
+export function parsePayout(json) {
+  const data = json?.data && !Array.isArray(json.data) ? json.data : json?.payout ?? json;
+  const status = typeof data?.status === 'string' ? data.status.toLowerCase() : null;
+  return {
+    providerReference: data?.payout_id ?? data?.id ?? null,
+    externalId: data?.external_id ?? null,
+    amountCents: data?.amount != null && Number.isFinite(Number(data.amount)) ? reaisToCents(data.amount) : null,
+    providerStatus: status,
+    outcome: Object.hasOwn(PAYOUT_STATUS, status ?? '') ? PAYOUT_STATUS[status] : null,
+  };
+}
+const listOf = (json) => [json, json?.data, json?.items, json?.payouts, json?.statement, json?.entries, json?.transactions].find(Array.isArray) ?? [];
+export async function createTransfer(apiKey, params) {
+  return parsePayout(await request(apiKey, buildTransferRequest(params)));
+}
+export async function getPayout(apiKey, id, { timeoutMs } = {}) {
+  return parsePayout(await request(apiKey, { method: 'GET', path: `/payouts/${encodeURIComponent(id)}`, timeoutMs }));
+}
+export async function listPayouts(apiKey, { timeoutMs } = {}) {
+  return listOf(await request(apiKey, { method: 'GET', path: '/payouts', timeoutMs })).map(parsePayout);
+}
+
+// Saldo e extrato da conta, só para a equipe. Os nomes dos campos não estão documentados: o que não for
+// reconhecido volta nulo ("não informado"), nunca como zero. Descrição livre é omitida (pode ter dado pessoal).
+const money = (source, ...keys) => {
+  for (const key of keys) if (source?.[key] != null && Number.isFinite(Number(source[key]))) return reaisToCents(source[key]);
+  return null;
+};
+export async function getBalance(apiKey) {
+  const json = await request(apiKey, { method: 'GET', path: '/balance', timeoutMs: 8000 });
+  const data = json?.data ?? json?.balance ?? json;
+  return {
+    availableCents: money(data, 'available', 'available_balance', 'balance_available'),
+    pendingCents: money(data, 'pending', 'pending_balance', 'balance_pending'),
+    blockedCents: money(data, 'blocked', 'blocked_balance', 'balance_blocked'),
+  };
+}
+export async function getStatement(apiKey) {
+  const short = (value) => (typeof value === 'string' ? value.slice(0, 60) : null);
+  return listOf(await request(apiKey, { method: 'GET', path: '/balance/statement', timeoutMs: 8000 })).slice(0, 50).map((row) => ({
+    id: short(row?.id), type: short(row?.type), status: short(row?.status), createdAt: short(row?.created_at),
+    amountCents: money(row, 'amount', 'value'),
+  }));
+}

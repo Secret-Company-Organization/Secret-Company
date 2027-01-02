@@ -282,7 +282,21 @@ await (async () => {
   global.fetch = originalFetch;
 })();
 await checkAsyncRejects('revant_pay:createCharge without an apiKey rejects before any network call', () => revantPay.createCharge(null, { amountCents: 5000 }));
-await checkAsyncRejects('revant_pay:createTransfer stays blocked (saque fora do escopo da Ordem 34)', () => revantPay.createTransfer());
+await checkAsyncRejects('revant_pay:createTransfer without an apiKey rejects before any network call', () => revantPay.createTransfer(null, { amountCents: 1000, pixKey: 'x@y.com', pixKeyType: 'email' }));
+check('revant_pay:boleto exige documento e mínimo de R$5; usa a rota própria', () => {
+  const ok = { amountCents: 500, customerName: 'A', customerEmail: 'a@b.c', customerCpf: '123.456.789-01', externalId: 'i', idempotencyKey: 'i' };
+  const r = revantPay.buildBoletoRequest(ok);
+  assert.equal(r.path, '/charges/boleto'); assert.equal(r.body.customer_cpf, '12345678901'); assert.equal(r.body.amount, 5);
+  for (const bad of [{ amountCents: 499 }, { customerCpf: '123' }, { customerName: '' }]) assert.throws(() => revantPay.buildBoletoRequest({ ...ok, ...bad }));
+});
+check('revant_pay:página de cartão só aceita endereço oficial e só oferece cartão', () => {
+  assert.deepEqual(revantPay.buildCheckoutSessionRequest({ amountCents: 500, idempotencyKey: 'i' }).body.allowed_methods, ['card']);
+  assert.equal(revantPay.parseCheckoutSession({ checkout_url: 'https://revantpay.com/c/abc-1' }).sessionId, 'abc-1');
+  for (const url of ['http://revantpay.com/c/a', 'https://revantpay.com.evil.test/c/a', 'https://evil.test/c/a', undefined]) assert.equal(revantPay.parseCheckoutSession({ session_id: 's', checkout_url: url }).checkoutUrl, null);
+});
+check('revant_pay:situação de saque desconhecida nunca encerra o repasse', () => {
+  for (const [s, o] of [['completed', 'paid'], ['PAID', 'paid'], ['failed', 'failed'], ['approved', null], ['processing', null], [undefined, null], ['constructor', null]]) assert.equal(revantPay.parsePayout({ id: 'p', status: s }).outcome, o);
+});
 
 for (const r of results) console.log(...r);
 const failures = results.filter(r => r[0] === 'FAIL');

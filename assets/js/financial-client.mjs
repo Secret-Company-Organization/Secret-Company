@@ -29,6 +29,7 @@ const required = v => typeof v === 'string' && !!v.trim() && v.length <= 300
 const boolean = v => typeof v === 'boolean'
 const nonnegative=n=>n===0||positive(n)
 const fields = {
+  chargeback:uuid,won:boolean,until:v=>fields.since(v),
   incident:uuid,open:boolean,review:uuid,cancel:boolean,source:required,year:v=>Number.isInteger(v)&&v>=1000&&v<=9999,
   day:v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().startsWith(v),
   modality:v=>['public_room','private_individual'].includes(v),rate_cents:nonnegative,
@@ -85,6 +86,8 @@ const reads = {
   sc_my_payouts:['limit?'], sc_admin_payment_provider_history:['provider_id','limit?'],
   sc_admin_payment_providers_list:[], sc_admin_payment_provider_audit_log:['provider_id?','limit?'],
   sc_admin_provider_reconciliation_summary:[],
+  sc_admin_payout_queue:[],sc_admin_payout_destinations:[],sc_admin_refund_requests:[],
+  sc_admin_accounting_report:['since','until?'],sc_admin_accounting_entries:['since','until?','limit?'],
   sc_public_pricing: [], sc_public_gifts: [], sc_financial_system_status: [],
   sc_my_plan: [], sc_my_media_quota_status: [], sc_wallet_balance: [],
   sc_wallet_statement: ['limit?', 'before_id?'],
@@ -167,7 +170,9 @@ function params(schema, input, name) {
     const key = field.replace(/\?$/, '')
     if (!Object.hasOwn(input,key) && field.endsWith('?')) continue
     const value = input[key]
-    const validate = name==='sc_admin_featured_refund_reviews'&&key==='status'
+    const validate = name==='sc_admin_resolve_payout'&&key==='outcome'
+      ? v=>['paid','returned','retry'].includes(v)
+      : name==='sc_admin_featured_refund_reviews'&&key==='status'
       ? v=>['open','cancelled','dismissed'].includes(v)
       : name==='sc_admin_set_withdrawal_provider'&&key==='name'
       ? v=>v===''||required(v)
@@ -277,12 +282,14 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
     if(!provider)throw new FinancialError('55000')
     if(!enable){
       // Não interromper a recepção de notificações de cobranças já criadas.
-      if(provider.features?.charge===true)
+      // Com boleto ou cartão ligados, a chave geral continua: só o Pix para.
+      const shared=['boleto','card'].some(k=>provider.methods?.[k]===true)
+      if(provider.features?.charge===true&&!shared)
         await write('sc_admin_set_payment_provider_feature',{p_provider_id:'revant_pay',p_feature:'charge',p_enabled:false})
       if(provider.methods?.pix===true)
         await write('sc_admin_set_payment_provider_method',{p_provider_id:'revant_pay',p_method:'pix',p_enabled:false})
       const after=(await read('sc_admin_payment_providers_list')).find(p=>p.id==='revant_pay')
-      if(!after || after.features?.charge!==false || after.methods?.pix===true)throw new FinancialError('UNCERTAIN')
+      if(!after || (!shared&&after.features?.charge!==false) || after.methods?.pix===true)throw new FinancialError('UNCERTAIN')
       return
     }
     const config=(await read('sc_admin_financial_system_status'))[0]
@@ -290,8 +297,9 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
     const conflicting=rows.some(p=>p.id!=='revant_pay'&&(p.features?.charge===true||(p.id!=='simulator'&&p.active!==false)))
     if(config?.suspended!==false || !['simulation','production'].includes(mode) || conflicting ||
       provider.lifecycle!=='adapter_ready' || provider.health_status==='down' || provider.capabilities?.charge!==true ||
-      Object.entries(provider.methods||{}).some(([k,v])=>k!=='pix'&&v===true) ||
-      ['refund','split','transfer'].some(k=>provider.features?.[k]!==false))
+      // Na entrada em produção nada além do Pix pode estar ligado; depois, cada função tem a própria chave.
+      (mode==='simulation' && (Object.entries(provider.methods||{}).some(([k,v])=>k!=='pix'&&v===true) ||
+      ['refund','split','transfer'].some(k=>provider.features?.[k]!==false))))
       throw new FinancialError('55000')
     // Irreversível. O servidor valida a ausência de lançamentos simulados e grava auditoria.
     if(mode==='simulation')
@@ -314,27 +322,56 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
       !catalog.some(p=>p.provider_id==='revant_pay'&&p.method==='pix'))
       throw new FinancialError('UNCERTAIN')
   }
-  // Operações administrativas liberadas em produção, fora da allowlist do simulador. Nenhuma cobra, saca,
-  // transfere ou estorna. A autorização efetiva (staff/AAL2) e a auditoria continuam nas RPCs.
+  // Operações administrativas liberadas em produção, fora da allowlist do simulador. Nenhuma movimenta dinheiro
+  // no provedor: estorno e saque saem só por provider(). A autorização efetiva (staff/AAL2) e a auditoria continuam nas RPCs.
   const operations = {
-    sc_admin_set_payment_provider_feature:a=>a.provider_id==='revant_pay'&&a.feature==='query',
+    sc_admin_set_payment_provider_feature:a=>a.provider_id==='revant_pay'&&['charge','query','refund','transfer'].includes(a.feature),
+    sc_admin_set_payment_provider_method:a=>a.provider_id==='revant_pay'&&['boleto','card'].includes(a.method),
+    sc_admin_verify_payout_destination:()=>true,sc_admin_hold_payout:()=>true,sc_admin_release_payout_hold:()=>true,
+    sc_admin_approve_payout:()=>true,sc_admin_resolve_payout:()=>true,sc_admin_resolve_chargeback:()=>true,
+    sc_admin_set_financial_suspension:()=>true,sc_admin_set_commission_rule:()=>true,sc_admin_set_withdrawal_terms:()=>true,
     sc_admin_resolve_payment_incident:()=>true,
     sc_admin_cancel_advertiser_plan:()=>true
   }
-  const operationFields={sc_admin_set_payment_provider_feature:['provider_id','feature','enabled'],
+  const operationFields={...simulations,sc_admin_resolve_payout:['payout','outcome','note'],sc_admin_resolve_chargeback:['chargeback','won','note'],
     sc_admin_resolve_payment_incident:['incident','note'],sc_admin_cancel_advertiser_plan:['user_id','immediate']}
+  // Do próprio titular, sem MFA de equipe: a RPC só alcança a conta da sessão.
+  const personal={sc_my_set_payout_destination:()=>true,sc_my_request_payout:a=>positive(a.amount_cents),sc_cancel_my_plan:()=>true}
+  const real=()=>!isolatedSimulator && !local(client) && client.supabaseUrl?.startsWith('https://')
   async function operate(name,input,expectedOwner) {
-    if(isolatedSimulator || local(client) || !client.supabaseUrl?.startsWith('https://') || !Object.hasOwn(operations,name))
-      throw new FinancialError('DISABLED')
+    const allowed=Object.hasOwn(operations,name)?operations:Object.hasOwn(personal,name)?personal:null
+    if(!real() || !allowed)throw new FinancialError('DISABLED')
     const args=params(operationFields[name],input,name)
-    requireValid(typeof expectedOwner==='string' && !!expectedOwner && operations[name](input))
-    if(await authorize(client,true)!==expectedOwner)throw new FinancialError('SESSION')
+    requireValid(typeof expectedOwner==='string' && !!expectedOwner && allowed[name](input))
+    if(await authorize(client,allowed===operations)!==expectedOwner)throw new FinancialError('SESSION')
     let response
     try{response=await client.rpc(name,args)}catch{throw new FinancialError('UNCERTAIN')}
     if(response.error)
       throw new FinancialError(['42501','22023','23514','55000'].includes(response.error.code)?response.error.code:'UNCERTAIN')
   }
+  // Estorno, saque e saldo na Revant Pay passam pela API, que confere equipe, MFA e a função ligada no banco.
+  const routes={refund:['intent_id','reason'],payout:['payout'],balance:null}
+  const bodies={refund:a=>({intentId:a.intent_id,reason:a.reason}),payout:a=>({payoutId:a.payout})}
+  async function provider(route,input,expectedOwner) {
+    if(!real() || !Object.hasOwn(routes,route))throw new FinancialError('DISABLED')
+    if(routes[route])params(routes[route],input,route)
+    if(await authorize(client,true)!==expectedOwner)throw new FinancialError('SESSION')
+    const {data,error}=await client.auth.getSession()
+    if(error||!data?.session?.access_token||data.session.user?.id!==expectedOwner)throw new FinancialError('SESSION')
+    const write=!!routes[route]
+    let response,value
+    try{
+      response=await fetch('https://secret-live-api-preview.up.railway.app/v1/payments/admin/'+route,{
+        method:write?'POST':'GET',cache:'no-store',credentials:'omit',redirect:'error',
+        headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},
+        body:write?JSON.stringify(bodies[route](input)):undefined,signal:AbortSignal.timeout(25000)})
+      value=await response.json()
+    }catch{throw new FinancialError(write?'UNCERTAIN':'UNAVAILABLE')}
+    if(!response.ok)throw new FinancialError(['42501','22023','23514','55000'].includes(value?.code)?value.code:write&&response.status!==503?'UNCERTAIN':'UNAVAILABLE')
+    return value
+  }
   const tables = {
+    charges:['sc_payment_intents','user_id','id,purpose,amount_cents,status,created_at,boleto_url:metadata->provider_charge->>boletoUrl,barcode:metadata->provider_charge->>boletoBarcode'],
     payments:['sc_payment_intents','user_id','id,purpose,amount_cents,provider,status,created_at'],
     received:['sc_gift_events','recipient_id','price_cents,platform_fee_cents,created_at'],
     sent:['sc_gift_events','sender_id','price_cents,created_at']
@@ -354,5 +391,5 @@ export function createFinancialClient(client, {isolatedSimulator = false} = {}) 
       throw new FinancialError('UNAVAILABLE')
     }
   }
-  return Object.freeze({call,mine,revantAdmin,operate})
+  return Object.freeze({call,mine,revantAdmin,operate,provider})
 }
